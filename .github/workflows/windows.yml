@@ -1,4 +1,4 @@
-name: Build Necromancer Windows (x64 & x86)
+name: Build Necromancer Windows x64
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
       - "src/**"
       - "third_party/**"
       - "assets/**"
+      - "VERSION"
       - ".github/workflows/**"
   workflow_dispatch:
 
@@ -15,24 +16,21 @@ permissions:
 
 jobs:
   build:
-    name: Windows ${{ matrix.arch }}
+    name: Windows x64
     runs-on: windows-2022
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x64
-            cmake_arch: x64
-            sdk_pattern: "Win64|x64"
-            artifact_name: Necromancer-Windows-x64
-          - arch: x86
-            cmake_arch: Win32
-            sdk_pattern: "Win32|x86"
-            artifact_name: Necromancer-Windows-x86
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Read game version
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "VERSION must use MAJOR.MINOR.PATCH format."
+          }
+          "GAME_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Download and verify Irrlicht SDK
         shell: pwsh
@@ -51,20 +49,20 @@ jobs:
           $root = $header.Directory.Parent
           "IRRLICHT_ROOT=$($root.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: Locate ${{ matrix.arch }} Irrlicht library
+      - name: Locate x64 Irrlicht library
         shell: pwsh
         run: |
           $lib = Get-ChildItem $env:IRRLICHT_ROOT -Recurse -File -Filter Irrlicht.lib |
-            Where-Object { $_.FullName -match "${{ matrix.sdk_pattern }}" } |
+            Where-Object { $_.FullName -match "Win64|x64" } |
             Select-Object -First 1
           if (-not $lib) {
             Get-ChildItem $env:IRRLICHT_ROOT -Recurse -File -Include *.lib | Select-Object -ExpandProperty FullName
-            throw "No ${{ matrix.arch }} Irrlicht.lib found in the SDK."
+            throw "No x64 Irrlicht.lib found in the SDK."
           }
           "IRRLICHT_LIBRARY=$($lib.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: Configure ${{ matrix.arch }} Release
-        run: cmake -S . -B build -A ${{ matrix.cmake_arch }} "-DIRRLICHT_ROOT=$env:IRRLICHT_ROOT" "-DIRRLICHT_LIBRARY=$env:IRRLICHT_LIBRARY"
+      - name: Configure x64 Release
+        run: cmake -S . -B build -A x64 "-DIRRLICHT_ROOT=$env:IRRLICHT_ROOT" "-DIRRLICHT_LIBRARY=$env:IRRLICHT_LIBRARY"
 
       - name: Compile
         run: cmake --build build --config Release --parallel
@@ -75,20 +73,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path out/Necromancer | Out-Null
           Copy-Item build/Release/Necromancer.exe out/Necromancer/
           $dll = Get-ChildItem $env:IRRLICHT_ROOT -Recurse -File -Filter Irrlicht.dll |
-            Where-Object { $_.FullName -match "${{ matrix.sdk_pattern }}" } |
+            Where-Object { $_.FullName -match "Win64|x64" } |
             Select-Object -First 1
           if (-not $dll) {
-            throw "No ${{ matrix.arch }} Irrlicht.dll found in the SDK."
+            throw "No x64 Irrlicht.dll found in the SDK."
           }
           Copy-Item $dll.FullName out/Necromancer/
           Copy-Item -Recurse assets out/Necromancer/assets
           Copy-Item README.md out/Necromancer/README.txt
-          Compress-Archive -Path out/Necromancer/* -DestinationPath "out/${{ matrix.artifact_name }}.zip" -Force
+          Compress-Archive -Path out/Necromancer/* -DestinationPath "out/Некромант-v$env:GAME_VERSION.zip" -Force
 
       - name: Upload portable package
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}
-          path: out/${{ matrix.artifact_name }}.zip
+          name: Некромант-v${{ env.GAME_VERSION }}
+          path: out/Некромант-v${{ env.GAME_VERSION }}.zip
           if-no-files-found: error
           retention-days: 14
