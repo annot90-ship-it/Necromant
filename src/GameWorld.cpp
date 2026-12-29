@@ -2302,8 +2302,8 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
 
     const bool jump_held = !ui_blocks_world && key_down[keys.jump] && m_portal_cast_remaining <= 0.0f;
     if (m_god_mode) {
-        const float vertical_input = (key_down[keys.jump] ? 1.0f : 0.0f) -
-            ((key_down[irr::KEY_LCONTROL] || key_down[irr::KEY_RCONTROL]) ? 1.0f : 0.0f);
+        const float vertical_input = !ui_blocks_world ? ((key_down[keys.jump] ? 1.0f : 0.0f) -
+            ((key_down[irr::KEY_LCONTROL] || key_down[irr::KEY_RCONTROL]) ? 1.0f : 0.0f)) : 0.0f;
         m_player_vel.Y = vertical_input * 9.0f * m_fly_speed;
         m_is_swimming = false;
         m_on_floor = false;
