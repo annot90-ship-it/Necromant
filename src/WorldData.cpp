@@ -817,7 +817,7 @@ irr::video::SColor WorldData::get_biome_color(float r, float x, float z, float y
     return base_col;
 }
 
-irr::video::SColor WorldData::get_atlas_color(float x, float z) {
+irr::video::SColor WorldData::get_atlas_color(float x, float z, bool borders) {
     const float r = std::sqrt(x * x + z * z);
     const float theta = std::atan2(z, x);
     const float shore_r = get_shore_radius(theta);
@@ -850,10 +850,10 @@ irr::video::SColor WorldData::get_atlas_color(float x, float z) {
         cb = lerpf(cb, 112.0f, 0.34f) * shade;
     }
     // пунктирные границы семи зон
-    const float borders[6] = {536.0f, 1496.0f, 2456.0f, 3416.0f, 4376.0f, 5336.0f};
+    const float zone_r[6] = {536.0f, 1496.0f, 2456.0f, 3416.0f, 4376.0f, 5336.0f};
     const float rw = warp_radius(x, z, r);
-    for (int i = 0; i < 6; ++i) {
-        const float b = get_zone_border_radius(borders[i], theta, i + 1);
+    for (int i = 0; borders && i < 6; ++i) {
+        const float b = get_zone_border_radius(zone_r[i], theta, i + 1);
         if (std::fabs(rw - b) < 17.0f && std::sin(theta * b / 55.0f) > -0.25f) {
             cr = 92.0f; cg = 52.0f; cb = 30.0f;
             break;

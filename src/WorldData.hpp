@@ -184,7 +184,7 @@ public:
     static irr::video::SColor get_biome_color(float r, float x, float z, float y, float slope_steepness = 0.0f);
 
     // цвет точки для рисованной карты мира
-    static irr::video::SColor get_atlas_color(float x, float z);
+    static irr::video::SColor get_atlas_color(float x, float z, bool borders = true);
     static const std::vector<ZoneSpec>& get_zone_specs();
     static const std::unordered_map<std::string, MonsterDef>& get_monster_defs();
     static const std::unordered_map<std::string, TierSpec>& get_tier_specs();

@@ -212,6 +212,18 @@ private:
     float m_paperdoll_spin_deg = 0.0f;
     irr::core::recti m_paperdoll_vp_rect;
     irr::video::ITexture* m_world_atlas = nullptr; // строится при первом открытии карты
+    // подробный участок местности: мини-карта и приближение большой карты
+    struct MapPatch {
+        irr::video::ITexture* tex = nullptr;
+        irr::video::IImage* pending = nullptr;
+        float cx = 0.0f, cz = 0.0f, half = 0.0f;
+        float next_cx = 0.0f, next_cz = 0.0f, next_half = 0.0f;
+        int row = 0;
+        int serial = 0;
+    };
+    MapPatch m_mini_patch;
+    MapPatch m_zoom_patch;
+    void update_map_patch(MapPatch& p, const char* name, float cx, float cz, float half, int size);
     irr::core::recti m_world_map_rect;
     irr::core::recti m_minimap_radar_rect;
     bool m_world_map_dragging = false;
