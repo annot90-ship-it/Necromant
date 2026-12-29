@@ -2795,7 +2795,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         } else if (m_action_lock_timer <= 0.0f) {
             if (m_on_raft) {
                 play_player_clip("idle", 0.90f);
-            } else if (airborne_now) {
+            } else if (airborne_now && !m_god_mode) {
                 play_player_clip((horiz_spd > 1.4f) ? "run" : "idle", (horiz_spd > 1.4f) ? 0.50f : 0.65f);
             } else if (swimming_active) {
                 play_player_clip("idle", 0.85f);
@@ -3470,10 +3470,9 @@ void GameWorld::update_minions(float delta) {
                 u.vel.set(0, 0, 0);
             } else if (d_slot > start_thresh) {
                 want_run = (m_player_cur_clip == "run");
-                desired_move_speed = want_run ? eff_run_speed : clampf(d_slot * 2.1f, 2.2f, u.move_speed * move_speed_mult);
-                if (!u.is_swimming) {
-                    desired_move_speed = std::max(desired_move_speed, player_horizontal_speed * 1.08f);
-                }
+                desired_move_speed = (player_horizontal_speed > 0.25f)
+                    ? player_horizontal_speed
+                    : clampf(d_slot * 2.1f, 2.2f, u.move_speed * move_speed_mult);
                 if (u.is_swimming) {
                     desired_move_speed = clampf(desired_move_speed * 0.74f, WALK_SPEED * 0.65f, RUN_SPEED * 0.78f);
                 }
@@ -3671,7 +3670,9 @@ void GameWorld::update_minions(float delta) {
                 play_minion_clip(u, "idle", 0.85f);
             } else if (requested_clip == u.cur_clip) {
                 play_minion_clip(u, requested_clip, clip_speed_scale);
-            } else if (u.clip_hold_timer <= 0.0f || requested_clip == "idle" || u.cur_clip == "idle" || u.cur_clip.empty()) {
+            } else if (u.clip_hold_timer <= 0.0f || requested_clip == "idle" ||
+                       requested_clip == "run" || requested_clip == "walk" || requested_clip == "walk_alt" ||
+                       u.cur_clip == "idle" || u.cur_clip.empty()) {
                 play_minion_clip(u, requested_clip, clip_speed_scale);
                 u.clip_hold_timer = 0.22f;
             }
