@@ -3271,12 +3271,43 @@ void GameWorld::update_minions(float delta) {
                     const float eff_hit = u.damage * (m_crit ? m_crit_damage_mult : 1.0f);
                     const irr::core::vector3df facing(std::sin(u.model_yaw), 0.0f, std::cos(u.model_yaw));
                     const irr::core::vector3df weapon_right(std::cos(u.model_yaw), 0.0f, -std::sin(u.model_yaw));
+                    auto get_weapon_point_world = [&](const char* joint_name,
+                                                      const irr::core::vector3df& local_pt_lh,
+                                                      const irr::core::vector3df& fallback_world) -> irr::core::vector3df {
+                        if (!u.anim_node) return fallback_world;
+                        const bool had_control = u.swim_joint_active;
+                        if (!had_control) {
+                            u.anim_node->setJointMode(irr::scene::EJUOR_CONTROL);
+                        }
+                        u.anim_node->animateJoints(false);
+                        if (u.root) u.root->updateAbsolutePosition();
+                        u.anim_node->updateAbsolutePosition();
+                        if (auto* root_j = u.anim_node->getJointNode("root")) {
+                            root_j->updateAbsolutePositionOfAllChildren();
+                        }
+                        irr::core::vector3df result = fallback_world;
+                        if (auto* jnt = u.anim_node->getJointNode(joint_name)) {
+                            irr::core::vector3df wp = local_pt_lh;
+                            jnt->getAbsoluteTransformation().transformVect(wp);
+                            result = wp;
+                        }
+                        if (!had_control) {
+                            u.anim_node->setJointMode(irr::scene::EJUOR_NONE);
+                        }
+                        return result;
+                    };
                     if (u.unit_type == "mage") {
-                        const irr::core::vector3df wand_tip = u.pos + facing * 0.48f + weapon_right * 0.22f + irr::core::vector3df(0, 1.12f, 0);
+                        // Центр кристалла на вершине жезла в локальных координатах LH (glTF RH: 0.129, -0.057, +0.530).
+                        const irr::core::vector3df wand_fallback = u.pos + facing * 1.02f + weapon_right * 0.26f + irr::core::vector3df(0.0f, 1.52f, 0.0f);
+                        const irr::core::vector3df wand_tip = get_weapon_point_world(
+                            "Equipped_Weapon_Wand", irr::core::vector3df(0.129f, -0.057f, -0.530f), wand_fallback);
                         spawn_minion_proj(wand_tip, tgt.pos + irr::core::vector3df(0, 0.85f, 0), color_f(0.75f, 0.52f, 0.99f), false, u.pending_target_idx, eff_hit);
                         if (m_audio && !m_audio->play_custom_sound("skeleton_mage.cast")) m_audio->play_minion_hit(true);
                     } else if (u.unit_type == "crossbow") {
-                        const irr::core::vector3df crossbow_muzzle = u.pos + facing * 0.62f + irr::core::vector3df(0, 1.08f, 0);
+                        // Дуло направляющей арбалета в локальных координатах LH (glTF RH: 0.293, -0.561, -0.208).
+                        const irr::core::vector3df crossbow_fallback = u.pos + facing * 0.94f + weapon_right * 0.13f + irr::core::vector3df(0.0f, 1.24f, 0.0f);
+                        const irr::core::vector3df crossbow_muzzle = get_weapon_point_world(
+                            "Equipped_Weapon_Crossbow", irr::core::vector3df(0.293f, -0.561f, 0.208f), crossbow_fallback);
                         spawn_minion_proj(crossbow_muzzle, tgt.pos + irr::core::vector3df(0, 0.85f, 0), color_f(0.18f, 0.88f, 0.72f), true, u.pending_target_idx, eff_hit);
                         if (m_audio && !m_audio->play_custom_sound("skeleton_crossbow.shot")) m_audio->play_bolt_shot();
                     } else if (u.pos.getDistanceFrom(tgt.pos) <= u.attack_range + 1.35f) {
@@ -3628,7 +3659,7 @@ void GameWorld::update_minions(float delta) {
                 requested_clip = "run";
                 clip_speed_scale = clampf(hspd / 8.0f, 0.85f, 1.45f);
             } else {
-                requested_clip = (u.unit_type == "crossbow") ? "walk_alt" : "walk";
+                requested_clip = (u.unit_type == "crossbow" || u.unit_type == "tank") ? "walk_alt" : "walk";
                 clip_speed_scale = clampf(hspd / 4.2f, 0.80f, 1.35f);
             }
         }

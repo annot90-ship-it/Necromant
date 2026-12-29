@@ -1,6 +1,19 @@
 # Передача следующему ИИ — «Некромант»
 
-## Актуальный этап v1.0.19
+## Актуальный этап v1.0.20
+- Репозиторий: `annot90-ship-it/Necromant`, ветка `main`.
+- Изменены `assets/models/Skeleton_{Minion_v2,Tank,Crossbowman,Mage}.glb`, `src/GameWorld.cpp`, `VERSION`, `HISTORY.md`, `NEXT_AI.md`, `README.md`, `STATUS.md`.
+- Исправлено:
+  - Во всех 4 активных GLB скелетов `handslot.r`/`handslot.l` смещены из `(±0.050, +0.070, 0)` в центр сжатой ладони `(∓0.031, +0.058, 0)` (bind + 312 ключей анимаций, `Death` не тронуты), плюс точное центрирование рукоятей меча, щита, арбалета и жезла на узлах `Equipped_*`.
+  - В `Skeleton_Crossbowman.glb` выровнен поворот `handslot.r` в `MovementBasic_Running_A/B` (арбалет при беге больше не опускается).
+  - В `src/GameWorld.cpp` снаряды мага и арбалетчика спавнятся из реальных мировых координат анимированных костей `Equipped_Weapon_Wand` (кончик кристалла) и `Equipped_Weapon_Crossbow` (дуло); для `tank` при ходьбе включён `walk_alt` (ровный щит).
+- Проверено: `cgltf_validate()` ОК для всех 4 GLB, ортогональные рендеры крупных планов кистей до/после, баланс скобок C++ (`0/0/0`).
+- **Ограничение среды:** в этой Linux-среде нет `.git`, MSVC и Irrlicht SDK — Windows x64 CI и визуальная проверка в игре ещё **не выполнены**.
+- **Следующий точный шаг:** перенести/запушить изменения в `annot90-ship-it/Necromant`, дождаться успешного Windows x64 GitHub Actions (`Некромант-v1.0.20-Portable`) и проверить в игре вблизи хват оружия всех 4 скелетов (стоя, при ходьбе и при беге), положение щита танка и точный вылет шара из жезла мага и болта из дула арбалета.
+
+---
+
+## Предыдущий этап v1.0.19
 - Репозиторий: `annot90-ship-it/Necromant`, ветка `main`.
 - Изменены `src/GameWorld.cpp`, `src/GameHUD.hpp`, `src/GameHUD.cpp`, `VERSION`, `HISTORY.md`, `NEXT_AI.md`, `README.md`, `STATUS.md`.
 - Исправлено:
