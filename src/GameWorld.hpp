@@ -325,6 +325,10 @@ public:
     void set_auto_loot(bool enabled);
     void set_xp_multiplier(int multiplier);
     void set_admin_balance(float ability_damage, float enemy_damage, float enemy_hp, float player_hp, float minion_hp, float minion_damage);
+    void set_god_mode(bool enabled) { m_god_mode = enabled; m_player_vel.Y = 0.0f; }
+    bool is_god_mode() const { return m_god_mode; }
+    void set_fly_speed(float speed) { m_fly_speed = clampf(speed, 0.5f, 6.0f); }
+    float get_fly_speed() const { return m_fly_speed; }
     void collect_nearby_loot();
 
     void apply_graphics_settings(float render_dist, bool shadows_on, int fps_limit);
@@ -570,6 +574,8 @@ private:
     irr::core::vector3df m_player_vel{0, 0, 0};
     bool m_on_floor = true;
     bool m_is_swimming = false;
+    bool m_god_mode = false;
+    float m_fly_speed = 2.0f;
     bool m_was_airborne = false;
     float m_landing_squash = 0.0f;
     float m_water_ripple_timer = 0.0f;
