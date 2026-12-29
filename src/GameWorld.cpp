@@ -1823,7 +1823,9 @@ irr::video::ITexture* GameWorld::capture_static_portrait(const SkinnedModelAsset
     node->setScale(irr::core::vector3df(sc));
     node->setRotation(rot_deg);
     node->setPosition(irr::core::vector3df(0.0f, ground_y, 0.0f));
+    node->setVisible(true);
     node->setAutomaticCulling(irr::scene::EAC_OFF);
+    node->setMaterialFlag(irr::video::EMF_LIGHTING, false);
     node->setMaterialFlag(irr::video::EMF_FOG_ENABLE, false);
     node->setMaterialFlag(irr::video::EMF_BACK_FACE_CULLING, false);
 

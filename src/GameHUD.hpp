@@ -96,7 +96,7 @@ private:
     irr::video::ITexture* get_talent_icon(const std::string& talent_id, irr::video::SColor branch_col);
 
     // 2D drawing primitives (Cartoon Fantasy Style)
-    void draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::video::SColor border, int border_w = 2);
+    void draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::video::SColor border, int border_w = 2, bool keep_colors = false);
     void draw_bar(const irr::core::recti& r, float frac, irr::video::SColor fill, irr::video::SColor bg, irr::video::SColor border,
                   const std::string& label, irr::gui::IGUIFont* font);
     void draw_slider(const irr::core::recti& r, float frac, irr::video::SColor fill);
@@ -238,6 +238,7 @@ private:
     MapPatch m_world_atlas_hi;
     MapPatch m_mini_patch;
     MapPatch m_zoom_patch;
+    void bake_world_atlas_sync(MapPatch& p, const char* name, float half, int size, bool borders);
     void update_map_patch(MapPatch& p, const char* name, float cx, float cz, float half, int size, bool borders, double budget_ms);
     irr::core::recti m_world_map_rect;
     irr::core::recti m_minimap_radar_rect;
