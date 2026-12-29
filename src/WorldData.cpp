@@ -101,7 +101,9 @@ float WorldData::get_river_angle(const RiverSpec& rv, float r) {
 float WorldData::get_river_half_width(const RiverSpec& rv, float r) {
     const float t = clampf((r - rv.r_start) / std::max(1.0f, rv.r_end - rv.r_start), 0.0f, 1.0f);
     const float estuary = smoothstep_val(0.84f, 1.0f, t) * 42.0f;
-    return lerpf(rv.width_start, rv.width_end, t) + estuary;
+    const float head_open = smoothstep_val(rv.r_start, rv.r_start + 110.0f, r);
+    const float channel_width = lerpf(rv.width_start * 0.42f, lerpf(rv.width_start, rv.width_end, t), head_open);
+    return channel_width + estuary;
 }
 
 float WorldData::get_river_water_y(float r) {
@@ -165,8 +167,11 @@ LakeEval WorldData::get_lake_eval(float x, float z) {
         const float nz = lz / lk.rz;
         const float base_d = std::sqrt(nx * nx + nz * nz);
         const float ang = std::atan2(nz, nx);
-        const float wobble = 1.0f + std::sin(ang * 3.0f + lk.rot * 2.0f) * 0.09f +
-                             std::cos(ang * 5.0f - lk.rot) * 0.05f;
+        const float wobble = 1.0f + std::sin(ang * 3.0f + lk.rot * 2.0f) * 0.10f +
+                             std::cos(ang * 5.0f - lk.rot) * 0.065f +
+                             std::sin(ang * 7.0f + lk.rot * 1.3f) * 0.045f +
+                             std::cos(ang * 2.0f + lk.rot * 0.6f) * 0.035f +
+                             std::sin(ang * 11.0f - lk.rot * 1.7f) * 0.018f;
         const float d_norm = base_d / wobble;
         if (d_norm < best.d_norm) {
             best.d_norm = d_norm;
@@ -333,14 +338,19 @@ float WorldData::base_ground_height(float x, float z, float r, float theta) {
     const float z3_frac = z3_terrace_phase - std::floor(z3_terrace_phase);
     const float z3_terrace_step = (std::floor(z3_terrace_phase) + smoothstep_val(0.32f, 0.84f, z3_frac)) / 6.0f;
     const float z3_ridge = (1.0f - std::fabs(std::sin(x * 0.010f + z * 0.008f))) * 1.95f;
-    const float z3_terraced = 0.95f + z3_terrace_step * 8.4f + std::sin(x * 0.0125f) * std::cos(z * 0.0125f) * 1.55f + z3_ridge;
+    const float z3_hillmass = std::sin(x * 0.0055f + z * 0.0042f) * 2.65f +
+                              std::cos(x * 0.0088f - z * 0.0072f) * 1.85f +
+                              std::sin(x * 0.017f + z * 0.013f) * 0.72f;
+    const float z3_terraced = 0.95f + z3_terrace_step * 8.4f + std::sin(x * 0.0125f) * std::cos(z * 0.0125f) * 1.55f + z3_ridge + z3_hillmass;
     const float z3_trail_h = z3_slope + std::sin(r * 0.011f) * 0.24f;
     const float zone3_h = lerpf(z3_terraced, z3_trail_h, trail_mtn * 0.86f);
 
     // Zone 4 (2468..3416m) — Dragonblight high plateau with sculpted canyons
     const float z4_t = smoothstep_val(2456.0f, 3416.0f, r);
-    const float z4_plateau_base = 9.4f + z4_t * 5.2f + std::sin(x * 0.007f) * std::cos(z * 0.007f) * 1.7f;
-    const float z4_ridge = std::pow(1.0f - std::fabs(std::sin(x * 0.0095f - z * 0.0085f)), 2.0f) * 4.8f * (1.0f - trail_mtn * 0.92f);
+    const float z4_plateau_base = 9.4f + z4_t * 5.2f + std::sin(x * 0.007f) * std::cos(z * 0.007f) * 1.7f +
+                                   std::sin(x * 0.0048f - z * 0.0036f) * 2.2f;
+    const float z4_ridge = std::pow(1.0f - std::fabs(std::sin(x * 0.0095f - z * 0.0085f)), 2.0f) * 6.4f * (1.0f - trail_mtn * 0.92f) +
+                              std::pow(1.0f - std::fabs(std::cos(x * 0.0068f + z * 0.0102f)), 2.0f) * 3.0f * (1.0f - trail_mtn * 0.86f);
     const float z4_canyon_carve = canyon_f * (1.0f - trail_mtn) * 5.4f * std::sin(smoothstep_val(2490.0f, 3380.0f, r) * PI_F);
     const float z4_raw = z4_plateau_base + z4_ridge - z4_canyon_carve;
     const float z4_trail_h = 9.4f + z4_t * 5.2f + std::sin(r * 0.01f) * 0.25f;
@@ -351,7 +361,9 @@ float WorldData::base_ground_height(float x, float z, float r, float theta) {
     const float z5_env = std::sin(z5_t * PI_F);
     const float ridge_primary = 1.0f - std::fabs(std::sin(x * 0.013f + z * 0.011f));
     const float ridge_secondary = 1.0f - std::fabs(std::cos(x * 0.025f - z * 0.022f));
-    const float z5_crags = 0.65f + 0.55f * ridge_primary * ridge_primary + 0.32f * ridge_secondary;
+    const float ridge_tertiary = 1.0f - std::fabs(std::sin(x * 0.0062f - z * 0.0084f));
+    const float z5_crags = 0.65f + 0.72f * ridge_primary * ridge_primary + 0.42f * ridge_secondary +
+                           0.48f * ridge_tertiary * ridge_tertiary;
     const float z5_canyon_carve = canyon_f * (1.0f - trail_mtn) * 10.5f * z5_env;
     const float z5_raw = 14.2f + z5_env * 28.0f * z5_crags - z5_canyon_carve;
     const float z5_pass_h = lerpf(14.2f, 9.8f, z5_t) + std::sin(z5_t * PI_F) * 3.8f;
@@ -364,9 +376,12 @@ float WorldData::base_ground_height(float x, float z, float r, float theta) {
     const float z6_step_t = (std::floor(z6_p) + smoothstep_val(0.24f, 0.76f, z6_p - std::floor(z6_p))) / z6_steps;
     const float z6_start = lerpf(19.0f, 10.8f, trail_mtn * 0.58f);
     const float z6_end = 3.2f;
+    const float glacier_ridges = std::sin(x * 0.0065f + z * 0.0052f) * 2.0f +
+                                 std::cos(x * 0.0105f - z * 0.0084f) * 1.3f;
     const float z6_raw = lerpf(z6_start, z6_end, z6_step_t) +
-                         std::sin(x * 0.013f + z * 0.012f) * 2.2f * (1.0f - trail_mtn * 0.75f) -
-                         canyon_f * 4.8f * (1.0f - trail_mtn);
+                         std::sin(x * 0.013f + z * 0.012f) * 2.2f * (1.0f - trail_mtn * 0.75f) +
+                         glacier_ridges * (1.0f - trail_mtn * 0.65f) -
+                         canyon_f * 5.6f * (1.0f - trail_mtn);
     const float z6_trail_h = lerpf(9.4f, 4.4f, z6_t) + std::sin(r * 0.01f) * 0.2f;
     const float zone6_h = lerpf(z6_raw, z6_trail_h, trail_mtn * 0.84f);
 
