@@ -1,3 +1,15 @@
+## Актуальный этап v1.0.34 — Walking_B / Running_A для всех скелетов
+- Репозиторий: annot90-ship-it/Necromant, ветка main; версия 1.0.34.
+- Резервная ветка: backup/v1.0.33-before-walkB-runA-all-skeletons-20261230.
+- Кодовый commit: fe5bcc1ce182a9b4ef583c00cd4c8835d89a6df0.
+- В src/ModelLoader.cpp в ModelLoader::skeleton_clips(): walk = только MovementBasic_Walking_B; walk_alt = только MovementBasic_Walking_B; run = только MovementBasic_Running_A.
+- Все загружаемые активные роли получают одну и ту же схему: tank, crossbow, minion (мечник на модели Minion), mage. В текущей загрузке отдельного unit_type swordsman нет; не добавлять его без запроса.
+- Другие файлы игровой логики, скорости, модели и анимационные данные не менялись.
+- VERSION/README/HISTORY обновлены до 1.0.34.
+- Следующий точный шаг: проверить Windows x64 GitHub Actions run и ZIP artifact; затем пользователь проверяет ходьбу B и бег A у танка, арбалетчика, миньона/мечника и мага. Не менять ничего дополнительно без нового запроса.
+
+---
+
 ## Актуальный этап v1.0.33 — раздельные настройки ходьбы и Running_B
 - Репозиторий: annot90-ship-it/Necromant, ветка main; версия 1.0.33.
 - Резервная ветка: backup/v1.0.32-before-per-model-locomotion-restore-20261230.
