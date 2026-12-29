@@ -687,10 +687,10 @@ irr::video::ITexture* GameHUD::get_minimap_bezel_texture() {
     const int sz = 256;
     CartoonCanvas cv(sz, sz, irr::video::SColor(0, 0, 0, 0));
     const float cx = 128.0f, cy = 128.0f;
-    // Outer ink casing + thick cartoon golden-bronze ring + inner ink rim (center stays transparent!)
-    cv.fill_ring_aa(cx, cy, 118.5f, 7.5f, irr::video::SColor(255, 14, 16, 26));
-    cv.fill_ring_aa(cx, cy, 118.5f, 4.8f, color_f(0.86f, 0.67f, 0.26f));
-    cv.fill_ring_aa(cx, cy, 119.5f, 1.8f, color_f(0.98f, 0.86f, 0.48f));
+    // Outer ink casing + restrained steel-blue ring + icy inner highlight (center stays transparent!)
+    cv.fill_ring_aa(cx, cy, 118.5f, 7.5f, irr::video::SColor(255, 9, 14, 24));
+    cv.fill_ring_aa(cx, cy, 118.5f, 4.8f, color_f(0.34f, 0.48f, 0.62f));
+    cv.fill_ring_aa(cx, cy, 119.5f, 1.8f, color_f(0.66f, 0.80f, 0.91f));
     // 4 diagonal rivet gems
     for (int k = 0; k < 4; ++k) {
         const float a = (0.25f + static_cast<float>(k) * 0.5f) * PI_F;
@@ -1228,6 +1228,22 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
     const int x1 = r.LowerRightCorner.X;
     const int y1 = r.LowerRightCorner.Y;
 
+    // Unified cold-stone palette: every HUD window uses the same deep blue surface and steel-blue frame.
+    if (bg.getAlpha() > 0) {
+        const float source_tone = (static_cast<float>(bg.getRed()) * 0.25f +
+                                   static_cast<float>(bg.getGreen()) * 0.50f +
+                                   static_cast<float>(bg.getBlue()) * 0.25f) / 255.0f;
+        const irr::u32 lift = static_cast<irr::u32>(std::lround(source_tone * 8.0f));
+        bg = irr::video::SColor(bg.getAlpha(), 8u + lift, 15u + lift, 27u + lift);
+    }
+    if (border.getAlpha() > 0) {
+        border = irr::video::SColor(
+            border.getAlpha(),
+            static_cast<irr::u32>(std::min(255.0f, 58.0f + border.getRed() * 0.18f)),
+            static_cast<irr::u32>(std::min(255.0f, 78.0f + border.getGreen() * 0.18f)),
+            static_cast<irr::u32>(std::min(255.0f, 104.0f + border.getBlue() * 0.17f)));
+    }
+
     if (w < 14 || h < 14) {
         if (bg.getAlpha() > 0) m_driver->draw2DRectangle(bg, r);
         for (int i = 0; i < border_w; ++i) {
@@ -1252,7 +1268,7 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
                                       lighten_col(bg, 0.08f), lighten_col(bg, 0.08f),
                                       darken_col(bg, 0.14f), darken_col(bg, 0.14f));
             if (w > 24 && h > 18) {
-                m_driver->draw2DRectangle(irr::video::SColor(48, 255, 255, 255),
+                m_driver->draw2DRectangle(irr::video::SColor(72, 154, 202, 226),
                                           irr::core::recti(x0 + ins + 2, y0 + ins, x1 - ins - 2, y0 + ins + 1));
             }
         } else {
@@ -2754,9 +2770,11 @@ void GameHUD::render_micro_menu(int sw, int sh) {
                 [this]() { toggle_modal(HudModal::Talents); }, m_font_11); x += bw + gap;
     make_button(make_rect(x, y, bw, bh), "Книга\n[" + key_short(m_keybinds.spellbook_win) + "]", color_f(0.68f, 0.46f, 0.96f),
                 [this]() { toggle_modal(HudModal::Spellbook); }, m_font_11); x += bw + gap;
+    const bool has_active_quests = m_world && !m_world->get_active_quests().empty();
     make_button(make_rect(x, y, bw, bh), "Квест\n[" + key_short(m_keybinds.quests_win) + "]",
-                any_quest_ready ? color_f(0.32f, 0.94f, 0.48f) : color_f(0.24f, 0.86f, 0.82f),
-                [this]() { toggle_modal(HudModal::QuestLog); }, m_font_11); x += bw + gap;
+                !has_active_quests ? color_f(0.40f, 0.44f, 0.52f)
+                                   : (any_quest_ready ? color_f(0.32f, 0.94f, 0.48f) : color_f(0.24f, 0.86f, 0.82f)),
+                [this]() { toggle_modal(HudModal::QuestLog); }, m_font_11, !has_active_quests); x += bw + gap;
     make_button(make_rect(x, y, bw, bh), "Сум.\n[" + key_short(m_keybinds.bags_win) + "]", color_f(0.76f, 0.56f, 0.30f),
                 [this]() { toggle_modal(HudModal::Inventory); }, m_font_11); x += bw + gap;
     make_button(make_rect(x, y, bw, bh), "Лав.\n[" + key_short(m_keybinds.shop_win) + "]", color_f(0.98f, 0.78f, 0.24f),
@@ -4924,6 +4942,7 @@ void GameHUD::set_ability_tooltip(const ActionAbilityDef& def) {
 }
 
 void GameHUD::toggle_modal(HudModal target) {
+    if (target == HudModal::QuestLog && (!m_world || m_world->get_active_quests().empty())) return;
     release_mouse_look();
     m_rebinding_action.clear();
     m_drag_ability.clear();
@@ -5471,7 +5490,7 @@ bool GameHUD::handle_key_press(irr::EKEY_CODE kc) {
         return true;
     }
     if (kc == m_keybinds.quests_win) {
-        toggle_modal(HudModal::QuestLog);
+        if (m_world && !m_world->get_active_quests().empty()) toggle_modal(HudModal::QuestLog);
         return true;
     }
     if (kc == m_keybinds.shop_win) {
