@@ -2311,7 +2311,7 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
                 const int lx = static_cast<int>(std::lround(ox + std::cos(lb.th) * lb.r * scale_px));
                 const int ly = static_cast<int>(std::lround(oy + std::sin(lb.th) * lb.r * scale_px));
                 if (pt_in_rect(lx, ly, box)) {
-                    draw_text(m_font_11, lb.txt, make_rect(lx - 58, ly - 8, 116, 15), lb.col, true, true, true);
+                    draw_text(m_font_11, lb.txt, make_rect(lx - 86, ly - 8, 172, 15), lb.col, true, true, true);
                 }
             }
         }
