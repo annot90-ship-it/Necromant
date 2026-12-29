@@ -211,6 +211,7 @@ private:
     bool m_paperdoll_dragging = false;
     float m_paperdoll_spin_deg = 0.0f;
     irr::core::recti m_paperdoll_vp_rect;
+    irr::video::ITexture* m_world_atlas = nullptr; // строится при первом открытии карты
     irr::core::recti m_world_map_rect;
     irr::core::recti m_minimap_radar_rect;
     bool m_world_map_dragging = false;

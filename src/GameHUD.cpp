@@ -2162,6 +2162,35 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
     };
 
     // Shallow turquoise coastal shelf halo + organic WoW continent biome contours (NO bullseye rings)
+    if (is_world_map) {
+        constexpr int ATLAS = 512;
+        constexpr float EXT = 6200.0f;
+        if (!m_world_atlas) {
+            irr::video::IImage* img = m_driver->createImage(irr::video::ECF_A8R8G8B8, irr::core::dimension2d<irr::u32>(ATLAS, ATLAS));
+            if (img) {
+                for (int j = 0; j < ATLAS; ++j) {
+                    const float wz = -EXT + 2.0f * EXT * (static_cast<float>(j) + 0.5f) / ATLAS;
+                    for (int i = 0; i < ATLAS; ++i) {
+                        const float wx = -EXT + 2.0f * EXT * (static_cast<float>(i) + 0.5f) / ATLAS;
+                        img->setPixel(i, j, WorldData::get_atlas_color(wx, wz));
+                    }
+                }
+                const bool mips = m_driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
+                m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, false);
+                m_world_atlas = m_driver->addTexture("world_atlas", img);
+                m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, mips);
+                img->drop();
+            }
+        }
+        if (m_world_atlas) {
+            const irr::core::recti dst(
+                static_cast<int>(std::lround(ox - EXT * scale_px)), static_cast<int>(std::lround(oy - EXT * scale_px)),
+                static_cast<int>(std::lround(ox + EXT * scale_px)), static_cast<int>(std::lround(oy + EXT * scale_px)));
+            const irr::core::dimension2d<irr::u32> sz = m_world_atlas->getOriginalSize();
+            m_driver->draw2DImage(m_world_atlas, dst,
+                irr::core::recti(0, 0, static_cast<int>(sz.Width), static_cast<int>(sz.Height)), &box);
+        }
+    } else {
     const int contour_segs = is_world_map ? 160 : 80;
     fill_organic_poly(build_contour(7, ISLAND_SHORE_RADIUS, 215.0f, contour_segs), color_f(0.11f, 0.44f, 0.56f, 0.90f));
     const auto shore_pts = build_contour(7, ISLAND_SHORE_RADIUS, 0.0f, contour_segs);
@@ -2286,25 +2315,12 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
         fill_organic_poly(water_lk, lk.swamp ? color_f(0.10f, 0.42f, 0.38f) : color_f(0.14f, 0.62f, 0.78f));
     }
 
+    }
+
     // World map mountain glyphs & region labels + Sanctuary fortified city icon
     const int iox = static_cast<int>(std::lround(ox));
     const int ioy = static_cast<int>(std::lround(oy));
     if (is_world_map) {
-        const irr::video::SColor peak_shadow = color_f(0.20f, 0.22f, 0.28f, 0.82f);
-        const irr::video::SColor peak_snow = color_f(0.90f, 0.93f, 0.98f, 0.85f);
-        for (int i = 0; i < 20; ++i) {
-            const float th = (static_cast<float>(i) / 20.0f) * TAU_F + 0.14f;
-            if (WorldData::get_cardinal_road_factor(th, 0.16f) > 0.2f) continue;
-            const float rr = 3890.0f + static_cast<float>((i % 3) * 140 - 110);
-            const int px = static_cast<int>(std::lround(ox + std::cos(th) * rr * scale_px));
-            const int py = static_cast<int>(std::lround(oy + std::sin(th) * rr * scale_px));
-            if (!pt_in_rect(px, py, box)) continue;
-            m_driver->draw2DLine(irr::core::position2di(px - 6, py + 4), irr::core::position2di(px, py - 5), peak_shadow);
-            m_driver->draw2DLine(irr::core::position2di(px + 6, py + 4), irr::core::position2di(px, py - 5), peak_shadow);
-            m_driver->draw2DLine(irr::core::position2di(px - 2, py - 1), irr::core::position2di(px, py - 5), peak_snow);
-            m_driver->draw2DLine(irr::core::position2di(px + 2, py - 1), irr::core::position2di(px, py - 5), peak_snow);
-        }
-
         // Compass rose labels
         if (m_font_11) {
             draw_text(m_font_11, "С", make_rect(cx - 10, box.UpperLeftCorner.Y + 6, 20, 14), color_f(0.98f, 0.84f, 0.36f), true, true, true);

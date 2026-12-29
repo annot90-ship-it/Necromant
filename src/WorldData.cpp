@@ -308,6 +308,32 @@ irr::core::vector3df WorldData::get_terrain_normal_at(float x, float z) {
     return n;
 }
 
+namespace {
+float hash2(int ix, int iz) {
+    const float v = std::sin(static_cast<float>(ix) * 127.1f + static_cast<float>(iz) * 311.7f) * 43758.55f;
+    return v - std::floor(v);
+}
+// значение 0..1, без повторяющихся полос
+float vnoise(float x, float z) {
+    const float fx = std::floor(x), fz = std::floor(z);
+    const int ix = static_cast<int>(fx), iz = static_cast<int>(fz);
+    float tx = x - fx, tz = z - fz;
+    tx = tx * tx * (3.0f - 2.0f * tx);
+    tz = tz * tz * (3.0f - 2.0f * tz);
+    const float a = hash2(ix, iz) + (hash2(ix + 1, iz) - hash2(ix, iz)) * tx;
+    const float b = hash2(ix, iz + 1) + (hash2(ix + 1, iz + 1) - hash2(ix, iz + 1)) * tx;
+    return a + (b - a) * tz;
+}
+float fbm(float x, float z) {
+    return vnoise(x, z) * 0.67f + vnoise(x * 2.1f + 17.3f, z * 2.1f - 9.1f) * 0.33f;
+}
+// сдвиг радиуса, чтобы границы зон и террасы не выглядели кольцами
+float warp_radius(float x, float z, float r) {
+    return r + (fbm(x / 420.0f, z / 420.0f) - 0.5f) * 300.0f * smoothstep_val(250.0f, 900.0f, r) *
+               (1.0f - smoothstep_val(5000.0f, 5300.0f, r));
+}
+} // namespace
+
 float WorldData::base_ground_height(float x, float z, float r, float theta) {
     const float road_zone1 = get_cardinal_road_factor(theta, 0.088f);
     const float trail_mtn = get_mountain_trail_factor(r, theta);
@@ -329,12 +355,12 @@ float WorldData::base_ground_height(float x, float z, float r, float theta) {
     const float zone2_h = swamp_raw * (1.0f - road_zone1 * 0.85f) + 0.52f * road_zone1;
 
     // Zone 3 (1508..2456m) — Grizzly Hills terraced foothills
-    const float z3_t = smoothstep_val(1496.0f, 2456.0f, r);
+    const float z3_t = smoothstep_val(1496.0f, 2456.0f, warp_radius(x, z, r));
     const float z3_slope = 0.95f + z3_t * 8.4f;
     const float z3_terrace_phase = z3_t * 6.0f;
     const float z3_frac = z3_terrace_phase - std::floor(z3_terrace_phase);
     const float z3_terrace_step = (std::floor(z3_terrace_phase) + smoothstep_val(0.32f, 0.84f, z3_frac)) / 6.0f;
-    const float z3_ridge = (1.0f - std::fabs(std::sin(x * 0.010f + z * 0.008f))) * 1.95f;
+    const float z3_ridge = fbm(x / 190.0f, z / 190.0f) * 3.4f;
     const float z3_hillmass = std::sin(x * 0.0055f + z * 0.0042f) * 2.65f +
                               std::cos(x * 0.0088f - z * 0.0072f) * 1.85f +
                               std::sin(x * 0.017f + z * 0.013f) * 0.72f;
@@ -346,8 +372,8 @@ float WorldData::base_ground_height(float x, float z, float r, float theta) {
     const float z4_t = smoothstep_val(2456.0f, 3416.0f, r);
     const float z4_plateau_base = 9.4f + z4_t * 5.2f + std::sin(x * 0.007f) * std::cos(z * 0.007f) * 1.7f +
                                    std::sin(x * 0.0048f - z * 0.0036f) * 2.2f;
-    const float z4_ridge = std::pow(1.0f - std::fabs(std::sin(x * 0.0095f - z * 0.0085f)), 2.0f) * 6.4f * (1.0f - trail_mtn * 0.92f) +
-                              std::pow(1.0f - std::fabs(std::cos(x * 0.0068f + z * 0.0102f)), 2.0f) * 3.0f * (1.0f - trail_mtn * 0.86f);
+    const float z4_ridge = std::pow(1.0f - std::fabs(fbm(x / 330.0f, z / 330.0f) * 2.0f - 1.0f), 2.0f) * 6.4f * (1.0f - trail_mtn * 0.92f) +
+                              std::pow(fbm(x / 210.0f + 31.0f, z / 210.0f), 2.0f) * 5.0f * (1.0f - trail_mtn * 0.86f);
     const float z4_canyon_carve = canyon_f * (1.0f - trail_mtn) * 5.4f * std::sin(smoothstep_val(2490.0f, 3380.0f, r) * PI_F);
     const float z4_raw = z4_plateau_base + z4_ridge - z4_canyon_carve;
     const float z4_trail_h = 9.4f + z4_t * 5.2f + std::sin(r * 0.01f) * 0.25f;
@@ -356,9 +382,9 @@ float WorldData::base_ground_height(float x, float z, float r, float theta) {
     // Zone 5 (3428..4376m) — Dramatic alpine Storm Peaks with ridged crests
     const float z5_t = smoothstep_val(3416.0f, 4376.0f, r);
     const float z5_env = std::sin(z5_t * PI_F);
-    const float ridge_primary = 1.0f - std::fabs(std::sin(x * 0.013f + z * 0.011f));
-    const float ridge_secondary = 1.0f - std::fabs(std::cos(x * 0.025f - z * 0.022f));
-    const float ridge_tertiary = 1.0f - std::fabs(std::sin(x * 0.0062f - z * 0.0084f));
+    const float ridge_primary = 1.0f - std::fabs(fbm(x / 300.0f, z / 300.0f) * 2.0f - 1.0f);
+    const float ridge_secondary = 1.0f - std::fabs(fbm(x / 170.0f + 11.0f, z / 170.0f) * 2.0f - 1.0f);
+    const float ridge_tertiary = 1.0f - std::fabs(fbm(x / 520.0f, z / 520.0f + 23.0f) * 2.0f - 1.0f);
     const float z5_crags = 0.65f + 0.72f * ridge_primary * ridge_primary + 0.42f * ridge_secondary +
                            0.48f * ridge_tertiary * ridge_tertiary;
     const float z5_canyon_carve = canyon_f * (1.0f - trail_mtn) * 10.5f * z5_env;
@@ -367,16 +393,15 @@ float WorldData::base_ground_height(float x, float z, float r, float theta) {
     const float zone5_h = lerpf(z5_raw, z5_pass_h, trail_mtn * 0.92f);
 
     // Zone 6 (4388..5336m) — Glacial coastal terraces descending to sandy shores
-    const float z6_t = smoothstep_val(4376.0f, 5336.0f, r);
+    const float z6_t = smoothstep_val(4376.0f, 5336.0f, warp_radius(x, z, r));
     const float z6_steps = 5.0f;
     const float z6_p = z6_t * z6_steps;
     const float z6_step_t = (std::floor(z6_p) + smoothstep_val(0.24f, 0.76f, z6_p - std::floor(z6_p))) / z6_steps;
     const float z6_start = lerpf(19.0f, 10.8f, trail_mtn * 0.58f);
     const float z6_end = 3.2f;
-    const float glacier_ridges = std::sin(x * 0.0065f + z * 0.0052f) * 2.0f +
-                                 std::cos(x * 0.0105f - z * 0.0084f) * 1.3f;
+    const float glacier_ridges = (fbm(x / 380.0f, z / 380.0f) - 0.5f) * 8.0f;
     const float z6_raw = lerpf(z6_start, z6_end, z6_step_t) +
-                         std::sin(x * 0.013f + z * 0.012f) * 2.2f * (1.0f - trail_mtn * 0.75f) +
+                         (fbm(x / 160.0f + 5.0f, z / 160.0f) - 0.5f) * 4.4f * (1.0f - trail_mtn * 0.75f) +
                          glacier_ridges * (1.0f - trail_mtn * 0.65f) -
                          canyon_f * 5.6f * (1.0f - trail_mtn);
     const float z6_trail_h = lerpf(9.4f, 4.4f, z6_t) + std::sin(r * 0.01f) * 0.2f;
@@ -395,29 +420,30 @@ float WorldData::base_ground_height(float x, float z, float r, float theta) {
     const float b5 = get_zone_border_radius(4376.0f, theta, 5);
     const float b6 = get_zone_border_radius(5336.0f, theta, 6);
 
-    if (r < b1) {
+    const float rw = warp_radius(x, z, r);
+    if (rw < b1) {
         const float w = smoothstep_val(SAFE_ZONE_RADIUS + 1.0f, 72.0f, r);
-        const float w_next = smoothstep_val(b1 - 74.0f, b1, r);
+        const float w_next = smoothstep_val(b1 - 74.0f, b1, rw);
         return zone1_h * w * (1.0f - w_next) + zone2_h * w_next;
     }
-    if (r < b2) {
-        const float w_next = smoothstep_val(b2 - 86.0f, b2, r);
+    if (rw < b2) {
+        const float w_next = smoothstep_val(b2 - 86.0f, b2, rw);
         return zone2_h * (1.0f - w_next) + zone3_h * w_next;
     }
-    if (r < b3) {
-        const float w_next = smoothstep_val(b3 - 86.0f, b3, r);
+    if (rw < b3) {
+        const float w_next = smoothstep_val(b3 - 86.0f, b3, rw);
         return zone3_h * (1.0f - w_next) + zone4_h * w_next;
     }
-    if (r < b4) {
-        const float w_next = smoothstep_val(b4 - 86.0f, b4, r);
+    if (rw < b4) {
+        const float w_next = smoothstep_val(b4 - 86.0f, b4, rw);
         return zone4_h * (1.0f - w_next) + zone5_h * w_next;
     }
-    if (r < b5) {
-        const float w_next = smoothstep_val(b5 - 86.0f, b5, r);
+    if (rw < b5) {
+        const float w_next = smoothstep_val(b5 - 86.0f, b5, rw);
         return zone5_h * (1.0f - w_next) + zone6_h * w_next;
     }
-    if (r < b6) {
-        const float w_next = smoothstep_val(b6 - 86.0f, b6, r);
+    if (rw < b6) {
+        const float w_next = smoothstep_val(b6 - 86.0f, b6, rw);
         return zone6_h * (1.0f - w_next) + zone7_h * w_next;
     }
     if (r <= shore_r + 24.0f) {
@@ -444,9 +470,9 @@ const std::vector<Landform>& landforms() {
     static const std::vector<Landform> list = [] {
         struct ZoneLand { float r0, r1, mountain_h, mesa_h, ravine_d, size; int mountains, mesas, ravines; };
         const ZoneLand zones[6] = {
-            {110.0f,  500.0f,  9.0f,  4.0f, 2.0f,  70.0f, 1, 1, 1}, // 1: мягкие холмы
-            {600.0f, 1440.0f, 14.0f,  5.0f, 2.5f, 140.0f, 1, 1, 1}, // 2: кочки и гряды болот
-            {1600.0f, 2380.0f, 34.0f, 12.0f, 7.0f, 230.0f, 2, 2, 1}, // 3: лесные предгорья
+            {120.0f,  500.0f, 24.0f,  8.0f, 2.5f, 105.0f, 2, 1, 1}, // 1: мягкие холмы
+            {620.0f, 1440.0f, 38.0f, 12.0f, 3.0f, 180.0f, 2, 1, 1}, // 2: кочки и гряды болот
+            {1600.0f, 2380.0f, 52.0f, 18.0f, 8.0f, 240.0f, 2, 2, 1}, // 3: лесные предгорья
             {2560.0f, 3340.0f, 40.0f, 18.0f, 10.0f, 260.0f, 2, 2, 2}, // 4: плато и каньоны
             {3520.0f, 4300.0f, 78.0f, 24.0f, 14.0f, 300.0f, 3, 1, 2}, // 5: высокогорье
             {4480.0f, 5240.0f, 44.0f, 14.0f, 9.0f, 260.0f, 2, 2, 1}  // 6: ледяные террасы
@@ -581,7 +607,7 @@ irr::video::SColor WorldData::get_biome_color(float r, float x, float z, float y
     const float trail_mtn = get_mountain_trail_factor(r, theta);
     const float canyon_f = get_canyon_factor(r, theta);
     const float shore_r = get_shore_radius(theta);
-    const float noise = std::sin(x * 0.022f + z * 0.019f) * 0.032f + std::cos(x * 0.0095f - z * 0.0125f) * 0.024f;
+    const float noise = (fbm(x / 130.0f, z / 130.0f) - 0.5f) * 0.09f;
     const float cobble_var = std::sin(x * 0.85f) * std::cos(z * 0.85f) * 0.045f;
 
     const auto safe_col = color_f(0.36f, 0.40f, 0.48f);
@@ -591,12 +617,14 @@ irr::video::SColor WorldData::get_biome_color(float r, float x, float z, float y
     const auto meadow_sun = color_f(0.38f, 0.58f, 0.22f);
     const auto grass_raw = lerp_color(meadow_deep, meadow_sun, clampf(0.5f + noise * 7.5f, 0.0f, 1.0f));
     const auto road_col = color_f(0.54f + cobble_var, 0.47f + cobble_var, 0.35f + cobble_var * 0.8f);
-    const auto z1_col = lerp_color(grass_raw, road_col, road_zone1 * 0.85f);
+    const float rocky = clampf((slope_steepness - 0.012f) * 11.0f, 0.0f, 0.85f);
+    const auto near_rock = color_f(0.46f + noise, 0.43f + noise, 0.37f + noise);
+    const auto z1_col = lerp_color(lerp_color(grass_raw, near_rock, rocky), road_col, road_zone1 * 0.85f);
 
     // Zone 2: emerald-moss marshes with warm mud trails
     const auto swamp_base = color_f(0.16f + noise * 0.6f, 0.35f + noise, 0.20f + noise * 0.5f);
     const auto swamp_mud = color_f(0.34f + noise, 0.31f + noise, 0.20f + noise);
-    const auto z2_col = lerp_color(swamp_base, swamp_mud, road_zone1 * 0.68f + clampf(0.95f - y, 0.0f, 0.5f) * 0.42f);
+    const auto z2_col = lerp_color(lerp_color(swamp_base, near_rock, rocky), swamp_mud, road_zone1 * 0.68f + clampf(0.95f - y, 0.0f, 0.5f) * 0.42f);
 
     // Zone 3: Grizzly Hills pine grass + layered slate rock
     const float f_t = smoothstep_val(1496.0f, 2456.0f, r);
@@ -626,7 +654,7 @@ irr::video::SColor WorldData::get_biome_color(float r, float x, float z, float y
     // Zone 6: glacial ice terraces + coastal cliff slate
     const auto ice_obsidian = color_f(0.11f + noise, 0.20f + noise, 0.31f + noise);
     const auto ice_glacier = color_f(0.54f + noise, 0.78f + noise, 0.93f + noise);
-    const auto z6_base = lerp_color(ice_obsidian, ice_glacier, clampf(slope_steepness * 1.15f + std::max(0.0f, std::sin(x * 0.025f + z * 0.025f)) * 0.62f, 0.0f, 1.0f));
+    const auto z6_base = lerp_color(ice_obsidian, ice_glacier, clampf(slope_steepness * 1.15f + smoothstep_val(0.42f, 0.72f, fbm(x / 320.0f, z / 320.0f)) * 0.34f, 0.0f, 1.0f));
     const auto z6_col = lerp_color(z6_base, color_f(0.40f, 0.46f, 0.54f), trail_mtn * 0.65f);
 
     // Zone 7: warm golden WoW beach, wet shoreline pebbles, shallow turquoise shelf
@@ -646,22 +674,23 @@ irr::video::SColor WorldData::get_biome_color(float r, float x, float z, float y
     const float b5 = get_zone_border_radius(4376.0f, theta, 5);
     const float b6 = get_zone_border_radius(5336.0f, theta, 6);
 
+    const float rw = warp_radius(x, z, r);
     irr::video::SColor base_col;
     if (r <= SAFE_ZONE_RADIUS) {
         base_col = safe_col;
-    } else if (r < b1) {
+    } else if (rw < b1) {
         const auto c0 = lerp_color(safe_col, z1_col, smoothstep_val(SAFE_ZONE_RADIUS, 72.0f, r));
-        base_col = lerp_color(c0, z2_col, smoothstep_val(b1 - 78.0f, b1, r));
-    } else if (r < b2) {
-        base_col = lerp_color(z2_col, z3_col, smoothstep_val(b2 - 88.0f, b2, r));
-    } else if (r < b3) {
-        base_col = lerp_color(z3_col, z4_col, smoothstep_val(b3 - 88.0f, b3, r));
-    } else if (r < b4) {
-        base_col = lerp_color(z4_col, z5_col, smoothstep_val(b4 - 88.0f, b4, r));
-    } else if (r < b5) {
-        base_col = lerp_color(z5_col, z6_col, smoothstep_val(b5 - 88.0f, b5, r));
-    } else if (r < b6) {
-        base_col = lerp_color(z6_col, z7_col, smoothstep_val(b6 - 88.0f, b6, r));
+        base_col = lerp_color(c0, z2_col, smoothstep_val(b1 - 78.0f, b1, rw));
+    } else if (rw < b2) {
+        base_col = lerp_color(z2_col, z3_col, smoothstep_val(b2 - 88.0f, b2, rw));
+    } else if (rw < b3) {
+        base_col = lerp_color(z3_col, z4_col, smoothstep_val(b3 - 88.0f, b3, rw));
+    } else if (rw < b4) {
+        base_col = lerp_color(z4_col, z5_col, smoothstep_val(b4 - 88.0f, b4, rw));
+    } else if (rw < b5) {
+        base_col = lerp_color(z5_col, z6_col, smoothstep_val(b5 - 88.0f, b5, rw));
+    } else if (rw < b6) {
+        base_col = lerp_color(z6_col, z7_col, smoothstep_val(b6 - 88.0f, b6, rw));
     } else if (r <= shore_r + 45.0f) {
         base_col = lerp_color(z7_col, sea_col, smoothstep_val(shore_r + 8.0f, shore_r + 45.0f, r));
     } else {
@@ -701,6 +730,51 @@ irr::video::SColor WorldData::get_biome_color(float r, float x, float z, float y
     }
 
     return base_col;
+}
+
+irr::video::SColor WorldData::get_atlas_color(float x, float z) {
+    const float r = std::sqrt(x * x + z * z);
+    const float theta = std::atan2(z, x);
+    const float shore_r = get_shore_radius(theta);
+    const float paper = (fbm(x / 260.0f, z / 260.0f) - 0.5f) * 22.0f;
+    const auto pack = [](float cr, float cg, float cb) {
+        return irr::video::SColor(255, static_cast<irr::u32>(clampf(cr, 0.0f, 255.0f)),
+                                  static_cast<irr::u32>(clampf(cg, 0.0f, 255.0f)),
+                                  static_cast<irr::u32>(clampf(cb, 0.0f, 255.0f)));
+    };
+    if (r > shore_r + 30.0f) { // море со светлой каймой у берега
+        const float foam = 1.0f - smoothstep_val(shore_r + 30.0f, shore_r + 330.0f, r);
+        return pack(52.0f + foam * 60.0f + paper, 82.0f + foam * 66.0f + paper, 98.0f + foam * 52.0f + paper);
+    }
+    if (r > shore_r - 25.0f) return pack(74.0f, 56.0f, 36.0f); // контур побережья
+    const float y = get_height_at(x, z);
+    const irr::core::vector3df n = get_terrain_normal_at(x, z);
+    const irr::video::SColor c = get_biome_color(r, x, z, y, clampf(1.0f - n.Y, 0.0f, 1.0f));
+    float cr = static_cast<float>(c.getRed());
+    float cg = static_cast<float>(c.getGreen());
+    float cb = static_cast<float>(c.getBlue());
+    if (get_water_level_at(x, z) > y) {
+        cr = 78.0f; cg = 122.0f; cb = 142.0f;
+    } else {
+        // тёплый пергаментный тон и тени от гор (свет с северо-запада)
+        const float step = 26.0f;
+        const float relief = get_height_at(x + step, z + step) - get_height_at(x - step, z - step);
+        const float shade = clampf(1.0f + relief * 0.028f, 0.58f, 1.34f);
+        cr = lerpf(cr, 196.0f, 0.34f) * shade;
+        cg = lerpf(cg, 166.0f, 0.34f) * shade;
+        cb = lerpf(cb, 112.0f, 0.34f) * shade;
+    }
+    // пунктирные границы семи зон
+    const float borders[6] = {536.0f, 1496.0f, 2456.0f, 3416.0f, 4376.0f, 5336.0f};
+    const float rw = warp_radius(x, z, r);
+    for (int i = 0; i < 6; ++i) {
+        const float b = get_zone_border_radius(borders[i], theta, i + 1);
+        if (std::fabs(rw - b) < 17.0f && std::sin(theta * b / 55.0f) > -0.25f) {
+            cr = 92.0f; cg = 52.0f; cb = 30.0f;
+            break;
+        }
+    }
+    return pack(cr + paper, cg + paper, cb + paper);
 }
 
 const std::vector<ZoneSpec>& WorldData::get_zone_specs() {
