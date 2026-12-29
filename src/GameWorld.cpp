@@ -3513,6 +3513,7 @@ void GameWorld::update_minions(float delta) {
             }
         }
         MinionUnit& u = m_minions[a];
+        const bool is_ranged = (u.unit_type == "mage" || u.unit_type == "crossbow");
         if (u.cached_target_idx >= 0 && u.cached_target_idx < static_cast<int>(m_enemies.size())) {
             const EnemyUnit& tgt = m_enemies[static_cast<size_t>(u.cached_target_idx)];
             if (!tgt.dead) {
