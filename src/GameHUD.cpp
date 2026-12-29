@@ -4594,6 +4594,19 @@ void GameHUD::render_modal_settings(int sw, int sh) {
             draw_text(m_font_11, std::to_string(static_cast<int>(std::lround(values[i] * 100.0f))) + "%",
                       make_rect(bx + 624, y + 2, 72, 22), color_f(0.32f, 0.90f, 0.72f), true, true);
         }
+        const bool god = m_world->is_god_mode();
+        make_button(make_rect(bx + 4, by + 390, 250, 30), god ? "[V] Режим Бога: полёт ВКЛ" : "[ ] Режим Бога: полёт ВЫКЛ",
+                    god ? color_f(0.24f, 0.82f, 0.48f) : color_f(0.40f, 0.48f, 0.60f),
+                    [this]() { m_world->set_god_mode(!m_world->is_god_mode()); }, m_font_11);
+        draw_text(m_font_11, "Скорость полёта:", make_rect(bx + 270, by + 394, 130, 22), color_f(0.88f, 0.90f, 0.96f));
+        make_button(make_rect(bx + 404, by + 390, 38, 30), "−", color_f(0.36f, 0.42f, 0.50f),
+                    [this]() { m_world->set_fly_speed(m_world->get_fly_speed() - 0.5f); }, m_font_14);
+        draw_text(m_font_11, "x" + std::to_string(m_world->get_fly_speed()),
+                  make_rect(bx + 446, by + 394, 48, 22), color_f(0.32f, 0.90f, 0.72f), true, true);
+        make_button(make_rect(bx + 498, by + 390, 38, 30), "+", color_f(0.36f, 0.42f, 0.50f),
+                    [this]() { m_world->set_fly_speed(m_world->get_fly_speed() + 0.5f); }, m_font_14);
+        draw_text(m_font_11, "Space — вверх · Ctrl — вниз",
+                  make_rect(bx + 4, by + 424, 300, 18), color_f(0.72f, 0.82f, 0.92f));
     }
 }
 
