@@ -83,6 +83,8 @@ private:
     void reset_default_keybinds();
     void load_fonts();
     void build_static_textures();
+    void ensure_shape_textures();
+    void update_rotated_minimap(float px, float pz, float yaw, float view_r);
 
     irr::video::ITexture* get_portrait_texture(const std::string& kind);
     irr::video::ITexture* get_endcap_texture(bool right_side);
@@ -163,6 +165,15 @@ private:
     irr::gui::IGUIFont* m_font_18 = nullptr;
 
     std::unordered_map<std::string, irr::video::ITexture*> m_tex_cache;
+    irr::video::ITexture* m_circle_tex = nullptr;
+    irr::video::ITexture* m_ring_tex = nullptr;
+    irr::video::ITexture* m_mini_rot_tex = nullptr;
+    float m_mini_rot_yaw = 999.0f;
+    float m_mini_rot_px = 0.0f;
+    float m_mini_rot_pz = 0.0f;
+    float m_mini_rot_view_r = 0.0f;
+    int m_mini_rot_patch_serial = -1;
+    int m_mini_rot_atlas_serial = -1;
 
     irr::core::recti get_action_slot_rect(int slot_idx, int sw, int sh) const;
 
@@ -211,19 +222,23 @@ private:
     bool m_paperdoll_dragging = false;
     float m_paperdoll_spin_deg = 0.0f;
     irr::core::recti m_paperdoll_vp_rect;
-    irr::video::ITexture* m_world_atlas = nullptr; // строится при первом открытии карты
-    // подробный участок местности: мини-карта и приближение большой карты
+    // Progressive map atlas (256 preview -> 1024 crisp) and detail patches for minimap/zoom
     struct MapPatch {
         irr::video::ITexture* tex = nullptr;
-        irr::video::IImage* pending = nullptr;
+        std::vector<irr::u32> pixels;
+        std::vector<irr::u32> pending_pixels;
         float cx = 0.0f, cz = 0.0f, half = 0.0f;
         float next_cx = 0.0f, next_cz = 0.0f, next_half = 0.0f;
+        int size = 0;
+        int next_size = 0;
         int row = 0;
         int serial = 0;
     };
+    MapPatch m_world_atlas_lo;
+    MapPatch m_world_atlas_hi;
     MapPatch m_mini_patch;
     MapPatch m_zoom_patch;
-    void update_map_patch(MapPatch& p, const char* name, float cx, float cz, float half, int size);
+    void update_map_patch(MapPatch& p, const char* name, float cx, float cz, float half, int size, bool borders, double budget_ms);
     irr::core::recti m_world_map_rect;
     irr::core::recti m_minimap_radar_rect;
     bool m_world_map_dragging = false;

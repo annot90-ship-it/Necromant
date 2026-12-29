@@ -88,6 +88,8 @@ float compute_swim_root_y(float x,
     return std::max(ground_y, surface_root_y);
 }
 
+constexpr float SKELETON_UNIFORM_HEIGHT = 1.95f;
+
 irr::core::vector3df compose_model_rotation(float facing_yaw_deg,
                                             const SkinnedModelAsset& asset,
                                             const ModelAdjustment& adj,
@@ -382,128 +384,137 @@ void GameWorld::create_terrain_mesh() {
     const auto& radii = WorldData::get_terrain_ring_radii();
     const int segs = TERRAIN_SEGMENTS;
     const int ring_count = static_cast<int>(radii.size());
-    const int stride = segs + 1;
-
-    auto* buf = new irr::scene::SMeshBuffer();
-    buf->Vertices.reallocate(static_cast<irr::u32>(ring_count * stride));
-
     const float ao_step = 7.5f;
     auto make_vertex = [ao_step](float x, float y, float z, float r) {
-            const irr::core::vector3df nrm = WorldData::get_terrain_normal_at(x, z);
-            const float slope_steep = clampf(1.0f - nrm.Y, 0.0f, 1.0f);
+        const irr::core::vector3df nrm = WorldData::get_terrain_normal_at(x, z);
+        const float slope_steep = clampf(1.0f - nrm.Y, 0.0f, 1.0f);
 
-            const float avg_nb = (
-                WorldData::get_height_at(x + ao_step, z) +
-                WorldData::get_height_at(x - ao_step, z) +
-                WorldData::get_height_at(x, z + ao_step) +
-                WorldData::get_height_at(x, z - ao_step)
-            ) * 0.25f;
-            const float concavity = clampf((avg_nb - y) * 0.16f, -0.05f, 0.34f);
-            const float ao_mult = clampf(1.0f - concavity - slope_steep * 0.18f, 0.60f, 1.04f);
+        const float avg_nb = (
+            WorldData::get_height_at(x + ao_step, z) +
+            WorldData::get_height_at(x - ao_step, z) +
+            WorldData::get_height_at(x, z + ao_step) +
+            WorldData::get_height_at(x, z - ao_step)
+        ) * 0.25f;
+        const float concavity = clampf((avg_nb - y) * 0.16f, -0.05f, 0.34f);
+        const float ao_mult = clampf(1.0f - concavity - slope_steep * 0.18f, 0.60f, 1.04f);
 
-            const irr::video::SColor bc = WorldData::get_biome_color(r, x, z, y, slope_steep);
-            const irr::video::SColor lit(
-                255,
-                static_cast<irr::u32>(clampi(static_cast<int>(bc.getRed() * ao_mult), 0, 255)),
-                static_cast<irr::u32>(clampi(static_cast<int>(bc.getGreen() * ao_mult), 0, 255)),
-                static_cast<irr::u32>(clampi(static_cast<int>(bc.getBlue() * ao_mult), 0, 255))
-            );
-            return irr::video::S3DVertex(
-                irr::core::vector3df(x, y, z),
-                nrm,
-                lit,
-                irr::core::vector2df(x * 0.006f * 88.0f, z * 0.006f * 88.0f)
-            );
+        const irr::video::SColor bc = WorldData::get_biome_color(r, x, z, y, slope_steep);
+        const irr::video::SColor lit(
+            255,
+            static_cast<irr::u32>(clampi(static_cast<int>(bc.getRed() * ao_mult), 0, 255)),
+            static_cast<irr::u32>(clampi(static_cast<int>(bc.getGreen() * ao_mult), 0, 255)),
+            static_cast<irr::u32>(clampi(static_cast<int>(bc.getBlue() * ao_mult), 0, 255))
+        );
+        return irr::video::S3DVertex(
+            irr::core::vector3df(x, y, z),
+            nrm,
+            lit,
+            irr::core::vector2df(x * 0.006f * 88.0f, z * 0.006f * 88.0f)
+        );
     };
-    for (int ri = 0; ri < ring_count; ++ri) {
-        const float r = radii[static_cast<size_t>(ri)];
-        for (int si = 0; si < stride; ++si) {
-            const float angle = (static_cast<float>(si % segs) / static_cast<float>(segs)) * TAU_F;
-            const float x = std::cos(angle) * r;
-            const float z = std::sin(angle) * r;
-            buf->Vertices.push_back(make_vertex(x, WorldData::get_height_at(x, z), z, r));
-        }
-    }
 
-    for (int ri = 0; ri < ring_count - 1; ++ri) {
-        for (int si = 0; si < segs; ++si) {
-            const irr::u16 a = static_cast<irr::u16>(ri * stride + si);
-            const irr::u16 b = static_cast<irr::u16>((ri + 1) * stride + si);
-            const irr::u16 c = static_cast<irr::u16>((ri + 1) * stride + (si + 1));
-            const irr::u16 d = static_cast<irr::u16>(ri * stride + (si + 1));
+    irr::video::SMaterial base_mat;
+    base_mat.Lighting = true;
+    base_mat.GouraudShading = true;
+    base_mat.NormalizeNormals = true;
+    base_mat.BackfaceCulling = false;
+    base_mat.FogEnable = true;
+    base_mat.Shininess = 0.0f;
+    base_mat.SpecularColor = irr::video::SColor(255, 8, 8, 8);
+    base_mat.ColorMaterial = irr::video::ECM_DIFFUSE_AND_AMBIENT;
+    base_mat.setTexture(0, m_detail_tex);
+    base_mat.TextureLayer[0].BilinearFilter = true;
+    base_mat.TextureLayer[0].TrilinearFilter = true;
+    base_mat.TextureLayer[0].AnisotropicFilter = 4;
 
-            if (WorldData::is_water_cell(ri, si)) continue; // строится подробно ниже
-
-            // Left-handed clockwise winding from above (+Y normal)
-            if (ri > 0) {
-                buf->Indices.push_back(a);
-                buf->Indices.push_back(d);
-                buf->Indices.push_back(b);
-            }
-            buf->Indices.push_back(b);
-            buf->Indices.push_back(d);
-            buf->Indices.push_back(c);
-        }
-    }
-
-    buf->recalculateBoundingBox();
-    buf->Material.Lighting = true;
-    buf->Material.GouraudShading = true;
-    buf->Material.NormalizeNormals = true;
-    buf->Material.BackfaceCulling = false;
-    buf->Material.FogEnable = true;
-    buf->Material.Shininess = 0.0f;
-    buf->Material.SpecularColor = irr::video::SColor(255, 8, 8, 8);
-    buf->Material.ColorMaterial = irr::video::ECM_DIFFUSE_AND_AMBIENT;
-    buf->Material.setTexture(0, m_detail_tex);
-    buf->Material.TextureLayer[0].BilinearFilter = true;
-    buf->Material.TextureLayer[0].TrilinearFilter = true;
-    buf->Material.TextureLayer[0].AnisotropicFilter = 4;
-
-    auto* mesh = new irr::scene::SMesh();
-    mesh->addMeshBuffer(buf);
-
-    // Подробные ячейки вдоль рек и озёр: отдельные буферы из-за 16-битных индексов
+    // Split terrain into 8 radial sectors so Irrlicht frustum-culls off-screen sectors.
+    constexpr int NUM_SECTORS = 8;
+    const int segs_per_sector = segs / NUM_SECTORS;
     const int n = WATER_SUBDIV;
-    irr::scene::SMeshBuffer* wb = nullptr;
-    for (int ri = 1; ri < ring_count - 1; ++ri) {
-        for (int si = 0; si < segs; ++si) {
-            if (!WorldData::is_water_cell(ri, si)) continue;
-            if (!wb || wb->Vertices.size() + (n + 1) * (n + 1) > 60000) {
-                if (wb) wb->recalculateBoundingBox();
-                wb = new irr::scene::SMeshBuffer();
-                wb->Material = buf->Material;
-                mesh->addMeshBuffer(wb);
-                wb->drop();
+
+    for (int sec = 0; sec < NUM_SECTORS; ++sec) {
+        const int si_start = sec * segs_per_sector;
+        const int si_end = (sec == NUM_SECTORS - 1) ? segs : (si_start + segs_per_sector);
+        const int sec_segs = si_end - si_start;
+        const int sec_stride = sec_segs + 1;
+
+        auto* buf = new irr::scene::SMeshBuffer();
+        buf->Material = base_mat;
+        buf->Vertices.reallocate(static_cast<irr::u32>(ring_count * sec_stride));
+        for (int ri = 0; ri < ring_count; ++ri) {
+            const float r = radii[static_cast<size_t>(ri)];
+            for (int ls = 0; ls <= sec_segs; ++ls) {
+                const int si = (si_start + ls) % segs;
+                const float angle = (static_cast<float>(si) / static_cast<float>(segs)) * TAU_F;
+                const float x = std::cos(angle) * r;
+                const float z = std::sin(angle) * r;
+                buf->Vertices.push_back(make_vertex(x, WorldData::get_height_at(x, z), z, r));
             }
-            const int base = static_cast<int>(wb->Vertices.size());
-            for (int i = 0; i <= n; ++i) {
-                for (int j = 0; j <= n; ++j) {
-                    const irr::core::vector3df p = WorldData::get_cell_vertex(ri, si, i, j);
-                    wb->Vertices.push_back(make_vertex(p.X, p.Y, p.Z, std::sqrt(p.X * p.X + p.Z * p.Z)));
+        }
+        for (int ri = 0; ri < ring_count - 1; ++ri) {
+            for (int ls = 0; ls < sec_segs; ++ls) {
+                const int si = si_start + ls;
+                if (WorldData::is_water_cell(ri, si)) continue;
+                const irr::u16 a = static_cast<irr::u16>(ri * sec_stride + ls);
+                const irr::u16 b = static_cast<irr::u16>((ri + 1) * sec_stride + ls);
+                const irr::u16 c = static_cast<irr::u16>((ri + 1) * sec_stride + (ls + 1));
+                const irr::u16 d = static_cast<irr::u16>(ri * sec_stride + (ls + 1));
+                if (ri > 0) {
+                    buf->Indices.push_back(a);
+                    buf->Indices.push_back(d);
+                    buf->Indices.push_back(b);
                 }
+                buf->Indices.push_back(b);
+                buf->Indices.push_back(d);
+                buf->Indices.push_back(c);
             }
-            for (int i = 0; i < n; ++i) {
-                for (int j = 0; j < n; ++j) {
-                    const irr::u16 a = static_cast<irr::u16>(base + i * (n + 1) + j);
-                    const irr::u16 b = static_cast<irr::u16>(a + n + 1);
-                    const irr::u16 c = static_cast<irr::u16>(b + 1);
-                    const irr::u16 d = static_cast<irr::u16>(a + 1);
-                    wb->Indices.push_back(a); wb->Indices.push_back(d); wb->Indices.push_back(b);
-                    wb->Indices.push_back(b); wb->Indices.push_back(d); wb->Indices.push_back(c);
+        }
+        buf->recalculateBoundingBox();
+
+        auto* smesh = new irr::scene::SMesh();
+        smesh->addMeshBuffer(buf);
+        buf->drop();
+
+        irr::scene::SMeshBuffer* wb = nullptr;
+        for (int ri = 1; ri < ring_count - 1; ++ri) {
+            for (int ls = 0; ls < sec_segs; ++ls) {
+                const int si = si_start + ls;
+                if (!WorldData::is_water_cell(ri, si)) continue;
+                if (!wb || wb->Vertices.size() + static_cast<irr::u32>((n + 1) * (n + 1)) > 60000) {
+                    if (wb) wb->recalculateBoundingBox();
+                    wb = new irr::scene::SMeshBuffer();
+                    wb->Material = base_mat;
+                    smesh->addMeshBuffer(wb);
+                    wb->drop();
+                }
+                const int base = static_cast<int>(wb->Vertices.size());
+                for (int i = 0; i <= n; ++i) {
+                    for (int j = 0; j <= n; ++j) {
+                        const irr::core::vector3df p = WorldData::get_cell_vertex(ri, si, i, j);
+                        wb->Vertices.push_back(make_vertex(p.X, p.Y, p.Z, std::sqrt(p.X * p.X + p.Z * p.Z)));
+                    }
+                }
+                for (int i = 0; i < n; ++i) {
+                    for (int j = 0; j < n; ++j) {
+                        const irr::u16 a = static_cast<irr::u16>(base + i * (n + 1) + j);
+                        const irr::u16 b = static_cast<irr::u16>(a + n + 1);
+                        const irr::u16 c = static_cast<irr::u16>(b + 1);
+                        const irr::u16 d = static_cast<irr::u16>(a + 1);
+                        wb->Indices.push_back(a); wb->Indices.push_back(d); wb->Indices.push_back(b);
+                        wb->Indices.push_back(b); wb->Indices.push_back(d); wb->Indices.push_back(c);
+                    }
                 }
             }
         }
-    }
-    if (wb) wb->recalculateBoundingBox();
-    mesh->recalculateBoundingBox();
-    mesh->setHardwareMappingHint(irr::scene::EHM_STATIC);
-    buf->drop();
+        if (wb) wb->recalculateBoundingBox();
+        smesh->recalculateBoundingBox();
+        smesh->setHardwareMappingHint(irr::scene::EHM_STATIC);
 
-    irr::scene::IMeshSceneNode* terrain_node = m_smgr->addMeshSceneNode(mesh);
-    mesh->drop();
-    if (terrain_node) {
-        terrain_node->setAutomaticCulling(irr::scene::EAC_OFF);
+        irr::scene::IMeshSceneNode* sector_node = m_smgr->addMeshSceneNode(smesh);
+        smesh->drop();
+        if (sector_node) {
+            sector_node->setAutomaticCulling(irr::scene::EAC_BOX);
+        }
     }
 }
 
@@ -556,8 +567,8 @@ void GameWorld::create_ocean_and_lakes() {
     const auto& lakes = WorldData::get_lakes();
     for (const auto& lk : lakes) {
         auto* lbuf = new irr::scene::SMeshBuffer();
-        const int segs = 80;
-        const int rings = 9;
+        const int segs = 40;
+        const int rings = 3;
         const float max_d = 1.03f;
         const float cs = std::cos(lk.rot);
         const float sn = std::sin(lk.rot);
@@ -624,69 +635,78 @@ void GameWorld::create_ocean_and_lakes() {
         }
     }
 
-    // 4 winding WoW-style river ribbons flowing to the sea
+    // 4 winding WoW-style river ribbons split into frustum-culled chunks
     const auto& rivers = WorldData::get_rivers();
     for (const auto& rv : rivers) {
-        auto* rbuf = new irr::scene::SMeshBuffer();
-        const int len_segs = 700;
-        const int cross_segs = 6;
+        constexpr int len_segs = 180;
+        constexpr int cross_segs = 2;
+        constexpr int river_chunks = 4;
+        constexpr int chunk_len = len_segs / river_chunks;
         const int stride = cross_segs + 1;
-        for (int li = 0; li <= len_segs; ++li) {
-            const float lt = static_cast<float>(li) / static_cast<float>(len_segs);
-            const float rr = lerpf(rv.r_start, rv.r_end, lt);
-            const float ang = WorldData::get_river_angle(rv, rr);
-            const float hw = WorldData::get_river_half_width(rv, rr) * 1.06f;
-            const float wy = WorldData::get_river_water_y(rr);
-            const bool is_swamp = rv.swamp && (rr > 540.0f && rr < 1520.0f);
-            const irr::video::SColor wcol = is_swamp
-                ? irr::video::SColor(196, 36, 120, 96)
-                : irr::video::SColor(194, 28, 158, 196);
-            const float tx = -std::sin(ang);
-            const float tz = std::cos(ang);
-            const float cx = std::cos(ang) * rr;
-            const float cz = std::sin(ang) * rr;
-            for (int ci = 0; ci <= cross_segs; ++ci) {
-                const float ct = (static_cast<float>(ci) / static_cast<float>(cross_segs)) * 2.0f - 1.0f;
-                const float px = cx + tx * (ct * hw);
-                const float pz = cz + tz * (ct * hw);
-                rbuf->Vertices.push_back(irr::video::S3DVertex(
-                    px, wy, pz, 0, 1, 0, wcol, ct * 2.0f, rr * 0.045f
-                ));
-            }
-        }
-        for (int li = 0; li < len_segs; ++li) {
-            for (int ci = 0; ci < cross_segs; ++ci) {
-                const irr::u16 a = static_cast<irr::u16>(li * stride + ci);
-                const irr::u16 b = static_cast<irr::u16>((li + 1) * stride + ci);
-                const irr::u16 c = static_cast<irr::u16>((li + 1) * stride + ci + 1);
-                const irr::u16 d = static_cast<irr::u16>(li * stride + ci + 1);
-                rbuf->Indices.push_back(a);
-                rbuf->Indices.push_back(d);
-                rbuf->Indices.push_back(b);
-                rbuf->Indices.push_back(b);
-                rbuf->Indices.push_back(d);
-                rbuf->Indices.push_back(c);
-            }
-        }
-        rbuf->recalculateBoundingBox();
-        rbuf->Material.Lighting = true;
-        rbuf->Material.FogEnable = true;
-        rbuf->Material.BackfaceCulling = false;
-        rbuf->Material.ColorMaterial = irr::video::ECM_DIFFUSE_AND_AMBIENT;
-        rbuf->Material.MaterialType = irr::video::EMT_TRANSPARENT_VERTEX_ALPHA;
-        rbuf->Material.setTexture(0, m_water_tex);
+        for (int ch = 0; ch < river_chunks; ++ch) {
+            const int li_start = ch * chunk_len;
+            const int li_end = (ch == river_chunks - 1) ? len_segs : (li_start + chunk_len);
+            const int seg_count = li_end - li_start;
 
-        auto* rmesh = new irr::scene::SMesh();
-        rmesh->addMeshBuffer(rbuf);
-        rmesh->recalculateBoundingBox();
-        rmesh->setHardwareMappingHint(irr::scene::EHM_STATIC);
-        rbuf->drop();
+            auto* rbuf = new irr::scene::SMeshBuffer();
+            for (int l_off = 0; l_off <= seg_count; ++l_off) {
+                const int li = li_start + l_off;
+                const float lt = static_cast<float>(li) / static_cast<float>(len_segs);
+                const float rr = lerpf(rv.r_start, rv.r_end, lt);
+                const float ang = WorldData::get_river_angle(rv, rr);
+                const float hw = WorldData::get_river_half_width(rv, rr) * 1.06f;
+                const float wy = WorldData::get_river_water_y(rr);
+                const bool is_swamp = rv.swamp && (rr > 540.0f && rr < 1520.0f);
+                const irr::video::SColor wcol = is_swamp
+                    ? irr::video::SColor(196, 36, 120, 96)
+                    : irr::video::SColor(194, 28, 158, 196);
+                const float tx = -std::sin(ang);
+                const float tz = std::cos(ang);
+                const float cx = std::cos(ang) * rr;
+                const float cz = std::sin(ang) * rr;
+                for (int ci = 0; ci <= cross_segs; ++ci) {
+                    const float ct = (static_cast<float>(ci) / static_cast<float>(cross_segs)) * 2.0f - 1.0f;
+                    const float px = cx + tx * (ct * hw);
+                    const float pz = cz + tz * (ct * hw);
+                    rbuf->Vertices.push_back(irr::video::S3DVertex(
+                        px, wy, pz, 0, 1, 0, wcol, ct * 2.0f, rr * 0.045f
+                    ));
+                }
+            }
+            for (int l_off = 0; l_off < seg_count; ++l_off) {
+                for (int ci = 0; ci < cross_segs; ++ci) {
+                    const irr::u16 a = static_cast<irr::u16>(l_off * stride + ci);
+                    const irr::u16 b = static_cast<irr::u16>((l_off + 1) * stride + ci);
+                    const irr::u16 c = static_cast<irr::u16>((l_off + 1) * stride + ci + 1);
+                    const irr::u16 d = static_cast<irr::u16>(l_off * stride + ci + 1);
+                    rbuf->Indices.push_back(a);
+                    rbuf->Indices.push_back(d);
+                    rbuf->Indices.push_back(b);
+                    rbuf->Indices.push_back(b);
+                    rbuf->Indices.push_back(d);
+                    rbuf->Indices.push_back(c);
+                }
+            }
+            rbuf->recalculateBoundingBox();
+            rbuf->Material.Lighting = true;
+            rbuf->Material.FogEnable = true;
+            rbuf->Material.BackfaceCulling = false;
+            rbuf->Material.ColorMaterial = irr::video::ECM_DIFFUSE_AND_AMBIENT;
+            rbuf->Material.MaterialType = irr::video::EMT_TRANSPARENT_VERTEX_ALPHA;
+            rbuf->Material.setTexture(0, m_water_tex);
 
-        irr::scene::IMeshSceneNode* rnode = m_smgr->addMeshSceneNode(rmesh);
-        rmesh->drop();
-        if (rnode) {
-            rnode->setAutomaticCulling(irr::scene::EAC_OFF);
-            m_water_nodes.push_back(rnode);
+            auto* rmesh = new irr::scene::SMesh();
+            rmesh->addMeshBuffer(rbuf);
+            rmesh->recalculateBoundingBox();
+            rmesh->setHardwareMappingHint(irr::scene::EHM_STATIC);
+            rbuf->drop();
+
+            irr::scene::IMeshSceneNode* rnode = m_smgr->addMeshSceneNode(rmesh);
+            rmesh->drop();
+            if (rnode) {
+                rnode->setAutomaticCulling(irr::scene::EAC_BOX);
+                m_water_nodes.push_back(rnode);
+            }
         }
     }
 }
@@ -1047,7 +1067,7 @@ void GameWorld::create_sanctuary() {
         if (m_merchant_node) {
             const float yaw_deg = std::atan2(-m_merchant_pos.X, -m_merchant_pos.Z) * (180.0f / PI_F) + 180.0f;
             const ModelAdjustment madj = get_model_adjustment("skeleton_mage");
-            const float sc = (1.38f / std::max(0.1f, m_minion_assets["mage"].height)) * madj.scale;
+            const float sc = (SKELETON_UNIFORM_HEIGHT / std::max(0.1f, m_minion_assets["mage"].height)) * madj.scale;
             const float gy = model_ground_offset(m_minion_assets["mage"], sc, madj) + madj.ground_offset;
             m_merchant_node->setPosition(irr::core::vector3df(m_merchant_pos.X, m_merchant_pos.Y + gy, m_merchant_pos.Z));
             m_merchant_node->setRotation(compose_model_rotation(yaw_deg, m_minion_assets["mage"], madj));
@@ -2229,9 +2249,15 @@ void GameWorld::update(float delta, const KeyBindings& keys, const bool* key_dow
             e.pos.Y = effective_ground_y(e.pos.X, e.pos.Z);
             if (e.root) e.root->setPosition(e.pos);
             if (e.anim_node) {
+                const float e_cam_dist_sq = e.pos.getDistanceFromSQ(m_player_pos);
                 const std::string locomotion_clip = is_moving ? (has_target ? "move" : "walk") : "idle";
-                if (e.attack_anim_timer <= 0.0f && e.hit_flash_timer <= 0.0f)
-                    play_enemy_clip(e, locomotion_clip, is_moving && !has_target ? 0.90f : 1.0f);
+                if (e.attack_anim_timer <= 0.0f && e.hit_flash_timer <= 0.0f) {
+                    if (!has_target && e_cam_dist_sq > 30.0f * 30.0f) {
+                        e.anim_node->setAnimationSpeed(0.0f);
+                    } else {
+                        play_enemy_clip(e, locomotion_clip, is_moving && !has_target ? 0.90f : 1.0f);
+                    }
+                }
                 const bool has_locomotion_clip = m_asset.valid && m_asset.clips.find(locomotion_clip) != m_asset.clips.end();
                 const std::string attack_clip = e.is_ranged ? "attack_ranged" : "attack";
                 const bool has_attack_clip = m_asset.valid && m_asset.clips.find(attack_clip) != m_asset.clips.end();
@@ -3070,6 +3096,7 @@ void GameWorld::update_minions(float delta) {
 
         u.attack_cooldown = std::max(0.0f, u.attack_cooldown - delta);
         u.action_lock_timer = std::max(0.0f, u.action_lock_timer - delta);
+        u.attack_anim_timer = std::max(0.0f, u.attack_anim_timer - delta);
         u.clip_hold_timer = std::max(0.0f, u.clip_hold_timer - delta);
         u.ai_timer -= delta;
 
@@ -3306,10 +3333,25 @@ void GameWorld::update_minions(float delta) {
                 u.model_yaw = lerp_angle(u.model_yaw, std::atan2(dx, dz), std::min(1.0f, delta * 12.0f));
                 if (u.attack_cooldown <= 0.0f) {
                     u.attack_cooldown = u.attack_interval / atk_speed_mult;
-                    u.action_lock_timer = 0.52f;
-                    u.windup_timer = 0.24f;
                     u.pending_target_idx = u.cached_target_idx;
-                    play_minion_clip(u, is_ranged ? "attack_ranged" : "attack", 1.25f * atk_speed_mult, true);
+                    if (is_ranged) {
+                        const float ranged_dur = 0.78f / atk_speed_mult;
+                        u.action_lock_timer = ranged_dur;
+                        u.attack_anim_timer = 0.0f;
+                        u.attack_anim_duration = ranged_dur;
+                        u.windup_timer = 0.30f / atk_speed_mult;
+                        play_minion_clip(u, "attack_ranged", 1.45f * atk_speed_mult, true);
+                    } else {
+                        const bool is_tank = (u.unit_type == "tank");
+                        const float strike_dur = (is_tank ? 0.78f : 0.68f) / atk_speed_mult;
+                        u.action_lock_timer = strike_dur * 0.90f;
+                        u.attack_anim_timer = strike_dur;
+                        u.attack_anim_duration = strike_dur;
+                        u.windup_timer = strike_dur * (is_tank ? 0.48f : 0.46f);
+                        u.attack_combo_step = (u.attack_combo_step + 1) & 1;
+                        // Keep idle as base pose because GLB Weapon_Attack_Slash raises overhead without chopping down.
+                        play_minion_clip(u, "idle", 0.5f, false);
+                    }
                 } else if (!is_ranged && d_slot > 0.65f && u.attack_cooldown > 0.25f) {
                     want_run = false;
                     should_move = true;
@@ -3437,7 +3479,7 @@ void GameWorld::update_minions(float delta) {
         const float m_ground_y = effective_ground_y(u.pos.X, u.pos.Z);
         const float m_water_y = WorldData::get_water_level_at(u.pos.X, u.pos.Z);
         const float m_water_depth = (m_water_y > -500.0f) ? (m_water_y - m_ground_y) : 0.0f;
-        const float m_swim_thresh = u.is_swimming ? 0.46f : 0.62f;
+        const float m_swim_thresh = u.is_swimming ? 0.68f : 0.86f;
         u.is_swimming = (m_water_y > -500.0f && m_water_depth > m_swim_thresh);
         u.swim_blend = lerpf(u.swim_blend, u.is_swimming ? 1.0f : 0.0f, std::min(1.0f, delta * 7.5f));
         const float m_desired_pitch = u.is_swimming
@@ -3479,14 +3521,34 @@ void GameWorld::update_minions(float delta) {
             const float ring_y = (u.is_swimming && m_water_y > -500.0f) ? ((m_water_y + 0.03f) - u.pos.Y) : 0.06f;
             u.ring_node->setPosition(irr::core::vector3df(0.0f, ring_y, 0.0f));
         }
+        const bool melee_swing_active = !is_ranged && u.attack_anim_timer > 0.0f && u.attack_anim_duration > 0.01f;
+        const float melee_norm = melee_swing_active
+            ? clampf(1.0f - (u.attack_anim_timer / u.attack_anim_duration), 0.0f, 1.0f)
+            : 0.0f;
+        float attack_lunge_deg = 0.0f;
+        if (melee_swing_active) {
+            const float lunge_amp = (u.unit_type == "tank") ? 13.0f : 11.0f;
+            if (melee_norm < 0.36f) {
+                attack_lunge_deg = -4.5f * (melee_norm / 0.36f);
+            } else if (melee_norm < 0.56f) {
+                const float k = (melee_norm - 0.36f) / 0.20f;
+                attack_lunge_deg = lerpf(-4.5f, lunge_amp, k * k);
+            } else {
+                const float k = (melee_norm - 0.56f) / 0.44f;
+                attack_lunge_deg = lerpf(lunge_amp, 0.0f, k);
+            }
+        }
         if (u.anim_node) {
-            u.anim_node->setRotation(compose_model_rotation(u.model_yaw * (180.0f / PI_F) + 180.0f, u_asset, u_adj, -u.swim_pitch_deg, swim_roll));
+            u.anim_node->setRotation(compose_model_rotation(u.model_yaw * (180.0f / PI_F) + 180.0f, u_asset, u_adj, -u.swim_pitch_deg - attack_lunge_deg, swim_roll));
         }
 
         std::string requested_clip = "idle";
         float clip_speed_scale = 1.0f;
-        if (u.action_lock_timer > 0.0f) {
-            requested_clip = (u.unit_type == "mage" || u.unit_type == "crossbow") ? "attack_ranged" : "attack";
+        if (melee_swing_active) {
+            requested_clip = "idle";
+            clip_speed_scale = 0.5f;
+        } else if (u.action_lock_timer > 0.0f) {
+            requested_clip = is_ranged ? "attack_ranged" : "attack";
         } else if (u.is_swimming) {
             requested_clip = "idle";
             clip_speed_scale = 0.85f;
@@ -3500,7 +3562,7 @@ void GameWorld::update_minions(float delta) {
                 clip_speed_scale = clampf(hspd / 4.2f, 0.80f, 1.35f);
             }
         }
-        if (u.action_lock_timer <= 0.0f) {
+        if (u.action_lock_timer <= 0.0f && !melee_swing_active) {
             if (u.is_swimming) {
                 play_minion_clip(u, "idle", 0.85f);
             } else if (requested_clip == u.cur_clip) {
@@ -3512,7 +3574,11 @@ void GameWorld::update_minions(float delta) {
         }
         const bool has_requested_clip = u_asset.valid && u_asset.clips.count(requested_clip) > 0;
         if (u.anim_node) {
-            if (u.is_swimming && u.action_lock_timer <= 0.0f) {
+            if (melee_swing_active) {
+                u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y + swim_bob, 0.0f));
+                apply_melee_attack_pose(u, melee_norm);
+                u.swim_joint_active = true;
+            } else if (u.is_swimming && u.action_lock_timer <= 0.0f) {
                 u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y + swim_bob, 0.0f));
                 apply_swim_bone_pose(u.root, nullptr, u.anim_node, u.model_yaw, u.swim_phase, hspd, false);
                 u.swim_joint_active = true;
@@ -3524,7 +3590,7 @@ void GameWorld::update_minions(float delta) {
                     u.anim_phase = std::fmod(u.anim_phase + delta * (hspd > 0.35f ? 8.0f : 2.0f), TAU_F);
                     const float bob = hspd > 0.35f ? std::fabs(std::sin(u.anim_phase)) * 0.035f : std::sin(u.anim_phase) * 0.012f;
                     const float yaw_deg = u.model_yaw * (180.0f / PI_F) + 180.0f;
-                    const float attack_phase = clampf(1.0f - u.action_lock_timer / 0.52f, 0.0f, 1.0f);
+                    const float attack_phase = clampf(1.0f - u.action_lock_timer / std::max(0.1f, u.attack_anim_duration), 0.0f, 1.0f);
                     const float attack_lean = (u.action_lock_timer > 0.0f) ? std::sin(attack_phase * PI_F) * 11.0f : 0.0f;
                     u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y + bob, 0.0f));
                     u.anim_node->setRotation(compose_model_rotation(yaw_deg, u_asset, u_adj, -attack_lean + std::sin(u.anim_phase) * 2.2f, std::sin(u.anim_phase) * 1.4f));
@@ -3893,6 +3959,7 @@ void GameWorld::play_player_clip(const std::string& clip, float speed_scale, boo
         m_player_cur_clip = clip;
         m_player_anim->setFrameLoop(static_cast<irr::s32>(it->second.start_frame), static_cast<irr::s32>(it->second.end_frame));
         m_player_anim->setLoopMode(it->second.loop);
+        m_player_anim->setCurrentFrame(it->second.start_frame);
     }
     m_player_anim->setAnimationSpeed(it->second.fps * speed_scale);
 }
@@ -3908,6 +3975,7 @@ void GameWorld::play_minion_clip(MinionUnit& u, const std::string& clip, float s
         u.cur_clip = clip;
         u.anim_node->setFrameLoop(static_cast<irr::s32>(it->second.start_frame), static_cast<irr::s32>(it->second.end_frame));
         u.anim_node->setLoopMode(it->second.loop);
+        u.anim_node->setCurrentFrame(it->second.start_frame);
     }
     u.anim_node->setAnimationSpeed(it->second.fps * speed_scale);
 }
@@ -3923,6 +3991,7 @@ void GameWorld::play_enemy_clip(EnemyUnit& e, const std::string& clip, float spe
         e.cur_clip = clip;
         e.anim_node->setFrameLoop(static_cast<irr::s32>(it->second.start_frame), static_cast<irr::s32>(it->second.end_frame));
         e.anim_node->setLoopMode(it->second.loop);
+        e.anim_node->setCurrentFrame(it->second.start_frame);
     }
     e.anim_node->setAnimationSpeed(it->second.fps * speed_scale);
 }
@@ -4659,7 +4728,7 @@ void GameWorld::summon_squad() {
                 if (it_ma != m_minion_assets.end() && it_ma->second.valid) {
                     u.anim_node = m_smgr->addAnimatedMeshSceneNode(it_ma->second.mesh, u.root);
                     if (u.anim_node) {
-                        const float desired_h = (sl.kind == "tank") ? 1.44f : ((sl.kind == "mage") ? 1.34f : ((sl.kind == "crossbow") ? 1.30f : 1.28f));
+                        const float desired_h = SKELETON_UNIFORM_HEIGHT;
                         const std::string model_id = "skeleton_" + u.unit_type;
                         const ModelAdjustment adj = get_model_adjustment(model_id);
                         u.base_scale = (desired_h / std::max(0.05f, it_ma->second.height)) * adj.scale;
@@ -4778,7 +4847,7 @@ void GameWorld::summon_unit_type(const std::string& kind, bool consume_mana) {
             if (it_ma != m_minion_assets.end() && it_ma->second.valid) {
                 u.anim_node = m_smgr->addAnimatedMeshSceneNode(it_ma->second.mesh, u.root);
                 if (u.anim_node) {
-                    const float desired_h = (kind == "tank") ? 1.44f : ((kind == "mage") ? 1.34f : ((kind == "crossbow") ? 1.30f : 1.28f));
+                    const float desired_h = SKELETON_UNIFORM_HEIGHT;
                     const std::string model_id = "skeleton_" + u.unit_type;
                     const ModelAdjustment adj = get_model_adjustment(model_id);
                     u.base_scale = (desired_h / std::max(0.05f, it_ma->second.height)) * adj.scale;
@@ -5638,7 +5707,7 @@ void GameWorld::set_model_adjustment(const std::string& model_id, const ModelAdj
         if (asset_it == m_minion_assets.end() || !asset_it->second.valid) return;
         for (auto& u : m_minions) {
             if (u.unit_type != kind || !u.anim_node) continue;
-            const float desired_h = (kind == "tank") ? 1.44f : ((kind == "mage") ? 1.34f : ((kind == "crossbow") ? 1.30f : 1.28f));
+            const float desired_h = SKELETON_UNIFORM_HEIGHT;
             u.base_scale = (desired_h / std::max(0.05f, asset_it->second.height)) * adj.scale;
             u.base_y = model_ground_offset(asset_it->second, u.base_scale, adj) + adj.ground_offset;
             u.anim_node->setScale(irr::core::vector3df(u.base_scale));
@@ -5647,7 +5716,7 @@ void GameWorld::set_model_adjustment(const std::string& model_id, const ModelAdj
         }
         if (kind == "mage" && m_merchant_node) {
             const float yaw_deg = std::atan2(-m_merchant_pos.X, -m_merchant_pos.Z) * (180.0f / PI_F) + 180.0f;
-            const float sc = (1.38f / std::max(0.1f, asset_it->second.height)) * adj.scale;
+            const float sc = (SKELETON_UNIFORM_HEIGHT / std::max(0.1f, asset_it->second.height)) * adj.scale;
             const float gy = model_ground_offset(asset_it->second, sc, adj) + adj.ground_offset;
             m_merchant_node->setScale(irr::core::vector3df(sc));
             m_merchant_node->setPosition(irr::core::vector3df(m_merchant_pos.X, m_merchant_pos.Y + gy, m_merchant_pos.Z));
@@ -5733,7 +5802,7 @@ bool GameWorld::replace_model_file(const std::string& model_id, const std::strin
         for (auto& u : m_minions) {
             if (u.unit_type != kind || !u.anim_node) continue;
             u.anim_node->setMesh(fresh.mesh);
-            const float desired_h = (kind == "tank") ? 1.44f : ((kind == "mage") ? 1.34f : ((kind == "crossbow") ? 1.30f : 1.28f));
+            const float desired_h = SKELETON_UNIFORM_HEIGHT;
             u.base_scale = (desired_h / std::max(0.05f, fresh.height)) * adj.scale;
             u.base_y = model_ground_offset(fresh, u.base_scale, adj) + adj.ground_offset;
             u.anim_node->setScale(irr::core::vector3df(u.base_scale));
@@ -5745,7 +5814,7 @@ bool GameWorld::replace_model_file(const std::string& model_id, const std::strin
         if (kind == "mage" && m_merchant_node) {
             m_merchant_node->setMesh(fresh.mesh);
             const float yaw_deg = std::atan2(-m_merchant_pos.X, -m_merchant_pos.Z) * (180.0f / PI_F) + 180.0f;
-            const float sc = (1.38f / std::max(0.1f, fresh.height)) * adj.scale;
+            const float sc = (SKELETON_UNIFORM_HEIGHT / std::max(0.1f, fresh.height)) * adj.scale;
             const float gy = model_ground_offset(fresh, sc, adj) + adj.ground_offset;
             m_merchant_node->setScale(irr::core::vector3df(sc));
             m_merchant_node->setPosition(irr::core::vector3df(m_merchant_pos.X, m_merchant_pos.Y + gy, m_merchant_pos.Z));
@@ -6546,6 +6615,264 @@ void GameWorld::apply_swim_bone_pose(irr::scene::ISceneNode* root_node,
     if (root_j) root_j->updateAbsolutePositionOfAllChildren();
 }
 
+void GameWorld::apply_melee_attack_pose(MinionUnit& u, float norm_progress) {
+    if (!u.anim_node) return;
+    u.anim_node->setJointMode(irr::scene::EJUOR_CONTROL);
+    u.anim_node->animateJoints(false);
+
+    if (u.root) u.root->updateAbsolutePosition();
+    u.anim_node->updateAbsolutePosition();
+
+    auto* root_j = u.anim_node->getJointNode("root");
+    if (root_j) root_j->updateAbsolutePositionOfAllChildren();
+
+    const irr::core::vector3df actor_right(std::cos(u.model_yaw), 0.0f, -std::sin(u.model_yaw));
+    const irr::core::vector3df actor_up(0.0f, 1.0f, 0.0f);
+
+    const float p = clampf(norm_progress, 0.0f, 1.0f);
+    const bool is_tank = (u.unit_type == "tank");
+    const bool alt_combo = ((u.attack_combo_step & 1) == 1);
+
+    auto smooth_t = [](float t) -> float {
+        const float c = clampf(t, 0.0f, 1.0f);
+        return c * c * (3.0f - 2.0f * c);
+    };
+    auto ease_in_fast = [](float t) -> float {
+        const float c = clampf(t, 0.0f, 1.0f);
+        return c * c;
+    };
+
+    float chest_pitch = 0.0f;
+    float chest_twist = 0.0f;
+    float arm_r_pitch = 0.0f;
+    float arm_r_flare = 0.0f;
+    float elbow_r_bend = 0.0f;
+    float wrist_r_snap = 0.0f;
+    float arm_l_pitch = 0.0f;
+    float arm_l_flare = 0.0f;
+    float elbow_l_bend = 0.0f;
+
+    if (!alt_combo) {
+        // Combo 0: Full overhead diagonal chop (windup high overhead -> explosive downward strike -> low follow-through -> recover)
+        const float w_end = is_tank ? 0.38f : 0.36f;
+        const float s_end = is_tank ? 0.58f : 0.56f;
+        const float h_end = is_tank ? 0.74f : 0.72f;
+
+        const float wind_chest_p = is_tank ? -18.0f : -14.0f;
+        const float wind_chest_t = is_tank ? 22.0f : 18.0f;
+        const float wind_arm_p = is_tank ? -202.0f : -188.0f;
+        const float wind_arm_f = is_tank ? 14.0f : 16.0f;
+        const float wind_elbow = is_tank ? -58.0f : -52.0f;
+        const float wind_wrist = is_tank ? -36.0f : -32.0f;
+
+        const float hit_chest_p = is_tank ? 22.0f : 18.0f;
+        const float hit_chest_t = is_tank ? -26.0f : -24.0f;
+        const float hit_arm_p = is_tank ? -18.0f : -24.0f;
+        const float hit_arm_f = is_tank ? -14.0f : -18.0f;
+        const float hit_elbow = is_tank ? -10.0f : -8.0f;
+        const float hit_wrist = is_tank ? 40.0f : 36.0f;
+
+        if (p < w_end) {
+            const float k = smooth_t(p / w_end);
+            chest_pitch = lerpf(0.0f, wind_chest_p, k);
+            chest_twist = lerpf(0.0f, wind_chest_t, k);
+            arm_r_pitch = lerpf(0.0f, wind_arm_p, k);
+            arm_r_flare = lerpf(0.0f, wind_arm_f, k);
+            elbow_r_bend = lerpf(0.0f, wind_elbow, k);
+            wrist_r_snap = lerpf(0.0f, wind_wrist, k);
+            arm_l_pitch = lerpf(0.0f, is_tank ? -62.0f : 18.0f, k);
+            arm_l_flare = lerpf(0.0f, is_tank ? -22.0f : -10.0f, k);
+            elbow_l_bend = lerpf(0.0f, is_tank ? -48.0f : -18.0f, k);
+        } else if (p < s_end) {
+            const float k = ease_in_fast((p - w_end) / (s_end - w_end));
+            chest_pitch = lerpf(wind_chest_p, hit_chest_p, k);
+            chest_twist = lerpf(wind_chest_t, hit_chest_t, k);
+            arm_r_pitch = lerpf(wind_arm_p, hit_arm_p, k);
+            arm_r_flare = lerpf(wind_arm_f, hit_arm_f, k);
+            elbow_r_bend = lerpf(wind_elbow, hit_elbow, k);
+            wrist_r_snap = lerpf(wind_wrist, hit_wrist, k);
+            arm_l_pitch = lerpf(is_tank ? -62.0f : 18.0f, is_tank ? -46.0f : 28.0f, k);
+            arm_l_flare = lerpf(is_tank ? -22.0f : -10.0f, is_tank ? -14.0f : -16.0f, k);
+            elbow_l_bend = lerpf(is_tank ? -48.0f : -18.0f, is_tank ? -36.0f : -12.0f, k);
+        } else if (p < h_end) {
+            const float k = smooth_t((p - s_end) / (h_end - s_end));
+            chest_pitch = lerpf(hit_chest_p, hit_chest_p * 0.72f, k);
+            chest_twist = lerpf(hit_chest_t, hit_chest_t * 0.76f, k);
+            arm_r_pitch = lerpf(hit_arm_p, hit_arm_p + 10.0f, k);
+            arm_r_flare = lerpf(hit_arm_f, hit_arm_f * 0.75f, k);
+            elbow_r_bend = lerpf(hit_elbow, -16.0f, k);
+            wrist_r_snap = lerpf(hit_wrist, hit_wrist * 0.65f, k);
+            arm_l_pitch = lerpf(is_tank ? -46.0f : 28.0f, is_tank ? -38.0f : 20.0f, k);
+            arm_l_flare = lerpf(is_tank ? -14.0f : -16.0f, is_tank ? -10.0f : -10.0f, k);
+            elbow_l_bend = lerpf(is_tank ? -36.0f : -12.0f, is_tank ? -28.0f : -10.0f, k);
+        } else {
+            const float k = smooth_t((p - h_end) / (1.0f - h_end));
+            chest_pitch = lerpf(hit_chest_p * 0.72f, 0.0f, k);
+            chest_twist = lerpf(hit_chest_t * 0.76f, 0.0f, k);
+            arm_r_pitch = lerpf(hit_arm_p + 10.0f, 0.0f, k);
+            arm_r_flare = lerpf(hit_arm_f * 0.75f, 0.0f, k);
+            elbow_r_bend = lerpf(-16.0f, 0.0f, k);
+            wrist_r_snap = lerpf(hit_wrist * 0.65f, 0.0f, k);
+            arm_l_pitch = lerpf(is_tank ? -38.0f : 20.0f, 0.0f, k);
+            arm_l_flare = lerpf(is_tank ? -10.0f : -10.0f, 0.0f, k);
+            elbow_l_bend = lerpf(is_tank ? -28.0f : -10.0f, 0.0f, k);
+        }
+    } else if (is_tank) {
+        // Tank Combo 1: Heavy diagonal cleave with shield thrust
+        const float w_end = 0.38f;
+        const float s_end = 0.58f;
+        const float h_end = 0.74f;
+        if (p < w_end) {
+            const float k = smooth_t(p / w_end);
+            chest_pitch = lerpf(0.0f, -12.0f, k);
+            chest_twist = lerpf(0.0f, 28.0f, k);
+            arm_r_pitch = lerpf(0.0f, -156.0f, k);
+            arm_r_flare = lerpf(0.0f, 52.0f, k);
+            elbow_r_bend = lerpf(0.0f, -54.0f, k);
+            wrist_r_snap = lerpf(0.0f, -28.0f, k);
+            arm_l_pitch = lerpf(0.0f, -44.0f, k);
+            arm_l_flare = lerpf(0.0f, -28.0f, k);
+            elbow_l_bend = lerpf(0.0f, -42.0f, k);
+        } else if (p < s_end) {
+            const float k = ease_in_fast((p - w_end) / (s_end - w_end));
+            chest_pitch = lerpf(-12.0f, 18.0f, k);
+            chest_twist = lerpf(28.0f, -30.0f, k);
+            arm_r_pitch = lerpf(-156.0f, -34.0f, k);
+            arm_r_flare = lerpf(52.0f, -46.0f, k);
+            elbow_r_bend = lerpf(-54.0f, -10.0f, k);
+            wrist_r_snap = lerpf(-28.0f, 34.0f, k);
+            arm_l_pitch = lerpf(-44.0f, -88.0f, k);
+            arm_l_flare = lerpf(-28.0f, -12.0f, k);
+            elbow_l_bend = lerpf(-42.0f, -18.0f, k);
+        } else if (p < h_end) {
+            const float k = smooth_t((p - s_end) / (h_end - s_end));
+            chest_pitch = lerpf(18.0f, 12.0f, k);
+            chest_twist = lerpf(-30.0f, -22.0f, k);
+            arm_r_pitch = lerpf(-34.0f, -24.0f, k);
+            arm_r_flare = lerpf(-46.0f, -32.0f, k);
+            elbow_r_bend = lerpf(-10.0f, -18.0f, k);
+            wrist_r_snap = lerpf(34.0f, 20.0f, k);
+            arm_l_pitch = lerpf(-88.0f, -64.0f, k);
+            arm_l_flare = lerpf(-12.0f, -10.0f, k);
+            elbow_l_bend = lerpf(-18.0f, -24.0f, k);
+        } else {
+            const float k = smooth_t((p - h_end) / (1.0f - h_end));
+            chest_pitch = lerpf(12.0f, 0.0f, k);
+            chest_twist = lerpf(-22.0f, 0.0f, k);
+            arm_r_pitch = lerpf(-24.0f, 0.0f, k);
+            arm_r_flare = lerpf(-32.0f, 0.0f, k);
+            elbow_r_bend = lerpf(-18.0f, 0.0f, k);
+            wrist_r_snap = lerpf(20.0f, 0.0f, k);
+            arm_l_pitch = lerpf(-64.0f, 0.0f, k);
+            arm_l_flare = lerpf(-10.0f, 0.0f, k);
+            elbow_l_bend = lerpf(-24.0f, 0.0f, k);
+        }
+    } else {
+        // Minion Combo 1: Wide horizontal cross-body sword slash
+        const float w_end = 0.34f;
+        const float s_end = 0.58f;
+        const float h_end = 0.72f;
+        if (p < w_end) {
+            const float k = smooth_t(p / w_end);
+            chest_pitch = lerpf(0.0f, -8.0f, k);
+            chest_twist = lerpf(0.0f, 34.0f, k);
+            arm_r_pitch = lerpf(0.0f, -112.0f, k);
+            arm_r_flare = lerpf(0.0f, 68.0f, k);
+            elbow_r_bend = lerpf(0.0f, -48.0f, k);
+            wrist_r_snap = lerpf(0.0f, -24.0f, k);
+            arm_l_pitch = lerpf(0.0f, 16.0f, k);
+            arm_l_flare = lerpf(0.0f, -12.0f, k);
+            elbow_l_bend = lerpf(0.0f, -16.0f, k);
+        } else if (p < s_end) {
+            const float k = ease_in_fast((p - w_end) / (s_end - w_end));
+            chest_pitch = lerpf(-8.0f, 12.0f, k);
+            chest_twist = lerpf(34.0f, -34.0f, k);
+            arm_r_pitch = lerpf(-112.0f, -86.0f, k);
+            arm_r_flare = lerpf(68.0f, -56.0f, k);
+            elbow_r_bend = lerpf(-48.0f, -8.0f, k);
+            wrist_r_snap = lerpf(-24.0f, 24.0f, k);
+            arm_l_pitch = lerpf(16.0f, 26.0f, k);
+            arm_l_flare = lerpf(-12.0f, -18.0f, k);
+            elbow_l_bend = lerpf(-16.0f, -12.0f, k);
+        } else if (p < h_end) {
+            const float k = smooth_t((p - s_end) / (h_end - s_end));
+            chest_pitch = lerpf(12.0f, 8.0f, k);
+            chest_twist = lerpf(-34.0f, -24.0f, k);
+            arm_r_pitch = lerpf(-86.0f, -68.0f, k);
+            arm_r_flare = lerpf(-56.0f, -36.0f, k);
+            elbow_r_bend = lerpf(-8.0f, -16.0f, k);
+            wrist_r_snap = lerpf(24.0f, 14.0f, k);
+            arm_l_pitch = lerpf(26.0f, 18.0f, k);
+            arm_l_flare = lerpf(-18.0f, -10.0f, k);
+            elbow_l_bend = lerpf(-12.0f, -10.0f, k);
+        } else {
+            const float k = smooth_t((p - h_end) / (1.0f - h_end));
+            chest_pitch = lerpf(8.0f, 0.0f, k);
+            chest_twist = lerpf(-24.0f, 0.0f, k);
+            arm_r_pitch = lerpf(-68.0f, 0.0f, k);
+            arm_r_flare = lerpf(-36.0f, 0.0f, k);
+            elbow_r_bend = lerpf(-16.0f, 0.0f, k);
+            wrist_r_snap = lerpf(14.0f, 0.0f, k);
+            arm_l_pitch = lerpf(18.0f, 0.0f, k);
+            arm_l_flare = lerpf(-10.0f, 0.0f, k);
+            elbow_l_bend = lerpf(-10.0f, 0.0f, k);
+        }
+    }
+
+    auto* chest = u.anim_node->getJointNode("chest");
+    if (chest) {
+        rotate_bone_around_world_axis(chest, actor_right, chest_pitch);
+        chest->updateAbsolutePositionOfAllChildren();
+        rotate_bone_around_world_axis(chest, actor_up, chest_twist);
+        chest->updateAbsolutePositionOfAllChildren();
+    }
+
+    auto* head_j = u.anim_node->getJointNode("head");
+    if (head_j) {
+        // Keep skull tracking forward toward target while torso coils and lunges
+        rotate_bone_around_world_axis(head_j, actor_right, -chest_pitch * 0.55f);
+        head_j->updateAbsolutePositionOfAllChildren();
+        rotate_bone_around_world_axis(head_j, actor_up, -chest_twist * 0.65f);
+        head_j->updateAbsolutePositionOfAllChildren();
+    }
+
+    auto* upper_r = u.anim_node->getJointNode("upperarm.r");
+    if (upper_r) {
+        rotate_bone_around_world_axis(upper_r, actor_right, arm_r_pitch);
+        upper_r->updateAbsolutePositionOfAllChildren();
+        rotate_bone_around_world_axis(upper_r, actor_up, arm_r_flare);
+        upper_r->updateAbsolutePositionOfAllChildren();
+    }
+    auto* lower_r = u.anim_node->getJointNode("lowerarm.r");
+    if (lower_r) {
+        rotate_bone_around_world_axis(lower_r, actor_right, elbow_r_bend);
+        lower_r->updateAbsolutePositionOfAllChildren();
+    }
+    auto* wrist_r = u.anim_node->getJointNode("wrist.r");
+    if (wrist_r) {
+        rotate_bone_around_world_axis(wrist_r, actor_right, wrist_r_snap);
+        wrist_r->updateAbsolutePositionOfAllChildren();
+    } else if (auto* hand_r = u.anim_node->getJointNode("hand.r")) {
+        rotate_bone_around_world_axis(hand_r, actor_right, wrist_r_snap);
+        hand_r->updateAbsolutePositionOfAllChildren();
+    }
+
+    auto* upper_l = u.anim_node->getJointNode("upperarm.l");
+    if (upper_l) {
+        rotate_bone_around_world_axis(upper_l, actor_right, arm_l_pitch);
+        upper_l->updateAbsolutePositionOfAllChildren();
+        rotate_bone_around_world_axis(upper_l, actor_up, arm_l_flare);
+        upper_l->updateAbsolutePositionOfAllChildren();
+    }
+    auto* lower_l = u.anim_node->getJointNode("lowerarm.l");
+    if (lower_l) {
+        rotate_bone_around_world_axis(lower_l, actor_right, elbow_l_bend);
+        lower_l->updateAbsolutePositionOfAllChildren();
+    }
+
+    if (root_j) root_j->updateAbsolutePositionOfAllChildren();
+}
+
 irr::scene::IMesh* GameWorld::create_raft_mesh() {
     auto* buf = new irr::scene::SMeshBuffer();
     // 5 longitudinal timber logs along Z (rotated from Y cylinder by +90 X)
@@ -6849,6 +7176,7 @@ void GameWorld::set_minions_raft_state(bool aboard) {
             u.cached_target_idx = -1;
             u.pending_target_idx = -1;
             u.windup_timer = 0.0f;
+            u.attack_anim_timer = 0.0f;
             u.is_swimming = false;
             u.swim_blend = 0.0f;
             u.swim_pitch_deg = 0.0f;

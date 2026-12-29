@@ -6,8 +6,8 @@ namespace necro {
 
 const std::vector<float>& WorldData::get_terrain_ring_radii() {
     static const std::vector<float> radii = [] {
-        std::vector<float> v = {0.0f, 16.0f, 32.0f, 44.0f, 58.0f, 74.0f, 92.0f};
-        for (float r = 112.0f; r < 6240.0f; r += (r < 600.0f ? 24.0f : 40.0f)) v.push_back(r);
+        std::vector<float> v = {0.0f, 16.0f, 32.0f, 46.0f, 62.0f, 82.0f, 108.0f};
+        for (float r = 140.0f; r < 6240.0f; r += (r < 600.0f ? 32.0f : 80.0f)) v.push_back(r);
         v.push_back(6240.0f);
         return v;
     }();
@@ -833,30 +833,35 @@ irr::video::SColor WorldData::get_atlas_color(float x, float z, bool borders) {
     }
     if (r > shore_r - 25.0f) return pack(74.0f, 56.0f, 36.0f); // контур побережья
     const float y = get_height_at(x, z);
-    const irr::core::vector3df n = get_terrain_normal_at(x, z);
-    const irr::video::SColor c = get_biome_color(r, x, z, y, clampf(1.0f - n.Y, 0.0f, 1.0f));
+    const float step = 26.0f;
+    const float hx = get_height_at(x + step, z);
+    const float hz = get_height_at(x, z + step);
+    // Approximate slope from the same 3 height samples (3 calls instead of 7).
+    const float dx = hx - y;
+    const float dz = hz - y;
+    const float ny = step / std::sqrt(dx * dx + dz * dz + step * step);
+    const irr::video::SColor c = get_biome_color(r, x, z, y, clampf(1.0f - ny, 0.0f, 1.0f));
     float cr = static_cast<float>(c.getRed());
     float cg = static_cast<float>(c.getGreen());
     float cb = static_cast<float>(c.getBlue());
     if (get_water_level_at(x, z) > y) {
         cr = 78.0f; cg = 122.0f; cb = 142.0f;
     } else {
-        // тёплый пергаментный тон и тени от гор (свет с северо-запада)
-        const float step = 26.0f;
-        const float relief = get_height_at(x + step, z + step) - get_height_at(x - step, z - step);
-        const float shade = clampf(1.0f + relief * 0.028f, 0.58f, 1.34f);
+        // Warm parchment tint and NW relief shading from cached samples.
+        const float shade = clampf(1.0f + (dx + dz) * 0.056f, 0.58f, 1.34f);
         cr = lerpf(cr, 196.0f, 0.34f) * shade;
         cg = lerpf(cg, 166.0f, 0.34f) * shade;
         cb = lerpf(cb, 112.0f, 0.34f) * shade;
     }
-    // пунктирные границы семи зон
-    const float zone_r[6] = {536.0f, 1496.0f, 2456.0f, 3416.0f, 4376.0f, 5336.0f};
-    const float rw = warp_radius(x, z, r);
-    for (int i = 0; borders && i < 6; ++i) {
-        const float b = get_zone_border_radius(zone_r[i], theta, i + 1);
-        if (std::fabs(rw - b) < 17.0f && std::sin(theta * b / 55.0f) > -0.25f) {
-            cr = 92.0f; cg = 52.0f; cb = 30.0f;
-            break;
+    if (borders) {
+        const float zone_r[6] = {536.0f, 1496.0f, 2456.0f, 3416.0f, 4376.0f, 5336.0f};
+        const float rw = warp_radius(x, z, r);
+        for (int i = 0; i < 6; ++i) {
+            const float b = get_zone_border_radius(zone_r[i], theta, i + 1);
+            if (std::fabs(rw - b) < 17.0f && std::sin(theta * b / 55.0f) > -0.25f) {
+                cr = 92.0f; cg = 52.0f; cb = 30.0f;
+                break;
+            }
         }
     }
     return pack(cr + paper, cg + paper, cb + paper);

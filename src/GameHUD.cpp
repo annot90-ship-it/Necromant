@@ -1,8 +1,10 @@
 #include "GameHUD.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <sstream>
 #include <utility>
@@ -543,6 +545,72 @@ void GameHUD::build_static_textures() {
     get_endcap_texture(true);
     get_minimap_bezel_texture();
     get_talent_backdrop_texture();
+    ensure_shape_textures();
+}
+
+void GameHUD::ensure_shape_textures() {
+    if (!m_driver) return;
+    const bool prev_mips = m_driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
+    m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, false);
+
+    if (!m_circle_tex) {
+        const int sz = 64;
+        if (irr::video::IImage* img = m_driver->createImage(irr::video::ECF_A8R8G8B8, irr::core::dimension2du(sz, sz))) {
+            const float c = (static_cast<float>(sz) - 1.0f) * 0.5f;
+            const float rad = c - 0.5f;
+            if (auto* base = static_cast<irr::u8*>(img->lock())) {
+                const irr::u32 pitch = img->getPitch();
+                for (int y = 0; y < sz; ++y) {
+                    auto* row = reinterpret_cast<irr::u32*>(base + static_cast<size_t>(y) * pitch);
+                    const float dy = static_cast<float>(y) - c;
+                    for (int x = 0; x < sz; ++x) {
+                        const float dx = static_cast<float>(x) - c;
+                        const float d = std::sqrt(dx * dx + dy * dy);
+                        const float a = clampf(rad + 0.5f - d, 0.0f, 1.0f);
+                        row[x] = (static_cast<irr::u32>(std::lround(a * 255.0f)) << 24) | 0x00FFFFFFu;
+                    }
+                }
+                img->unlock();
+            }
+            m_circle_tex = m_driver->addTexture("hud_circle_aa", img);
+            img->drop();
+        }
+    }
+
+    if (!m_ring_tex) {
+        const int sz = 128;
+        if (irr::video::IImage* img = m_driver->createImage(irr::video::ECF_A8R8G8B8, irr::core::dimension2du(sz, sz))) {
+            const float c = (static_cast<float>(sz) - 1.0f) * 0.5f;
+            const float target_r = c - 1.5f;
+            if (auto* base = static_cast<irr::u8*>(img->lock())) {
+                const irr::u32 pitch = img->getPitch();
+                for (int y = 0; y < sz; ++y) {
+                    auto* row = reinterpret_cast<irr::u32*>(base + static_cast<size_t>(y) * pitch);
+                    const float dy = static_cast<float>(y) - c;
+                    for (int x = 0; x < sz; ++x) {
+                        const float dx = static_cast<float>(x) - c;
+                        const float d = std::sqrt(dx * dx + dy * dy);
+                        const float a = clampf(1.25f - std::fabs(d - target_r), 0.0f, 1.0f);
+                        row[x] = (static_cast<irr::u32>(std::lround(a * 255.0f)) << 24) | 0x00FFFFFFu;
+                    }
+                }
+                img->unlock();
+            }
+            m_ring_tex = m_driver->addTexture("hud_ring_aa", img);
+            img->drop();
+        }
+    }
+
+    if (!m_mini_rot_tex) {
+        const int sz = 128;
+        if (irr::video::IImage* img = m_driver->createImage(irr::video::ECF_A8R8G8B8, irr::core::dimension2du(sz, sz))) {
+            img->fill(irr::video::SColor(0, 10, 36, 56));
+            m_mini_rot_tex = m_driver->addTexture("hud_minimap_rot", img);
+            img->drop();
+        }
+    }
+
+    m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, prev_mips);
 }
 
 irr::video::ITexture* GameHUD::get_portrait_texture(const std::string& kind) {
@@ -1160,37 +1228,6 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
     const int x1 = r.LowerRightCorner.X;
     const int y1 = r.LowerRightCorner.Y;
 
-    auto draw_rounded_rect = [&](int rx0, int ry0, int rx1, int ry1, int rad, irr::video::SColor c_top, irr::video::SColor c_bot) {
-        const int rw = rx1 - rx0, rh = ry1 - ry0;
-        if (rw <= 0 || rh <= 0) return;
-        const int cr = std::min(rad, std::min(rw, rh) / 2);
-        if (cr <= 1) {
-            m_driver->draw2DRectangle(irr::core::recti(rx0, ry0, rx1, ry1), c_top, c_top, c_bot, c_bot);
-            return;
-        }
-        const int mid_y0 = ry0 + cr;
-        const int mid_y1 = ry1 - cr;
-        if (mid_y1 > mid_y0) {
-            const float f0 = static_cast<float>(cr) / static_cast<float>(rh);
-            const float f1 = static_cast<float>(rh - cr) / static_cast<float>(rh);
-            const irr::video::SColor cm0 = lerp_color(c_top, c_bot, f0);
-            const irr::video::SColor cm1 = lerp_color(c_top, c_bot, f1);
-            m_driver->draw2DRectangle(irr::core::recti(rx0, mid_y0, rx1, mid_y1), cm0, cm0, cm1, cm1);
-        }
-        for (int dy = 0; dy < cr; ++dy) {
-            const float dyf = static_cast<float>(cr - dy) - 0.5f;
-            const int inset = cr - static_cast<int>(std::floor(std::sqrt(std::max(0.0f, static_cast<float>(cr * cr) - dyf * dyf))));
-            const float ft = static_cast<float>(dy) / static_cast<float>(std::max(1, rh));
-            const float fb = static_cast<float>(rh - 1 - dy) / static_cast<float>(std::max(1, rh));
-            const irr::video::SColor ct = lerp_color(c_top, c_bot, ft);
-            const irr::video::SColor cb = lerp_color(c_top, c_bot, fb);
-            if (rx1 - inset > rx0 + inset) {
-                m_driver->draw2DRectangle(ct, irr::core::recti(rx0 + inset, ry0 + dy, rx1 - inset, ry0 + dy + 1));
-                m_driver->draw2DRectangle(cb, irr::core::recti(rx0 + inset, ry1 - 1 - dy, rx1 - inset, ry1 - dy));
-            }
-        }
-    };
-
     if (w < 14 || h < 14) {
         if (bg.getAlpha() > 0) m_driver->draw2DRectangle(bg, r);
         for (int i = 0; i < border_w; ++i) {
@@ -1200,27 +1237,27 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
         return;
     }
 
-    const int rad = std::min(6, std::min(w, h) / 3);
-    // Soft cartoon drop shadow
-    draw_rounded_rect(x0 + 2, y0 + 2, x1 + 3, y1 + 3, rad,
-                      irr::video::SColor(135, 6, 8, 14), irr::video::SColor(135, 6, 8, 14));
+    // Batched layered gothic frame: 5 draw calls instead of 52 rounded-scanline calls per panel.
+    m_driver->draw2DRectangle(irr::video::SColor(125, 6, 8, 14), irr::core::recti(x0 + 2, y0 + 2, x1 + 3, y1 + 3));
 
     if (bg.getAlpha() > 0) {
-        // Thick comic ink frame + inner colored rim + cel-shaded fill
         const irr::video::SColor ink_col(std::min<irr::u32>(255, bg.getAlpha() + 35), 14, 16, 26);
         if (border_w > 0 && border.getAlpha() > 0) {
-            draw_rounded_rect(x0, y0, x1, y1, rad, ink_col, ink_col);
-            draw_rounded_rect(x0 + 1, y0 + 1, x1 - 1, y1 - 1, std::max(1, rad - 1),
-                              lighten_col(border, 0.14f), darken_col(border, 0.24f));
+            m_driver->draw2DRectangle(ink_col, r);
+            m_driver->draw2DRectangle(irr::core::recti(x0 + 1, y0 + 1, x1 - 1, y1 - 1),
+                                      lighten_col(border, 0.14f), lighten_col(border, 0.14f),
+                                      darken_col(border, 0.24f), darken_col(border, 0.24f));
             const int ins = border_w + 1;
-            draw_rounded_rect(x0 + ins, y0 + ins, x1 - ins, y1 - ins, std::max(1, rad - ins),
-                              lighten_col(bg, 0.08f), darken_col(bg, 0.14f));
+            m_driver->draw2DRectangle(irr::core::recti(x0 + ins, y0 + ins, x1 - ins, y1 - ins),
+                                      lighten_col(bg, 0.08f), lighten_col(bg, 0.08f),
+                                      darken_col(bg, 0.14f), darken_col(bg, 0.14f));
             if (w > 24 && h > 18) {
                 m_driver->draw2DRectangle(irr::video::SColor(48, 255, 255, 255),
-                                          irr::core::recti(x0 + rad + 2, y0 + ins, x1 - rad - 2, y0 + ins + 1));
+                                          irr::core::recti(x0 + ins + 2, y0 + ins, x1 - ins - 2, y0 + ins + 1));
             }
         } else {
-            draw_rounded_rect(x0, y0, x1, y1, rad, lighten_col(bg, 0.08f), darken_col(bg, 0.14f));
+            m_driver->draw2DRectangle(r, lighten_col(bg, 0.08f), lighten_col(bg, 0.08f),
+                                      darken_col(bg, 0.14f), darken_col(bg, 0.14f));
         }
     } else if (border_w > 0 && border.getAlpha() > 0) {
         for (int i = 0; i < border_w; ++i) {
@@ -1283,6 +1320,21 @@ void GameHUD::draw_text(irr::gui::IGUIFont* font, const std::string& utf8, const
 
 void GameHUD::draw_circle_filled(int cx, int cy, int rad, irr::video::SColor col, const irr::core::recti* clip) {
     if (!m_driver || rad <= 0) return;
+    if (rad <= 2) {
+        irr::core::recti box(cx - rad, cy - rad, cx + rad + 1, cy + rad + 1);
+        if (clip) box.clipAgainst(*clip);
+        if (box.getWidth() > 0 && box.getHeight() > 0) m_driver->draw2DRectangle(col, box);
+        return;
+    }
+    if (!m_circle_tex) ensure_shape_textures();
+    if (m_circle_tex) {
+        const irr::core::recti dest(cx - rad, cy - rad, cx + rad + 1, cy + rad + 1);
+        const irr::core::dimension2du tsz = m_circle_tex->getOriginalSize();
+        const irr::core::recti src(0, 0, static_cast<irr::s32>(tsz.Width), static_cast<irr::s32>(tsz.Height));
+        const irr::video::SColor cols[4] = {col, col, col, col};
+        m_driver->draw2DImage(m_circle_tex, dest, src, clip, cols, true);
+        return;
+    }
     const int r2 = rad * rad;
     for (int dy = -rad; dy <= rad; ++dy) {
         const int py = cy + dy;
@@ -1297,6 +1349,17 @@ void GameHUD::draw_circle_filled(int cx, int cy, int rad, irr::video::SColor col
 
 void GameHUD::draw_circle_outline(int cx, int cy, int rad, irr::video::SColor col, int segments) {
     if (!m_driver || rad <= 0) return;
+    if (rad >= 12) {
+        if (!m_ring_tex) ensure_shape_textures();
+        if (m_ring_tex) {
+            const irr::core::recti dest(cx - rad - 1, cy - rad - 1, cx + rad + 2, cy + rad + 2);
+            const irr::core::dimension2du tsz = m_ring_tex->getOriginalSize();
+            const irr::core::recti src(0, 0, static_cast<irr::s32>(tsz.Width), static_cast<irr::s32>(tsz.Height));
+            const irr::video::SColor cols[4] = {col, col, col, col};
+            m_driver->draw2DImage(m_ring_tex, dest, src, nullptr, cols, true);
+            return;
+        }
+    }
     for (int i = 0; i < segments; ++i) {
         const float a0 = (static_cast<float>(i) / static_cast<float>(segments)) * TAU_F;
         const float a1 = (static_cast<float>(i + 1) / static_cast<float>(segments)) * TAU_F;
@@ -1875,15 +1938,25 @@ void GameHUD::render_minimap(int sw, int) {
     draw_icon(get_minimap_bezel_texture(), make_rect(radar_x - 6, radar_y - 6, radar_sz + 12, radar_sz + 12));
     m_blocking_rects.push_back(make_rect(radar_x - 6, radar_y - 6, radar_sz + 12, radar_sz + 12));
 
-    // Cardinal compass badges around circular frame
-    auto draw_compass = [&](int bx, int by, const char* lbl, irr::video::SColor col) {
-        const irr::core::recti cr(bx - 8, by - 7, bx + 8, by + 7);
-        draw_panel(cr, color_f(0.05f, 0.07f, 0.12f, 0.96f), color_f(0.76f, 0.60f, 0.25f), 1);
+    // Rotating cardinal compass badges inside the circular frame (player-up orientation)
+    const float pyaw = m_world->get_player_yaw();
+    const float p_sin = std::sin(pyaw);
+    const float p_cos = std::cos(pyaw);
+    const float comp_r = static_cast<float>(rrad - 12);
+    auto draw_compass = [&](float wx_dir, float wz_dir, const char* lbl, irr::video::SColor col) {
+        const float local_r = wx_dir * p_cos - wz_dir * p_sin;
+        const float local_f = wx_dir * p_sin + wz_dir * p_cos;
+        const int bx = rcx + static_cast<int>(std::lround(local_r * comp_r));
+        const int by = rcy - static_cast<int>(std::lround(local_f * comp_r));
+        const irr::core::recti cr(bx - 7, by - 7, bx + 7, by + 7);
+        m_driver->draw2DRectangle(irr::video::SColor(232, 12, 16, 28), cr);
+        m_driver->draw2DRectangleOutline(cr, color_f(0.76f, 0.60f, 0.25f, 0.90f));
         draw_text(m_font_11, lbl, cr, col, true, true);
     };
-    draw_compass(rcx, radar_y + 1, "С", color_f(0.99f, 0.84f, 0.36f));
-    draw_compass(radar_x + radar_sz - 1, rcy, "В", color_f(0.78f, 0.86f, 0.94f));
-    draw_compass(radar_x + 1, rcy, "З", color_f(0.78f, 0.86f, 0.94f));
+    draw_compass(0.0f,  1.0f, "С", color_f(0.99f, 0.84f, 0.36f));
+    draw_compass(1.0f,  0.0f, "В", color_f(0.78f, 0.86f, 0.94f));
+    draw_compass(0.0f, -1.0f, "Ю", color_f(0.72f, 0.78f, 0.88f));
+    draw_compass(-1.0f, 0.0f, "З", color_f(0.78f, 0.86f, 0.94f));
 
     // Clock badge overlapping south rim neatly
     std::time_t now = std::time(nullptr);
@@ -2046,42 +2119,158 @@ void GameHUD::render_quest_tracker(int sw, int sh) {
     }
 }
 
-// Строит участок по частям (несколько миллисекунд за кадр), чтобы игра не замирала.
-void GameHUD::update_map_patch(MapPatch& p, const char* name, float cx, float cz, float half, int size) {
-    if (!p.pending) {
-        const bool fresh = p.tex && std::fabs(half - p.half) < p.half * 0.02f &&
-                           std::fabs(cx - p.cx) < p.half * 0.2f && std::fabs(cz - p.cz) < p.half * 0.2f;
+// Builds a North-Up (row 0 = +Z) map buffer incrementally within budget_ms using steady_clock.
+void GameHUD::update_map_patch(MapPatch& p, const char* name, float cx, float cz, float half, int size, bool borders, double budget_ms) {
+    if (p.pending_pixels.empty()) {
+        const float drift = std::hypot(cx - p.cx, cz - p.cz);
+        const bool fresh = p.tex && !p.pixels.empty() && p.size == size &&
+                           std::fabs(half - p.half) < p.half * 0.08f &&
+                           drift < p.half * 0.38f;
         if (fresh) return;
-        p.pending = m_driver->createImage(irr::video::ECF_A8R8G8B8, irr::core::dimension2d<irr::u32>(size, size));
-        if (!p.pending) return;
+        p.pending_pixels.assign(static_cast<size_t>(size) * static_cast<size_t>(size), 0xFF0A2438u);
         p.next_cx = cx;
         p.next_cz = cz;
         p.next_half = half;
+        p.next_size = size;
         p.row = 0;
     }
-    const std::clock_t started = std::clock();
-    const bool first = (p.tex == nullptr);
-    while (p.row < size) {
-        const float wz = p.next_cz - p.next_half + 2.0f * p.next_half * (static_cast<float>(p.row) + 0.5f) / size;
-        for (int i = 0; i < size; ++i) {
-            const float wx = p.next_cx - p.next_half + 2.0f * p.next_half * (static_cast<float>(i) + 0.5f) / size;
-            p.pending->setPixel(i, p.row, WorldData::get_atlas_color(wx, wz, false));
+    const auto started = std::chrono::steady_clock::now();
+    const int n = p.next_size;
+    while (p.row < n) {
+        // Row 0 is North (+Z), row n-1 is South (-Z) so maps match compass orientation directly.
+        const float wz = p.next_cz + p.next_half - 2.0f * p.next_half * (static_cast<float>(p.row) + 0.5f) / static_cast<float>(n);
+        irr::u32* out_row = p.pending_pixels.data() + static_cast<size_t>(p.row) * static_cast<size_t>(n);
+        for (int i = 0; i < n; ++i) {
+            const float wx = p.next_cx - p.next_half + 2.0f * p.next_half * (static_cast<float>(i) + 0.5f) / static_cast<float>(n);
+            out_row[i] = WorldData::get_atlas_color(wx, wz, borders).color;
         }
         ++p.row;
-        // самый первый участок строится сразу, следующие не дольше ~6 мс за кадр
-        if (!first && (std::clock() - started) * 1000 / CLOCKS_PER_SEC >= 6) return;
+        const double elapsed_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+        if (elapsed_ms >= budget_ms) return;
     }
-    if (p.tex) m_driver->removeTexture(p.tex);
-    const std::string tex_name = std::string(name) + std::to_string(++p.serial);
-    const bool mips = m_driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
-    m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, false);
-    p.tex = m_driver->addTexture(tex_name.c_str(), p.pending);
-    m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, mips);
-    p.pending->drop();
-    p.pending = nullptr;
+    if (irr::video::IImage* img = m_driver->createImage(irr::video::ECF_A8R8G8B8, irr::core::dimension2du(n, n))) {
+        if (auto* base = static_cast<irr::u8*>(img->lock())) {
+            const irr::u32 pitch = img->getPitch();
+            const size_t row_bytes = static_cast<size_t>(n) * sizeof(irr::u32);
+            for (int y = 0; y < n; ++y) {
+                std::memcpy(base + static_cast<size_t>(y) * pitch,
+                            p.pending_pixels.data() + static_cast<size_t>(y) * static_cast<size_t>(n),
+                            row_bytes);
+            }
+            img->unlock();
+        }
+        if (p.tex) m_driver->removeTexture(p.tex);
+        const std::string tex_name = std::string(name) + std::to_string(++p.serial);
+        const bool mips = m_driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
+        m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, false);
+        p.tex = m_driver->addTexture(tex_name.c_str(), img);
+        m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, mips);
+        img->drop();
+    }
+    p.pixels.swap(p.pending_pixels);
+    p.pending_pixels.clear();
     p.cx = p.next_cx;
     p.cz = p.next_cz;
     p.half = p.next_half;
+    p.size = n;
+}
+
+// Software-rotates the cached North-Up map pixels into a single circular-masked 128x128 texture.
+void GameHUD::update_rotated_minimap(float px, float pz, float yaw, float view_r) {
+    if (!m_driver) return;
+    if (!m_mini_rot_tex) ensure_shape_textures();
+    if (!m_mini_rot_tex) return;
+
+    const MapPatch* src = nullptr;
+    if (!m_mini_patch.pixels.empty() && m_mini_patch.size > 0) src = &m_mini_patch;
+    else if (!m_world_atlas_hi.pixels.empty() && m_world_atlas_hi.size > 0) src = &m_world_atlas_hi;
+    else if (!m_world_atlas_lo.pixels.empty() && m_world_atlas_lo.size > 0) src = &m_world_atlas_lo;
+    if (!src) return;
+
+    const int atlas_ser = m_world_atlas_hi.serial * 1000 + m_world_atlas_lo.serial;
+    float dyaw = yaw - m_mini_rot_yaw;
+    while (dyaw > PI_F) dyaw -= TAU_F;
+    while (dyaw < -PI_F) dyaw += TAU_F;
+    const bool dirty = (std::fabs(dyaw) >= 0.017f) ||
+                       (std::hypot(px - m_mini_rot_px, pz - m_mini_rot_pz) >= view_r * 0.012f) ||
+                       (std::fabs(view_r - m_mini_rot_view_r) >= view_r * 0.01f) ||
+                       (m_mini_patch.serial != m_mini_rot_patch_serial) ||
+                       (atlas_ser != m_mini_rot_atlas_serial);
+    if (!dirty) return;
+
+    auto* base = static_cast<irr::u8*>(m_mini_rot_tex->lock(irr::video::ETLM_WRITE_ONLY));
+    if (!base) return;
+    const irr::u32 pitch = m_mini_rot_tex->getPitch();
+    constexpr int DST_SZ = 128;
+    const float half_dst = static_cast<float>(DST_SZ) * 0.5f;
+    const float center = (static_cast<float>(DST_SZ) - 1.0f) * 0.5f;
+    const float sy = std::sin(yaw);
+    const float cy_cos = std::cos(yaw);
+    const float w_per_px = view_r / half_dst;
+    const int src_n = src->size;
+    const float inv_span = static_cast<float>(src_n) / (2.0f * src->half);
+    const float src_min_x = src->cx - src->half;
+    const float src_max_z = src->cz + src->half;
+    const irr::u32* src_px = src->pixels.data();
+    const float disc_r = half_dst - 0.75f;
+
+    // Step along screen X: dx_wx = w_per_px * cos(yaw), dx_wz = -w_per_px * sin(yaw)
+    const float step_x_u =  w_per_px * cy_cos * inv_span;
+    const float step_x_v =  w_per_px * sy * inv_span;
+
+    for (int y = 0; y < DST_SZ; ++y) {
+        auto* out = reinterpret_cast<irr::u32*>(base + static_cast<size_t>(y) * pitch);
+        const float dy_scr = static_cast<float>(y) - center;
+        const float lf = -dy_scr * w_per_px;
+        const float lr_start = -center * w_per_px;
+        float u = (px + lr_start * cy_cos + lf * sy - src_min_x) * inv_span - 0.5f;
+        float v = (src_max_z - (pz - lr_start * sy + lf * cy_cos)) * inv_span - 0.5f;
+        for (int x = 0; x < DST_SZ; ++x) {
+            const float dx_scr = static_cast<float>(x) - center;
+            const float dist = std::sqrt(dx_scr * dx_scr + dy_scr * dy_scr);
+            if (dist >= disc_r + 0.75f) {
+                out[x] = 0x00000000u;
+            } else {
+                const float uc = clampf(u, 0.0f, static_cast<float>(src_n - 1));
+                const float vc = clampf(v, 0.0f, static_cast<float>(src_n - 1));
+                const int ix = static_cast<int>(uc);
+                const int iy = static_cast<int>(vc);
+                const int ix1 = std::min(ix + 1, src_n - 1);
+                const int iy1 = std::min(iy + 1, src_n - 1);
+                const irr::u32 fx = static_cast<irr::u32>((uc - static_cast<float>(ix)) * 256.0f);
+                const irr::u32 fy = static_cast<irr::u32>((vc - static_cast<float>(iy)) * 256.0f);
+                const irr::u32 ifx = 256u - fx;
+                const irr::u32 ify = 256u - fy;
+                const irr::u32 c00 = src_px[iy * src_n + ix];
+                const irr::u32 c10 = src_px[iy * src_n + ix1];
+                const irr::u32 c01 = src_px[iy1 * src_n + ix];
+                const irr::u32 c11 = src_px[iy1 * src_n + ix1];
+                const irr::u32 w00 = ifx * ify;
+                const irr::u32 w10 = fx * ify;
+                const irr::u32 w01 = ifx * fy;
+                const irr::u32 w11 = fx * fy;
+                const irr::u32 r_ch = (((c00 >> 16) & 255u) * w00 + ((c10 >> 16) & 255u) * w10 +
+                                       ((c01 >> 16) & 255u) * w01 + ((c11 >> 16) & 255u) * w11) >> 16;
+                const irr::u32 g_ch = (((c00 >> 8) & 255u) * w00 + ((c10 >> 8) & 255u) * w10 +
+                                       ((c01 >> 8) & 255u) * w01 + ((c11 >> 8) & 255u) * w11) >> 16;
+                const irr::u32 b_ch = ((c00 & 255u) * w00 + (c10 & 255u) * w10 +
+                                       (c01 & 255u) * w01 + (c11 & 255u) * w11) >> 16;
+                const float alpha = (dist > disc_r - 0.75f) ? clampf((disc_r + 0.75f - dist) / 1.5f, 0.0f, 1.0f) : 1.0f;
+                const irr::u32 a_ch = static_cast<irr::u32>(std::lround(alpha * 255.0f));
+                out[x] = (a_ch << 24) | (r_ch << 16) | (g_ch << 8) | b_ch;
+            }
+            u += step_x_u;
+            v += step_x_v;
+        }
+    }
+    m_mini_rot_tex->unlock();
+
+    m_mini_rot_yaw = yaw;
+    m_mini_rot_px = px;
+    m_mini_rot_pz = pz;
+    m_mini_rot_view_r = view_r;
+    m_mini_rot_patch_serial = m_mini_patch.serial;
+    m_mini_rot_atlas_serial = atlas_ser;
 }
 
 void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_map, float zoom_factor) {
@@ -2099,6 +2288,10 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
     }
 
     const irr::core::vector3df ppos = m_world->get_player_pos();
+    const float yaw = m_world->get_player_yaw();
+    const float sin_y = std::sin(yaw);
+    const float cos_y = std::cos(yaw);
+
     float scale_px = 1.0f;
     float ox = static_cast<float>(cx);
     float oy = static_cast<float>(cy);
@@ -2109,83 +2302,71 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
     } else {
         const float view_r = 260.0f / std::max(0.4f, zoom_factor);
         scale_px = (static_cast<float>(std::min(w, h)) * 0.5f) / view_r;
-        ox = static_cast<float>(cx) - ppos.X * scale_px;
-        oy = static_cast<float>(cy) - ppos.Z * scale_px;
     }
+
+    auto world_to_screen = [&](float wx, float wz) -> std::pair<float, float> {
+        if (is_world_map) {
+            // Fixed North-Up (+Z = UP, +X = RIGHT)
+            return {ox + wx * scale_px, oy - wz * scale_px};
+        }
+        // Rotating Player-Up: player forward points UP, player right points RIGHT
+        const float dx = wx - ppos.X;
+        const float dz = wz - ppos.Z;
+        const float local_r = dx * cos_y - dz * sin_y;
+        const float local_f = dx * sin_y + dz * cos_y;
+        return {static_cast<float>(cx) + local_r * scale_px,
+                static_cast<float>(cy) - local_f * scale_px};
+    };
 
     m_driver->enableMaterial2D(true);
     m_driver->getMaterial2D().TextureLayer[0].BilinearFilter = true;
     m_driver->getMaterial2D().TextureLayer[0].TextureWrapU = irr::video::ETC_CLAMP_TO_EDGE;
     m_driver->getMaterial2D().TextureLayer[0].TextureWrapV = irr::video::ETC_CLAMP_TO_EDGE;
     if (is_world_map) {
-        constexpr int ATLAS = 512;
         constexpr float EXT = 6200.0f;
-        if (!m_world_atlas) {
-            irr::video::IImage* img = m_driver->createImage(irr::video::ECF_A8R8G8B8, irr::core::dimension2d<irr::u32>(ATLAS, ATLAS));
-            if (img) {
-                for (int j = 0; j < ATLAS; ++j) {
-                    const float wz = -EXT + 2.0f * EXT * (static_cast<float>(j) + 0.5f) / ATLAS;
-                    for (int i = 0; i < ATLAS; ++i) {
-                        const float wx = -EXT + 2.0f * EXT * (static_cast<float>(i) + 0.5f) / ATLAS;
-                        img->setPixel(i, j, WorldData::get_atlas_color(wx, wz));
-                    }
-                }
-                const bool mips = m_driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
-                m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, false);
-                m_world_atlas = m_driver->addTexture("world_atlas", img);
-                m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, mips);
-                img->drop();
-            }
+        if (!m_world_atlas_lo.tex) {
+            update_map_patch(m_world_atlas_lo, "world_atlas_lo", 0.0f, 0.0f, EXT, 256, true, 2.5);
+        } else if (!m_world_atlas_hi.tex) {
+            update_map_patch(m_world_atlas_hi, "world_atlas_hi", 0.0f, 0.0f, EXT, 1024, true, 2.5);
         }
-        if (m_world_atlas) {
+        irr::video::ITexture* base_atlas = m_world_atlas_hi.tex ? m_world_atlas_hi.tex : m_world_atlas_lo.tex;
+        if (base_atlas) {
             const irr::core::recti dst(
                 static_cast<int>(std::lround(ox - EXT * scale_px)), static_cast<int>(std::lround(oy - EXT * scale_px)),
                 static_cast<int>(std::lround(ox + EXT * scale_px)), static_cast<int>(std::lround(oy + EXT * scale_px)));
-            const irr::core::dimension2d<irr::u32> sz = m_world_atlas->getOriginalSize();
-            m_driver->draw2DImage(m_world_atlas, dst,
+            const irr::core::dimension2d<irr::u32> sz = base_atlas->getOriginalSize();
+            m_driver->draw2DImage(base_atlas, dst,
                 irr::core::recti(0, 0, static_cast<int>(sz.Width), static_cast<int>(sz.Height)), &box);
         }
 
-        // крупный масштаб: поверх общего фона накладываем подробный участок
-        if (m_world_map_zoom >= 2.0f) {
+        if (m_world_map_zoom >= 2.2f && !m_world_map_dragging) {
             const float view_half = static_cast<float>(std::max(w, h)) * 0.5f / scale_px;
             const float vx = (static_cast<float>(cx) - ox) / scale_px;
-            const float vz = (static_cast<float>(cy) - oy) / scale_px;
-            update_map_patch(m_zoom_patch, "map_zoom", vx, vz, view_half * 1.15f, 320);
+            const float vz = (oy - static_cast<float>(cy)) / scale_px;
+            update_map_patch(m_zoom_patch, "map_zoom", vx, vz, view_half * 1.15f, 256, false, 2.0);
             if (m_zoom_patch.tex) {
                 const MapPatch& p = m_zoom_patch;
                 const irr::core::recti dst(
                     static_cast<int>(std::lround(ox + (p.cx - p.half) * scale_px)),
-                    static_cast<int>(std::lround(oy + (p.cz - p.half) * scale_px)),
+                    static_cast<int>(std::lround(oy - (p.cz + p.half) * scale_px)),
                     static_cast<int>(std::lround(ox + (p.cx + p.half) * scale_px)),
-                    static_cast<int>(std::lround(oy + (p.cz + p.half) * scale_px)));
+                    static_cast<int>(std::lround(oy - (p.cz - p.half) * scale_px)));
                 const irr::core::dimension2d<irr::u32> sz = p.tex->getOriginalSize();
                 m_driver->draw2DImage(p.tex, dst,
                     irr::core::recti(0, 0, static_cast<int>(sz.Width), static_cast<int>(sz.Height)), &box);
             }
         }
     } else {
-        // мини-карта: местность вокруг игрока, обрезанная по кругу
+        // Rotating minimap: 128x128 patch (budget <= 0.8 ms/frame) drawn as ONE circular-masked textured quad.
         const float view_r = 260.0f / std::max(0.4f, zoom_factor);
-        update_map_patch(m_mini_patch, "map_mini", ppos.X, ppos.Z, view_r * 1.35f, 192);
-        if (m_mini_patch.tex) {
-            const MapPatch& p = m_mini_patch;
-            const irr::core::recti dst(
-                static_cast<int>(std::lround(ox + (p.cx - p.half) * scale_px)),
-                static_cast<int>(std::lround(oy + (p.cz - p.half) * scale_px)),
-                static_cast<int>(std::lround(ox + (p.cx + p.half) * scale_px)),
-                static_cast<int>(std::lround(oy + (p.cz + p.half) * scale_px)));
-            const irr::core::dimension2d<irr::u32> sz = p.tex->getOriginalSize();
+        update_map_patch(m_mini_patch, "map_mini", ppos.X, ppos.Z, view_r * 1.75f, 128, false, 0.8);
+        update_rotated_minimap(ppos.X, ppos.Z, yaw, view_r);
+        if (m_mini_rot_tex && (!m_mini_patch.pixels.empty() || !m_world_atlas_hi.pixels.empty() || !m_world_atlas_lo.pixels.empty())) {
+            const irr::core::dimension2du sz = m_mini_rot_tex->getOriginalSize();
             const irr::core::recti src(0, 0, static_cast<int>(sz.Width), static_cast<int>(sz.Height));
-            for (int dy = -radar_rad; dy < radar_rad; dy += 2) {
-                const float mid = static_cast<float>(dy) + 1.0f;
-                const int half_w = static_cast<int>(std::sqrt(std::max(0.0f, static_cast<float>(radar_rad * radar_rad) - mid * mid)));
-                const irr::core::recti strip(cx - half_w, cy + dy, cx + half_w, cy + dy + 2);
-                m_driver->draw2DImage(p.tex, dst, src, &strip);
-            }
+            m_driver->draw2DImage(m_mini_rot_tex, box, src, nullptr, nullptr, true);
         }
     }
-
     m_driver->enableMaterial2D(false);
 
     // Draw exact lake outlines from the same world coordinates used by terrain and water.
@@ -2209,7 +2390,7 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
                 const float wx = lk.cx + lx * cs - lz * sn;
                 const float wz = lk.cz + lx * sn + lz * cs;
                 const int px = static_cast<int>(std::lround(ox + wx * scale_px));
-                const int py = static_cast<int>(std::lround(oy + wz * scale_px));
+                const int py = static_cast<int>(std::lround(oy - wz * scale_px));
                 if (seg > 0 &&
                     prev_x >= box.UpperLeftCorner.X && prev_x <= box.LowerRightCorner.X &&
                     prev_y >= box.UpperLeftCorner.Y && prev_y <= box.LowerRightCorner.Y &&
@@ -2224,52 +2405,47 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
         }
     }
 
-    // World map mountain glyphs & region labels + Sanctuary fortified city icon
-    const int iox = static_cast<int>(std::lround(ox));
-    const int ioy = static_cast<int>(std::lround(oy));
-    if (is_world_map) {
-        // Compass rose labels
-        if (m_font_11) {
-            draw_text(m_font_11, "С", make_rect(cx - 10, box.UpperLeftCorner.Y + 6, 20, 14), color_f(0.98f, 0.84f, 0.36f), true, true, true);
-            draw_text(m_font_11, "Ю", make_rect(cx - 10, box.LowerRightCorner.Y - 20, 20, 14), color_f(0.88f, 0.84f, 0.72f), true, true, true);
-            draw_text(m_font_11, "З", make_rect(box.UpperLeftCorner.X + 8, cy - 8, 18, 14), color_f(0.88f, 0.84f, 0.72f), true, true, true);
-            draw_text(m_font_11, "В", make_rect(box.LowerRightCorner.X - 24, cy - 8, 18, 14), color_f(0.88f, 0.84f, 0.72f), true, true, true);
-            // Scattered organic region labels (not stacked in one column)
-            struct MapLbl { float r; float th; const char* txt; irr::video::SColor col; };
-            const MapLbl labels[] = {
-                {320.0f, -2.62f, "1. Тирисфальские холмы", color_f(0.92f, 0.88f, 0.62f)},
-                {1020.0f, -0.78f, "2. Болото", color_f(0.76f, 0.94f, 0.80f)},
-                {1980.0f, -2.35f, "3. Предгорье", color_f(0.82f, 0.94f, 0.78f)},
-                {2950.0f,  0.78f, "4. Драконье плато", color_f(0.92f, 0.95f, 1.0f)},
-                {3900.0f,  2.35f, "5. Грозовые хребты", color_f(0.96f, 0.88f, 0.98f)},
-                {4860.0f, -0.72f, "6. Ледяные террасы", color_f(0.78f, 0.92f, 1.0f)},
-                {5568.0f, -1.57f, "7. Плато Цитадели · боссы", color_f(0.99f, 0.84f, 0.32f)}
-            };
-            for (const auto& lb : labels) {
-                const int lx = static_cast<int>(std::lround(ox + std::cos(lb.th) * lb.r * scale_px));
-                const int ly = static_cast<int>(std::lround(oy + std::sin(lb.th) * lb.r * scale_px));
-                if (pt_in_rect(lx, ly, box)) {
-                    draw_text(m_font_11, lb.txt, make_rect(lx - 86, ly - 8, 172, 15), lb.col, true, true, true);
-                }
+    if (is_world_map && m_font_11) {
+        draw_text(m_font_11, "С", make_rect(cx - 10, box.UpperLeftCorner.Y + 6, 20, 14), color_f(0.98f, 0.84f, 0.36f), true, true, true);
+        draw_text(m_font_11, "Ю", make_rect(cx - 10, box.LowerRightCorner.Y - 20, 20, 14), color_f(0.88f, 0.84f, 0.72f), true, true, true);
+        draw_text(m_font_11, "З", make_rect(box.UpperLeftCorner.X + 8, cy - 8, 18, 14), color_f(0.88f, 0.84f, 0.72f), true, true, true);
+        draw_text(m_font_11, "В", make_rect(box.LowerRightCorner.X - 24, cy - 8, 18, 14), color_f(0.88f, 0.84f, 0.72f), true, true, true);
+        struct MapLbl { float r; float th; const char* txt; irr::video::SColor col; };
+        const MapLbl labels[] = {
+            {320.0f,  2.62f, "1. Тирисфальские холмы", color_f(0.92f, 0.88f, 0.62f)},
+            {1020.0f, 0.78f, "2. Болото", color_f(0.76f, 0.94f, 0.80f)},
+            {1980.0f, 2.35f, "3. Предгорье", color_f(0.82f, 0.94f, 0.78f)},
+            {2950.0f, -0.78f, "4. Драконье плато", color_f(0.92f, 0.95f, 1.0f)},
+            {3900.0f, -2.35f, "5. Грозовые хребты", color_f(0.96f, 0.88f, 0.98f)},
+            {4860.0f, 0.72f, "6. Ледяные террасы", color_f(0.78f, 0.92f, 1.0f)},
+            {5568.0f, 1.57f, "7. Плато Цитадели · боссы", color_f(0.99f, 0.84f, 0.32f)}
+        };
+        for (const auto& lb : labels) {
+            const int lx = static_cast<int>(std::lround(ox + std::cos(lb.th) * lb.r * scale_px));
+            const int ly = static_cast<int>(std::lround(oy - std::sin(lb.th) * lb.r * scale_px));
+            if (pt_in_rect(lx, ly, box)) {
+                draw_text(m_font_11, lb.txt, make_rect(lx - 86, ly - 8, 172, 15), lb.col, true, true, true);
             }
         }
     }
 
     // Sanctuary City walled octagon & 4 gate markers
+    const auto [s_ox, s_oy] = world_to_screen(0.0f, 0.0f);
+    const int iox = static_cast<int>(std::lround(s_ox));
+    const int ioy = static_cast<int>(std::lround(s_oy));
     const int city_r_px = std::max(is_world_map ? 4 : 3, static_cast<int>(std::lround(SAFE_ZONE_RADIUS * scale_px)));
     if (is_world_map || std::hypot(static_cast<float>(iox - cx), static_cast<float>(ioy - cy)) <= static_cast<float>(radar_rad - city_r_px)) {
         draw_circle_filled(iox, ioy, city_r_px, color_f(0.32f, 0.35f, 0.42f), &box);
         draw_circle_outline(iox, ioy, city_r_px, color_f(0.95f, 0.80f, 0.34f, 0.92f), 12);
         for (int k = 0; k < 4; ++k) {
             const float ga = static_cast<float>(k) * PI_F * 0.5f;
-            const int gx = iox + static_cast<int>(std::lround(std::cos(ga) * static_cast<float>(city_r_px)));
-            const int gy = ioy + static_cast<int>(std::lround(std::sin(ga) * static_cast<float>(city_r_px)));
-            draw_circle_filled(gx, gy, 1, color_f(0.24f, 0.94f, 0.86f), &box);
+            const auto [gxf, gyf] = world_to_screen(std::cos(ga) * SAFE_ZONE_RADIUS, std::sin(ga) * SAFE_ZONE_RADIUS);
+            draw_circle_filled(static_cast<int>(std::lround(gxf)), static_cast<int>(std::lround(gyf)),
+                               1, color_f(0.24f, 0.94f, 0.86f), &box);
         }
     }
 
     if (!is_world_map) {
-        // Subtle radar range rings and crosshairs
         draw_circle_outline(cx, cy, static_cast<int>(std::lround(radar_rad * 0.48f)), color_f(0.68f, 0.78f, 0.88f, 0.24f), 32);
         draw_circle_outline(cx, cy, static_cast<int>(std::lround(radar_rad * 0.80f)), color_f(0.68f, 0.78f, 0.88f, 0.18f), 40);
         m_driver->draw2DLine(irr::core::position2di(cx - radar_rad + 6, cy), irr::core::position2di(cx + radar_rad - 6, cy),
@@ -2279,18 +2455,17 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
     }
 
     // Blips with dark outline halos for readability
+    const float max_blip_r_sq = static_cast<float>((radar_rad - 5) * (radar_rad - 5));
     for (const auto& b : m_world->get_minimap_blips()) {
-        int bx, by;
+        const auto [bxf, byf] = world_to_screen(b.x, b.z);
+        const int bx = static_cast<int>(std::lround(bxf));
+        const int by = static_cast<int>(std::lround(byf));
         if (is_world_map) {
-            bx = static_cast<int>(std::lround(ox + b.x * scale_px));
-            by = static_cast<int>(std::lround(oy + b.z * scale_px));
             if (!pt_in_rect(bx, by, box)) continue;
         } else {
-            const float dx = (b.x - ppos.X) * scale_px;
-            const float dz = (b.z - ppos.Z) * scale_px;
-            if (dx * dx + dz * dz > static_cast<float>((radar_rad - 5) * (radar_rad - 5))) continue;
-            bx = cx + static_cast<int>(std::lround(dx));
-            by = cy + static_cast<int>(std::lround(dz));
+            const float dx_s = bxf - static_cast<float>(cx);
+            const float dy_s = byf - static_cast<float>(cy);
+            if (dx_s * dx_s + dy_s * dy_s > max_blip_r_sq) continue;
         }
 
         irr::video::SColor col = color_f(0.94f, 0.27f, 0.27f);
@@ -2323,24 +2498,24 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
         }
         draw_circle_filled(bx, by, br, col, &box);
         if (b.kind == 5) {
-            draw_circle_outline(bx, by, br + 3, color_f(0.99f, 0.88f, 0.30f, 0.85f), 16);
+            draw_circle_outline(bx, by, br + 3, color_f(0.99f, 0.88f, 0.30f, 0.85f), 12);
         }
     }
 
-    // Player chevron with crisp dark outline
-    const int px_s = is_world_map ? static_cast<int>(std::lround(ox + ppos.X * scale_px)) : cx;
-    const int py_s = is_world_map ? static_cast<int>(std::lround(oy + ppos.Z * scale_px)) : cy;
-    const float yaw = m_world->get_player_yaw();
-    const float fx = std::sin(yaw);
-    const float fz = std::cos(yaw);
-    const float rx = -fz;
-    const float rz = fx;
-    const irr::core::position2di tip(px_s + static_cast<int>(std::lround(fx * 8.0f)),
-                                     py_s + static_cast<int>(std::lround(fz * 8.0f)));
-    const irr::core::position2di lp(px_s - static_cast<int>(std::lround(fx * 5.0f + rx * 5.0f)),
-                                    py_s - static_cast<int>(std::lround(fz * 5.0f + rz * 5.0f)));
-    const irr::core::position2di rp(px_s - static_cast<int>(std::lround(fx * 5.0f - rx * 5.0f)),
-                                    py_s - static_cast<int>(std::lround(fz * 5.0f - rz * 5.0f)));
+    // Player chevron: fixed UP on rotating minimap; clockwise-oriented on North-Up world map.
+    const auto [p_sxf, p_syf] = world_to_screen(ppos.X, ppos.Z);
+    const int px_s = is_world_map ? static_cast<int>(std::lround(p_sxf)) : cx;
+    const int py_s = is_world_map ? static_cast<int>(std::lround(p_syf)) : cy;
+    const float fx_scr = is_world_map ? sin_y : 0.0f;
+    const float fy_scr = is_world_map ? -cos_y : -1.0f;
+    const float rx_scr = is_world_map ? cos_y : 1.0f;
+    const float ry_scr = is_world_map ? sin_y : 0.0f;
+    const irr::core::position2di tip(px_s + static_cast<int>(std::lround(fx_scr * 8.0f)),
+                                     py_s + static_cast<int>(std::lround(fy_scr * 8.0f)));
+    const irr::core::position2di lp(px_s - static_cast<int>(std::lround(fx_scr * 5.0f + rx_scr * 5.0f)),
+                                    py_s - static_cast<int>(std::lround(fy_scr * 5.0f + ry_scr * 5.0f)));
+    const irr::core::position2di rp(px_s - static_cast<int>(std::lround(fx_scr * 5.0f - rx_scr * 5.0f)),
+                                    py_s - static_cast<int>(std::lround(fy_scr * 5.0f - ry_scr * 5.0f)));
     const irr::video::SColor pcol = color_f(0.99f, 0.94f, 0.46f);
     draw_circle_filled(px_s, py_s, 4, color_f(0.04f, 0.05f, 0.08f, 0.9f), &box);
     draw_circle_filled(px_s, py_s, 3, pcol, &box);
@@ -2352,11 +2527,13 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
         draw_circle_outline(cx, cy, radar_rad, color_f(0.86f, 0.68f, 0.28f), 56);
         draw_circle_outline(cx, cy, radar_rad + 1, darken_col(color_f(0.86f, 0.68f, 0.28f), 0.35f), 56);
 
-        // Directional arrow on radar rim pointing toward Sanctuary (0, 0) whenever outside Sanctuary
+        // Directional arrow on radar rim pointing toward Sanctuary (0, 0) in rotated player-up coordinates.
         const float home_dist = std::hypot(ppos.X, ppos.Z);
         if (home_dist > SAFE_ZONE_RADIUS) {
-            const float ux = -ppos.X / home_dist;
-            const float uy = -ppos.Z / home_dist;
+            const float wx_u = -ppos.X / home_dist;
+            const float wz_u = -ppos.Z / home_dist;
+            const float ux = wx_u * cos_y - wz_u * sin_y;
+            const float uy = -(wx_u * sin_y + wz_u * cos_y);
             const float px_perp = -uy;
             const float py_perp = ux;
             const float tip_r = static_cast<float>(radar_rad - 3);

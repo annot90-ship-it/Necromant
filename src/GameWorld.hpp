@@ -90,6 +90,9 @@ struct MinionUnit {
     float swim_pitch_deg = 0.0f;
     float swim_phase = 0.0f;
     float water_ripple_timer = 0.0f;
+    float attack_anim_timer = 0.0f;
+    float attack_anim_duration = 0.68f;
+    int attack_combo_step = 0;
 };
 
 struct EnemyUnit {
@@ -482,6 +485,7 @@ private:
                               float swim_phase,
                               float horiz_spd,
                               bool is_necromancer);
+    void apply_melee_attack_pose(MinionUnit& u, float norm_progress);
     void clear_swim_bone_pose(irr::scene::IAnimatedMeshSceneNode* anim_node, bool& active_flag);
 
     void cast_skull();
