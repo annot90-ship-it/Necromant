@@ -325,7 +325,7 @@ public:
     void set_auto_loot(bool enabled);
     void set_xp_multiplier(int multiplier);
     void set_admin_balance(float ability_damage, float enemy_damage, float enemy_hp, float player_hp, float minion_hp, float minion_damage);
-    void set_god_mode(bool enabled) { m_god_mode = enabled; m_player_vel.Y = 0.0f; }
+    void set_god_mode(bool enabled) { m_god_mode = enabled; m_player_vel.set(0.0f, 0.0f, 0.0f); }
     bool is_god_mode() const { return m_god_mode; }
     void set_fly_speed(float speed) { m_fly_speed = clampf(speed, 0.5f, 6.0f); }
     float get_fly_speed() const { return m_fly_speed; }

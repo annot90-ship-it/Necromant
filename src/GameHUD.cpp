@@ -2188,6 +2188,42 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
 
     m_driver->enableMaterial2D(false);
 
+    // Draw exact lake outlines from the same world coordinates used by terrain and water.
+    if (is_world_map) {
+        for (const auto& lk : WorldData::get_lakes()) {
+            const float cs = std::cos(lk.rot);
+            const float sn = std::sin(lk.rot);
+            const irr::video::SColor outline = lk.swamp
+                ? color_f(0.16f, 0.43f, 0.35f)
+                : color_f(0.18f, 0.54f, 0.68f);
+            int prev_x = 0, prev_y = 0;
+            for (int seg = 0; seg <= 80; ++seg) {
+                const float ang = static_cast<float>(seg % 80) * TAU_F / 80.0f;
+                const float wobble = 1.0f + std::sin(ang * 3.0f + lk.rot * 2.0f) * 0.10f +
+                                     std::cos(ang * 5.0f - lk.rot) * 0.065f +
+                                     std::sin(ang * 7.0f + lk.rot * 1.3f) * 0.045f +
+                                     std::cos(ang * 2.0f + lk.rot * 0.6f) * 0.035f +
+                                     std::sin(ang * 11.0f - lk.rot * 1.7f) * 0.018f;
+                const float lx = std::cos(ang) * wobble * lk.rx;
+                const float lz = std::sin(ang) * wobble * lk.rz;
+                const float wx = lk.cx + lx * cs - lz * sn;
+                const float wz = lk.cz + lx * sn + lz * cs;
+                const int px = static_cast<int>(std::lround(ox + wx * scale_px));
+                const int py = static_cast<int>(std::lround(oy + wz * scale_px));
+                if (seg > 0 &&
+                    prev_x >= box.UpperLeftCorner.X && prev_x <= box.LowerRightCorner.X &&
+                    prev_y >= box.UpperLeftCorner.Y && prev_y <= box.LowerRightCorner.Y &&
+                    px >= box.UpperLeftCorner.X && px <= box.LowerRightCorner.X &&
+                    py >= box.UpperLeftCorner.Y && py <= box.LowerRightCorner.Y) {
+                    m_driver->draw2DLine(irr::core::position2di(prev_x, prev_y),
+                                         irr::core::position2di(px, py), outline);
+                }
+                prev_x = px;
+                prev_y = py;
+            }
+        }
+    }
+
     // World map mountain glyphs & region labels + Sanctuary fortified city icon
     const int iox = static_cast<int>(std::lround(ox));
     const int ioy = static_cast<int>(std::lround(oy));
@@ -4496,7 +4532,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                       make_rect(bx + 624, y + 2, 72, 22), color_f(0.32f, 0.90f, 0.72f), true, true);
         }
         const bool god = m_world->is_god_mode();
-        make_button(make_rect(bx + 4, by + 390, 250, 30), god ? "[V] Режим Бога: полёт ВКЛ" : "[ ] Режим Бога: полёт ВЫКЛ",
+        make_button(make_rect(bx + 4, by + 390, 250, 30), god ? "[V] Режим Бога: ВКЛ" : "[ ] Режим Бога: ВЫКЛ",
                     god ? color_f(0.24f, 0.82f, 0.48f) : color_f(0.40f, 0.48f, 0.60f),
                     [this]() { m_world->set_god_mode(!m_world->is_god_mode()); }, m_font_11);
         draw_text(m_font_11, "Скорость полёта:", make_rect(bx + 270, by + 394, 130, 22), color_f(0.88f, 0.90f, 0.96f));
@@ -4506,8 +4542,8 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                   make_rect(bx + 446, by + 394, 48, 22), color_f(0.32f, 0.90f, 0.72f), true, true);
         make_button(make_rect(bx + 498, by + 390, 38, 30), "+", color_f(0.36f, 0.42f, 0.50f),
                     [this]() { m_world->set_fly_speed(m_world->get_fly_speed() + 0.5f); }, m_font_14);
-        draw_text(m_font_11, "Space — вверх · Ctrl — вниз",
-                  make_rect(bx + 4, by + 414, 300, 18), color_f(0.72f, 0.82f, 0.92f));
+        draw_text(m_font_11, "Полёт + неуязвимость · Space — вверх · Ctrl — вниз",
+                  make_rect(bx + 4, by + 414, 600, 18), color_f(0.72f, 0.82f, 0.92f));
     }
 }
 

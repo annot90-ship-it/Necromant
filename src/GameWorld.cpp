@@ -1020,7 +1020,7 @@ void GameWorld::create_sanctuary() {
     }
 
     // Quartermaster Morgain NPC
-    m_minion_assets["mage"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Mage_GameReady.glb", ModelLoader::skeleton_clips());
+    m_minion_assets["mage"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Mage.glb", ModelLoader::skeleton_clips());
     m_merchant_pos.Y = effective_ground_y(m_merchant_pos.X, m_merchant_pos.Z);
     if (m_minion_assets["mage"].valid) {
         m_merchant_node = m_smgr->addAnimatedMeshSceneNode(m_minion_assets["mage"].mesh);
@@ -1529,12 +1529,12 @@ void GameWorld::create_player() {
     if (!m_smgr) return;
 
     m_necro_asset = m_loader.load_skinned_gltf("assets/models/Necromancer.gltf", ModelLoader::necromancer_clips());
-    m_minion_assets["minion"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Minion_GameReady.glb", ModelLoader::skeleton_clips());
-    m_minion_assets["tank"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Warrior_GameReady.glb", ModelLoader::skeleton_clips());
+    m_minion_assets["minion"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Minion_v2.glb", ModelLoader::skeleton_clips());
+    m_minion_assets["tank"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Tank.glb", ModelLoader::skeleton_clips());
     if (!m_minion_assets.count("mage") || !m_minion_assets["mage"].valid) {
-        m_minion_assets["mage"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Mage_GameReady.glb", ModelLoader::skeleton_clips());
+        m_minion_assets["mage"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Mage.glb", ModelLoader::skeleton_clips());
     }
-    m_minion_assets["crossbow"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Rogue_GameReady.glb", ModelLoader::skeleton_clips());
+    m_minion_assets["crossbow"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Crossbowman.glb", ModelLoader::skeleton_clips());
 
     m_player_pos.set(0.0f, effective_ground_y(0.0f, 0.0f), 0.0f);
     m_cam_yaw = 0.0f;
@@ -2339,10 +2339,10 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
     m_is_swimming = (!m_on_raft && water_y > -500.0f && water_depth > 0.90f && m_player_pos.Y <= water_y + 0.15f);
 
     const bool jump_held = !ui_blocks_world && key_down[keys.jump] && m_portal_cast_remaining <= 0.0f;
+    float god_vertical_input = 0.0f;
     if (m_god_mode) {
-        const float vertical_input = !ui_blocks_world ? ((key_down[keys.jump] ? 1.0f : 0.0f) -
+        god_vertical_input = !ui_blocks_world ? ((key_down[keys.jump] ? 1.0f : 0.0f) -
             ((key_down[irr::KEY_LCONTROL] || key_down[irr::KEY_RCONTROL]) ? 1.0f : 0.0f)) : 0.0f;
-        m_player_vel.Y = vertical_input * 9.0f * m_fly_speed;
         m_is_swimming = false;
         m_on_floor = false;
     } else if (m_on_raft) {
@@ -2381,7 +2381,10 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         if (key_down[keys.move_left]) lr_input -= 1.0f;
     }
 
-    const irr::core::vector3df cam_fwd(std::sin(m_cam_yaw), 0.0f, std::cos(m_cam_yaw));
+    const float fly_pitch = m_god_mode ? m_cam_pitch : 0.0f;
+    const irr::core::vector3df cam_fwd(std::sin(m_cam_yaw) * std::cos(fly_pitch),
+                                       std::sin(fly_pitch),
+                                       std::cos(m_cam_yaw) * std::cos(fly_pitch));
     const irr::core::vector3df cam_right(std::cos(m_cam_yaw), 0.0f, -std::sin(m_cam_yaw));
 
     irr::core::vector3df direction(0, 0, 0);
@@ -2393,7 +2396,9 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             m_cam_yaw += lr_input * TURN_SPEED * delta;
             is_turning = true;
         }
-        const irr::core::vector3df fwd_new(std::sin(m_cam_yaw), 0.0f, std::cos(m_cam_yaw));
+        const irr::core::vector3df fwd_new(std::sin(m_cam_yaw) * std::cos(fly_pitch),
+                                             std::sin(fly_pitch),
+                                             std::cos(m_cam_yaw) * std::cos(fly_pitch));
         direction = fwd_new * fb_input;
     }
 
@@ -2410,7 +2415,17 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         : ((is_sprinting ? RUN_SPEED : WALK_SPEED) * shield_boost * water_mult * (m_god_mode ? m_fly_speed : 1.0f));
     const bool grounded_or_swim = m_on_floor || m_is_swimming || m_on_raft;
 
-    if (direction.getLengthSQ() > 0.0f) {
+    if (m_god_mode) {
+        m_player_vel.X = direction.X * target_speed;
+        m_player_vel.Z = direction.Z * target_speed;
+        m_player_vel.Y = direction.Y * target_speed + god_vertical_input * 9.0f * m_fly_speed;
+        if (direction.getLengthSQ() > 0.0f) {
+            const float desired_yaw = std::atan2(direction.X, direction.Z);
+            m_model_yaw = lerp_angle(m_model_yaw, desired_yaw, std::min(1.0f, delta * 14.0f));
+        } else if (m_mouse_look || is_turning) {
+            m_model_yaw = lerp_angle(m_model_yaw, m_cam_yaw, std::min(1.0f, delta * 14.0f));
+        }
+    } else if (direction.getLengthSQ() > 0.0f) {
         if (grounded_or_swim) {
             m_player_vel.X = direction.X * target_speed;
             m_player_vel.Z = direction.Z * target_speed;
@@ -4111,7 +4126,7 @@ void GameWorld::spawn_floating_damage(const irr::core::vector3df& world_pos, flo
 }
 
 void GameWorld::damage_player(float amount, int attacker_enemy_idx) {
-    if (m_dead) return;
+    if (m_dead || m_god_mode) return;
     if (m_player_pos.X * m_player_pos.X + m_player_pos.Z * m_player_pos.Z <= SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS) return;
     float final_dmg = amount;
     if (m_armor_rating > 0) {
