@@ -18,6 +18,7 @@ constexpr int EXTRA_BAG_SLOTS = 8;
 constexpr int MAX_PLAYER_LEVEL = 30;
 constexpr float WALK_SPEED = 7.4f;
 constexpr float RUN_SPEED = 11.4f;
+constexpr float SPRINT_SPEED = 14.5f;
 constexpr float TURN_SPEED = 2.6f;
 constexpr float JUMP_VELOCITY = 8.2f;
 constexpr float GRAVITY = 28.0f;
@@ -296,6 +297,11 @@ void GameWorld::init() {
             else if (key == "minion_hp") m_admin_minion_hp = v;
             else if (key == "minion_damage") m_admin_minion_damage = v;
         }
+    }
+    {
+        std::ifstream movement_settings("movement_settings.ini");
+        int saved_walk_mode = 0;
+        if (movement_settings >> saved_walk_mode) m_walk_mode = (saved_walk_mode != 0);
     }
     {
         std::ifstream settings("model_settings.ini");
@@ -2517,7 +2523,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
     const float water_mult = m_is_swimming ? 0.70f : (in_shallow ? 0.84f : 1.0f);
     const float target_speed = m_on_raft
         ? (is_sprinting ? 13.4f : 10.2f)
-        : ((is_sprinting ? RUN_SPEED : WALK_SPEED) * shield_boost * water_mult * (m_god_mode ? m_fly_speed : 1.0f));
+        : ((is_sprinting ? SPRINT_SPEED : (m_walk_mode ? WALK_SPEED : RUN_SPEED)) * shield_boost * water_mult * (m_god_mode ? m_fly_speed : 1.0f));
     const bool grounded_or_swim = m_on_floor || m_is_swimming || m_on_raft;
 
     if (m_god_mode) {
@@ -3111,6 +3117,7 @@ void GameWorld::update_minions(float delta) {
         return true;
     };
     const float p_yaw = m_model_yaw;
+    const float player_horizontal_speed = std::hypot(m_player_vel.X, m_player_vel.Z);
     const float pr_sq = m_player_pos.X * m_player_pos.X + m_player_pos.Z * m_player_pos.Z;
     const bool in_safe = (pr_sq <= SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS);
 
@@ -3423,6 +3430,9 @@ void GameWorld::update_minions(float delta) {
             } else if (d_slot > start_thresh) {
                 want_run = (d_slot > 2.4f) || (u.cur_clip == "run" && d_slot > 1.35f);
                 desired_move_speed = want_run ? eff_run_speed : clampf(d_slot * 4.2f, 4.4f, u.move_speed * move_speed_mult);
+                if (want_run && !u.is_swimming) {
+                    desired_move_speed = std::max(desired_move_speed, player_horizontal_speed * 1.08f);
+                }
                 if (u.is_swimming) {
                     desired_move_speed = clampf(desired_move_speed * 0.74f, WALK_SPEED * 0.65f, RUN_SPEED * 0.78f);
                 }
@@ -5727,6 +5737,12 @@ void GameWorld::set_admin_balance(float ability_damage, float enemy_damage, floa
                  << "minion_hp " << m_admin_minion_hp << "\n"
                  << "minion_damage " << m_admin_minion_damage << "\n";
     }
+}
+
+void GameWorld::set_walk_mode(bool enabled) {
+    m_walk_mode = enabled;
+    std::ofstream settings("movement_settings.ini", std::ios::trunc);
+    if (settings) settings << (m_walk_mode ? 1 : 0) << "\n";
 }
 
 void GameWorld::set_model_adjustment(const std::string& model_id, const ModelAdjustment& next) {

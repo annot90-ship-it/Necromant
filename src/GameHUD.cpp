@@ -4297,10 +4297,10 @@ void GameHUD::render_modal_settings(int sw, int sh) {
     make_button(make_rect(x0 + w - 134, y0 + 12, 118, 30), "Закрыть [Esc]", color_f(0.94f, 0.27f, 0.27f),
                 [this]() { m_rebinding_action.clear(); m_modal = HudModal::None; });
 
-    const char* tabs[6] = {"Графика", "Звук", "Клавиши", "3D модели", "Админ", "Админ звук"};
-    for (int t = 0; t < 6; ++t) {
+    const char* tabs[7] = {"Графика", "Звук", "Клавиши", "3D модели", "Админ", "Движение", "Админ звук"};
+    for (int t = 0; t < 7; ++t) {
         const bool sel = (m_settings_tab == t);
-        make_button(make_rect(x0 + 16 + t * 124, y0 + 50, 120, 30), tabs[t],
+        make_button(make_rect(x0 + 16 + t * 108, y0 + 50, 104, 30), tabs[t],
                     sel ? color_f(0.86f, 0.68f, 0.26f) : color_f(0.36f, 0.42f, 0.50f),
                     [this, t]() { m_settings_tab = t; }, m_font_11, false,
                     sel ? color_f(0.16f, 0.14f, 0.08f, 0.98f) : color_f(0.08f, 0.10f, 0.15f, 0.94f));
@@ -4581,6 +4581,22 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                     }, m_font_11);
 #endif
     } else if (m_settings_tab == 5) {
+        const int mx = body.UpperLeftCorner.X + 16;
+        const int my = body.UpperLeftCorner.Y + 18;
+        draw_text(m_font_18, "Режим передвижения", make_rect(mx, my, 420, 28), color_f(0.96f, 0.82f, 0.42f));
+        draw_text(m_font_14, "Выберите скорость движения без Shift:", make_rect(mx, my + 46, 520, 24), color_f(0.86f, 0.90f, 0.96f));
+        const bool walk_mode = m_world->is_walk_mode();
+        make_button(make_rect(mx, my + 86, 150, 38), "Шаг",
+                    walk_mode ? color_f(0.22f, 0.74f, 0.97f) : color_f(0.36f, 0.42f, 0.50f),
+                    [this]() { m_world->set_walk_mode(true); }, m_font_14);
+        make_button(make_rect(mx + 164, my + 86, 150, 38), "Бег",
+                    !walk_mode ? color_f(0.22f, 0.74f, 0.97f) : color_f(0.36f, 0.42f, 0.50f),
+                    [this]() { m_world->set_walk_mode(false); }, m_font_14);
+        draw_text(m_font_11, "Shift — быстрый бег независимо от выбранного режима.",
+                  make_rect(mx, my + 148, 620, 22), color_f(0.72f, 0.82f, 0.92f));
+        draw_text(m_font_11, "Выбор сохраняется между запусками игры.",
+                  make_rect(mx, my + 176, 620, 22), color_f(0.72f, 0.82f, 0.92f));
+    } else if (m_settings_tab == 6) {
         struct SoundEntry { std::string id; std::string label; };
         std::vector<SoundEntry> entries = {
             {"necromancer.skull_cast", "Некромант · Выстрел черепа"},
@@ -5001,7 +5017,7 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
                 const int count = std::max(1, m_model_entry_count);
                 m_model_scroll_row = clamp_i(m_model_scroll_row + (m.Wheel < 0.0f ? 1 : -1), 0, std::max(0, count - 10));
                 m_model_setting_index = clamp_i(m_model_setting_index + (m.Wheel < 0.0f ? 1 : -1), 0, count - 1);
-            } else if (m_modal == HudModal::Settings && m_settings_tab == 5 && pt_in_rect(m_mouse_x, m_mouse_y, m_admin_sound_list_rect)) {
+            } else if (m_modal == HudModal::Settings && m_settings_tab == 6 && pt_in_rect(m_mouse_x, m_mouse_y, m_admin_sound_list_rect)) {
                 m_admin_sound_scroll_row = std::max(0, m_admin_sound_scroll_row + (m.Wheel < 0.0f ? 1 : -1));
                 m_admin_sound_index = clamp_i(m_admin_sound_scroll_row, 0, 61);
             } else if (m_world && !is_ui_blocking_world()) {
