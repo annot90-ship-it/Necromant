@@ -570,8 +570,8 @@ void GameWorld::create_ocean_and_lakes() {
     const auto& rivers = WorldData::get_rivers();
     for (const auto& rv : rivers) {
         auto* rbuf = new irr::scene::SMeshBuffer();
-        const int len_segs = 110;
-        const int cross_segs = 4;
+        const int len_segs = 300;
+        const int cross_segs = 6;
         const int stride = cross_segs + 1;
         for (int li = 0; li <= len_segs; ++li) {
             const float lt = static_cast<float>(li) / static_cast<float>(len_segs);
