@@ -94,12 +94,116 @@ export const MODEL_ORDER: ModelId[] = [
   'mage',
 ];
 
-// Все зоны увеличены в 2 раза: 1-я зона 240м, 2..6 зоны по 480м, далее Пляж боссов и океан
-export const SAFE_ZONE_RADIUS = 22.0;
-export const BOSS_ZONE_MIN_RADIUS = 2672.0;
-export const BOSS_ZONE_MAX_RADIUS = 2896.0;
-export const ISLAND_SHORE_RADIUS = 2916.0;
-export const ARENA_RADIUS = 2896.0;
+// Остров и все зоны увеличены в 2 раза (синхронизировано с C++ v1.0.1/v1.0.2)
+export const SAFE_ZONE_RADIUS = 44.0;
+export const BOSS_ZONE_MIN_RADIUS = 5344.0;
+export const BOSS_ZONE_MAX_RADIUS = 5792.0;
+export const ISLAND_SHORE_RADIUS = 5832.0;
+export const ARENA_RADIUS = 5792.0;
+
+export interface LakeDef {
+  name: string;
+  zone: number;
+  cx: number;
+  cz: number;
+  rx: number;
+  rz: number;
+  rot: number;
+  waterY: number;
+  depth: number;
+  swamp: boolean;
+}
+
+export interface RiverDef {
+  name: string;
+  baseAngle: number;
+  rStart: number;
+  rEnd: number;
+  widthStart: number;
+  widthEnd: number;
+  meanderAmp: number;
+  meanderFreq: number;
+  phase: number;
+  depth: number;
+  swamp: boolean;
+}
+
+export const LAKES: LakeDef[] = [
+  { name: 'Озеро Светлых Вод', zone: 1, cx: 256, cz: -184, rx: 96, rz: 76, rot: 0.45, waterY: 0.35, depth: 2.5, swamp: false },
+  { name: 'Тихая Заводь', zone: 1, cx: -264, cz: 224, rx: 88, rz: 72, rot: -0.52, waterY: 0.35, depth: 2.4, swamp: false },
+  { name: 'Топь Мёртвых Вод', zone: 2, cx: 736, cz: 696, rx: 296, rz: 252, rot: 0.35, waterY: 0.15, depth: 3.0, swamp: true },
+  { name: 'Изумрудный Омут', zone: 2, cx: -724, cz: -704, rx: 304, rz: 256, rot: -0.4, waterY: 0.15, depth: 3.1, swamp: true },
+  { name: 'Гнилой Плёс', zone: 2, cx: -704, cz: 736, rx: 284, rz: 244, rot: 0.72, waterY: 0.15, depth: 2.9, swamp: true },
+  { name: 'Трясина Забвения', zone: 2, cx: 716, cz: -728, rx: 292, rz: 248, rot: -0.68, waterY: 0.15, depth: 3.0, swamp: true },
+  { name: 'Ледяная Бухта', zone: 6, cx: 3440, cz: 3380, rx: 212, rz: 172, rot: 0.65, waterY: 0.25, depth: 2.8, swamp: false },
+  { name: 'Глубокий Фьорд', zone: 6, cx: -3400, cz: -3360, rx: 208, rz: 168, rot: -0.55, waterY: 0.25, depth: 2.8, swamp: false },
+];
+
+export const RIVERS: RiverDef[] = [
+  { name: 'Серебряный Поток', baseAngle: 0.42, rStart: 155, rEnd: 5910, widthStart: 20, widthEnd: 64, meanderAmp: 0.085, meanderFreq: 0.0019, phase: 0.3, depth: 2.2, swamp: false },
+  { name: 'Изумрудная Река', baseAngle: 1.98, rStart: 175, rEnd: 5910, widthStart: 22, widthEnd: 68, meanderAmp: 0.095, meanderFreq: 0.0017, phase: 1.4, depth: 2.4, swamp: true },
+  { name: 'Хрустальный Рукав', baseAngle: -2.68, rStart: 165, rEnd: 5910, widthStart: 20, widthEnd: 66, meanderAmp: 0.088, meanderFreq: 0.002, phase: 2.6, depth: 2.3, swamp: false },
+  { name: 'Мглистая Протока', baseAngle: -1.12, rStart: 185, rEnd: 5910, widthStart: 21, widthEnd: 64, meanderAmp: 0.082, meanderFreq: 0.0018, phase: 4.1, depth: 2.3, swamp: true },
+];
+
+function smoothstepC(e0: number, e1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - e0) / Math.max(0.0001, e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+export function getCardinalRoadFactor(theta: number, halfWidthRad: number): number {
+  const q = Math.PI * 0.5;
+  const nearest = Math.round(theta / q) * q;
+  return 1.0 - smoothstepC(halfWidthRad * 0.45, halfWidthRad, Math.abs(theta - nearest));
+}
+
+export function getShoreRadius(theta: number): number {
+  const lobe =
+    Math.sin(theta * 3.0 + 0.55) * 290.0 +
+    Math.cos(theta * 5.0 - 0.9) * 195.0 +
+    Math.sin(theta * 7.0 + 1.4) * 110.0 +
+    Math.cos(theta * 11.0 - 0.35) * 58.0 +
+    Math.sin(theta * 16.0 + 2.1) * 26.0;
+  const card = getCardinalRoadFactor(theta, 0.24);
+  return ISLAND_SHORE_RADIUS + lobe * (1.0 - card * 0.72);
+}
+
+export function getZoneBorderRadius(baseR: number, theta: number, zoneIdx: number): number {
+  if (baseR <= SAFE_ZONE_RADIUS + 4.0) return baseR;
+  const ph = zoneIdx * 1.17;
+  const amp = baseR * 0.085;
+  const wave =
+    Math.sin(theta * 3.0 + ph) * 0.48 +
+    Math.cos(theta * 5.0 - ph * 0.72) * 0.3 +
+    Math.sin(theta * 8.0 + ph * 1.31) * 0.14 +
+    Math.cos(theta * 13.0 - ph * 0.44) * 0.08;
+  const card = getCardinalRoadFactor(theta, 0.2);
+  return baseR + wave * amp * (1.0 - card * 0.45);
+}
+
+export function getRiverAngle(rv: RiverDef, r: number): number {
+  const drift =
+    Math.sin(r * rv.meanderFreq + rv.phase) * rv.meanderAmp +
+    Math.sin(r * rv.meanderFreq * 2.15 - rv.phase * 0.7) * (rv.meanderAmp * 0.34);
+  return rv.baseAngle + drift;
+}
+
+export function getRiverHalfWidth(rv: RiverDef, r: number): number {
+  const t = Math.max(0, Math.min(1, (r - rv.rStart) / Math.max(1, rv.rEnd - rv.rStart)));
+  const estuary = smoothstepC(0.84, 1.0, t) * 42.0;
+  return rv.widthStart + (rv.widthEnd - rv.widthStart) * t + estuary;
+}
+
+export function getRiverWaterY(r: number): number {
+  if (r < 1496) return 0.28;
+  if (r < 2456) return 0.28 + (4.4 - 0.28) * smoothstepC(1496, 2456, r);
+  if (r < 3416) return 4.4 + (6.2 - 4.4) * smoothstepC(2456, 3416, r);
+  if (r < 4376) {
+    const t = smoothstepC(3416, 4376, r);
+    return 6.2 + (5.4 - 6.2) * t + Math.sin(t * Math.PI) * 2.2;
+  }
+  return 5.4 + (-0.35 - 5.4) * smoothstepC(4376, ISLAND_SHORE_RADIUS - 20, r);
+}
 
 export const MAX_SUMMON_CAP = 18;
 export const BASE_INVENTORY_SLOTS = 30;
@@ -195,8 +299,8 @@ export const MOB_LEVEL_SPECS: MobLevelSpec[] = [
     accentColor: 0xd97706,
     scale: 1.0,
     bossScale: 1.48,
-    minRadius: 28.0,
-    maxRadius: 268.0,
+    minRadius: 56.0,
+    maxRadius: 536.0,
     miniBossCount: 5,
   },
   {
@@ -218,8 +322,8 @@ export const MOB_LEVEL_SPECS: MobLevelSpec[] = [
     accentColor: 0xf97316,
     scale: 1.08,
     bossScale: 1.52,
-    minRadius: 274.0,
-    maxRadius: 748.0,
+    minRadius: 548.0,
+    maxRadius: 1496.0,
     miniBossCount: 5,
   },
   {
@@ -241,8 +345,8 @@ export const MOB_LEVEL_SPECS: MobLevelSpec[] = [
     accentColor: 0x84cc16,
     scale: 1.06,
     bossScale: 1.5,
-    minRadius: 754.0,
-    maxRadius: 1228.0,
+    minRadius: 1508.0,
+    maxRadius: 2456.0,
     miniBossCount: 6,
   },
   {
@@ -264,8 +368,8 @@ export const MOB_LEVEL_SPECS: MobLevelSpec[] = [
     accentColor: 0x38bdf8,
     scale: 1.18,
     bossScale: 1.58,
-    minRadius: 1234.0,
-    maxRadius: 1708.0,
+    minRadius: 2468.0,
+    maxRadius: 3416.0,
     miniBossCount: 6,
   },
   {
@@ -287,8 +391,8 @@ export const MOB_LEVEL_SPECS: MobLevelSpec[] = [
     accentColor: 0xf43f5e,
     scale: 1.14,
     bossScale: 1.56,
-    minRadius: 1714.0,
-    maxRadius: 2188.0,
+    minRadius: 3428.0,
+    maxRadius: 4376.0,
     miniBossCount: 6,
   },
   {
@@ -310,8 +414,8 @@ export const MOB_LEVEL_SPECS: MobLevelSpec[] = [
     accentColor: 0x2dd4bf,
     scale: 1.14,
     bossScale: 1.56,
-    minRadius: 2194.0,
-    maxRadius: 2668.0,
+    minRadius: 4388.0,
+    maxRadius: 5336.0,
     miniBossCount: 7,
   },
 ];

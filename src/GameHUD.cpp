@@ -2069,59 +2069,258 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
         ox += m_world_map_pan.X;
         oy += m_world_map_pan.Y;
     } else {
-        const float view_r = 190.0f / std::max(0.4f, zoom_factor);
+        const float view_r = 260.0f / std::max(0.4f, zoom_factor);
         scale_px = (static_cast<float>(std::min(w, h)) * 0.5f) / view_r;
         ox = static_cast<float>(cx) - ppos.X * scale_px;
         oy = static_cast<float>(cy) - ppos.Z * scale_px;
     }
 
-    auto draw_radar_circle = [&](int dcx, int dcy, int drad, irr::video::SColor col) {
-        if (drad <= 0) return;
-        if (is_world_map) {
-            draw_circle_filled(dcx, dcy, drad, col, &box);
-            return;
+    auto fill_organic_poly = [&](const std::vector<irr::core::position2df>& pts, irr::video::SColor col) {
+        const size_t n = pts.size();
+        if (n < 3) return;
+        float min_y = pts[0].Y, max_y = pts[0].Y;
+        for (size_t i = 1; i < n; ++i) {
+            if (pts[i].Y < min_y) min_y = pts[i].Y;
+            if (pts[i].Y > max_y) max_y = pts[i].Y;
         }
+        const int y_clip_lo = is_world_map ? box.UpperLeftCorner.Y : (cy - radar_rad);
+        const int y_clip_hi = is_world_map ? (box.LowerRightCorner.Y - 1) : (cy + radar_rad);
+        const int y0 = std::max(y_clip_lo, static_cast<int>(std::floor(min_y)));
+        const int y1 = std::min(y_clip_hi, static_cast<int>(std::ceil(max_y)));
+        if (y0 > y1) return;
+
         const int r2_clip = radar_rad * radar_rad;
-        const int r2_d = drad * drad;
-        const int y_min = std::max(cy - radar_rad, dcy - drad);
-        const int y_max = std::min(cy + radar_rad, dcy + drad);
-        for (int py = y_min; py <= y_max; ++py) {
-            const int dyc = py - cy;
-            const int dyd = py - dcy;
-            const int dxc = static_cast<int>(std::sqrt(static_cast<double>(std::max(0, r2_clip - dyc * dyc))));
-            const int dxd = static_cast<int>(std::sqrt(static_cast<double>(std::max(0, r2_d - dyd * dyd))));
-            const int x0 = std::max(cx - dxc, dcx - dxd);
-            const int x1 = std::min(cx + dxc + 1, dcx + dxd + 1);
-            if (x1 > x0) {
-                m_driver->draw2DRectangle(col, irr::core::recti(x0, py, x1, py + 1));
+        std::vector<float> xs;
+        xs.reserve(16);
+        for (int py = y0; py <= y1; ++py) {
+            const float fy = static_cast<float>(py) + 0.5f;
+            xs.clear();
+            for (size_t i = 0, j = n - 1; i < n; j = i++) {
+                const float yi = pts[i].Y;
+                const float yj = pts[j].Y;
+                if ((yi > fy) != (yj > fy)) {
+                    const float ix = pts[i].X + (fy - yi) * (pts[j].X - pts[i].X) / (yj - yi);
+                    xs.push_back(ix);
+                }
+            }
+            if (xs.size() < 2) continue;
+            std::sort(xs.begin(), xs.end());
+            int x_clip_lo = box.UpperLeftCorner.X;
+            int x_clip_hi = box.LowerRightCorner.X;
+            if (!is_world_map) {
+                const int dy = py - cy;
+                const int dx = static_cast<int>(std::sqrt(static_cast<double>(std::max(0, r2_clip - dy * dy))));
+                x_clip_lo = cx - dx;
+                x_clip_hi = cx + dx + 1;
+            }
+            for (size_t k = 0; k + 1 < xs.size(); k += 2) {
+                const int sx0 = std::max(x_clip_lo, static_cast<int>(std::floor(xs[k])));
+                const int sx1 = std::min(x_clip_hi, static_cast<int>(std::ceil(xs[k + 1])) + 1);
+                if (sx1 > sx0) {
+                    m_driver->draw2DRectangle(col, irr::core::recti(sx0, py, sx1, py + 1));
+                }
             }
         }
     };
 
-    struct Layer { float r; irr::video::SColor c; };
-    const Layer layers[] = {
-        {2916.0f, color_f(0.43f, 0.37f, 0.28f)},
-        {2668.0f, color_f(0.15f, 0.21f, 0.29f)},
-        {2188.0f, color_f(0.28f, 0.32f, 0.40f)},
-        {1708.0f, color_f(0.41f, 0.45f, 0.52f)},
-        {1228.0f, color_f(0.19f, 0.29f, 0.20f)},
-        {748.0f,  color_f(0.13f, 0.24f, 0.15f)},
-        {268.0f,  color_f(0.22f, 0.37f, 0.17f)},
-        {22.0f,   color_f(0.13f, 0.18f, 0.26f)}
+    auto stroke_organic_poly = [&](const std::vector<irr::core::position2df>& pts, irr::video::SColor col) {
+        const size_t n = pts.size();
+        if (n < 2) return;
+        const float r2_clip = static_cast<float>(radar_rad * radar_rad);
+        for (size_t i = 0; i < n; ++i) {
+            const auto& a = pts[i];
+            const auto& b = pts[(i + 1) % n];
+            const int ax = static_cast<int>(std::lround(a.X));
+            const int ay = static_cast<int>(std::lround(a.Y));
+            const int bx = static_cast<int>(std::lround(b.X));
+            const int by = static_cast<int>(std::lround(b.Y));
+            if (is_world_map) {
+                if (!pt_in_rect(ax, ay, box) && !pt_in_rect(bx, by, box)) continue;
+            } else {
+                const float da = static_cast<float>((ax - cx) * (ax - cx) + (ay - cy) * (ay - cy));
+                const float db = static_cast<float>((bx - cx) * (bx - cx) + (by - cy) * (by - cy));
+                if (da > r2_clip && db > r2_clip) continue;
+            }
+            m_driver->draw2DLine(irr::core::position2di(ax, ay), irr::core::position2di(bx, by), col);
+        }
     };
-    const int iox = static_cast<int>(std::lround(ox));
-    const int ioy = static_cast<int>(std::lround(oy));
+
+    auto build_contour = [&](int zone_idx, float base_r, float pad_r, int segs) {
+        std::vector<irr::core::position2df> pts;
+        pts.reserve(static_cast<size_t>(segs));
+        for (int i = 0; i < segs; ++i) {
+            const float th = (static_cast<float>(i) / static_cast<float>(segs)) * TAU_F;
+            float rr = base_r;
+            if (zone_idx == 7) {
+                rr = WorldData::get_shore_radius(th) + pad_r;
+            } else if (zone_idx > 0) {
+                rr = WorldData::get_zone_border_radius(base_r, th, zone_idx) + pad_r;
+            }
+            pts.push_back(irr::core::position2df(ox + std::cos(th) * rr * scale_px, oy + std::sin(th) * rr * scale_px));
+        }
+        return pts;
+    };
+
+    // Shallow turquoise coastal shelf halo + organic WoW continent biome contours (NO bullseye rings)
+    const int contour_segs = is_world_map ? 112 : 64;
+    fill_organic_poly(build_contour(7, ISLAND_SHORE_RADIUS, 215.0f, contour_segs), color_f(0.11f, 0.44f, 0.56f, 0.90f));
+    const auto shore_pts = build_contour(7, ISLAND_SHORE_RADIUS, 0.0f, contour_segs);
+    fill_organic_poly(shore_pts, color_f(0.68f, 0.59f, 0.41f)); // Golden sandy beach
+
+    struct OrganicLayer { int zone_idx; float base_r; irr::video::SColor fill; irr::video::SColor edge; };
+    const OrganicLayer layers[] = {
+        {6, 5336.0f, color_f(0.24f, 0.34f, 0.44f), color_f(0.46f, 0.56f, 0.64f, 0.40f)}, // Coastal cliffs / glaciers
+        {5, 4376.0f, color_f(0.36f, 0.38f, 0.46f), color_f(0.62f, 0.64f, 0.72f, 0.36f)}, // Storm peaks
+        {4, 3416.0f, color_f(0.50f, 0.54f, 0.60f), color_f(0.72f, 0.76f, 0.82f, 0.36f)}, // Alpine snow plateau
+        {3, 2456.0f, color_f(0.23f, 0.35f, 0.24f), color_f(0.36f, 0.48f, 0.32f, 0.34f)}, // Grizzly foothills
+        {2, 1496.0f, color_f(0.16f, 0.28f, 0.19f), color_f(0.26f, 0.42f, 0.28f, 0.34f)}, // Misty wetlands
+        {1, 536.0f,  color_f(0.27f, 0.45f, 0.21f), color_f(0.44f, 0.60f, 0.30f, 0.38f)}  // Sunlit Elwynn meadow
+    };
     for (const auto& l : layers) {
-        draw_radar_circle(iox, ioy, static_cast<int>(std::lround(l.r * scale_px)), l.c);
+        const auto poly = build_contour(l.zone_idx, l.base_r, 0.0f, contour_segs);
+        fill_organic_poly(poly, l.fill);
+        stroke_organic_poly(poly, l.edge);
+    }
+    stroke_organic_poly(shore_pts, color_f(0.86f, 0.78f, 0.58f, 0.68f));
+
+    // 4 Cardinal cobbled stone roads radiating from Sanctuary to the 4 Citadel boss headlands
+    for (int k = 0; k < 4; ++k) {
+        const float ang = static_cast<float>(k) * PI_F * 0.5f;
+        const float cs = std::cos(ang);
+        const float sn = std::sin(ang);
+        const int rx0 = static_cast<int>(std::lround(ox + cs * SAFE_ZONE_RADIUS * scale_px));
+        const int ry0 = static_cast<int>(std::lround(oy + sn * SAFE_ZONE_RADIUS * scale_px));
+        const int rx1 = static_cast<int>(std::lround(ox + cs * 5568.0f * scale_px));
+        const int ry1 = static_cast<int>(std::lround(oy + sn * 5568.0f * scale_px));
+        if (is_world_map) {
+            m_driver->draw2DLine(irr::core::position2di(rx0, ry0), irr::core::position2di(rx1, ry1), color_f(0.72f, 0.64f, 0.46f, 0.62f));
+        } else {
+            // Subdivide lightly so road clips reasonably on minimap
+            const int rsteps = 20;
+            for (int rs = 0; rs < rsteps; ++rs) {
+                const float r0 = lerpf(SAFE_ZONE_RADIUS, 5568.0f, static_cast<float>(rs) / static_cast<float>(rsteps));
+                const float r1 = lerpf(SAFE_ZONE_RADIUS, 5568.0f, static_cast<float>(rs + 1) / static_cast<float>(rsteps));
+                const int px0 = static_cast<int>(std::lround(ox + cs * r0 * scale_px));
+                const int py0 = static_cast<int>(std::lround(oy + sn * r0 * scale_px));
+                const int px1 = static_cast<int>(std::lround(ox + cs * r1 * scale_px));
+                const int py1 = static_cast<int>(std::lround(oy + sn * r1 * scale_px));
+                if (std::hypot(static_cast<float>(px0 - cx), static_cast<float>(py0 - cy)) <= static_cast<float>(radar_rad - 2) &&
+                    std::hypot(static_cast<float>(px1 - cx), static_cast<float>(py1 - cy)) <= static_cast<float>(radar_rad - 2)) {
+                    m_driver->draw2DLine(irr::core::position2di(px0, py0), irr::core::position2di(px1, py1), color_f(0.74f, 0.66f, 0.48f, 0.58f));
+                }
+            }
+        }
     }
 
+    // Smooth connected river ribbons (sandy bank + water channel)
+    for (const auto& rv : WorldData::get_rivers()) {
+        const irr::video::SColor bank_col = rv.swamp ? color_f(0.38f, 0.37f, 0.27f, 0.72f) : color_f(0.74f, 0.66f, 0.46f, 0.78f);
+        const irr::video::SColor wcol = rv.swamp ? color_f(0.11f, 0.46f, 0.40f) : color_f(0.16f, 0.66f, 0.84f);
+        const int segs = 110;
+        for (int s = 0; s < segs; ++s) {
+            const float t0 = static_cast<float>(s) / static_cast<float>(segs);
+            const float t1 = static_cast<float>(s + 1) / static_cast<float>(segs);
+            const float r0 = lerpf(rv.r_start, rv.r_end, t0);
+            const float r1 = lerpf(rv.r_start, rv.r_end, t1);
+            const float a0 = WorldData::get_river_angle(rv, r0);
+            const float a1 = WorldData::get_river_angle(rv, r1);
+            const int x0 = static_cast<int>(std::lround(ox + std::cos(a0) * r0 * scale_px));
+            const int y0 = static_cast<int>(std::lround(oy + std::sin(a0) * r0 * scale_px));
+            const int x1 = static_cast<int>(std::lround(ox + std::cos(a1) * r1 * scale_px));
+            const int y1 = static_cast<int>(std::lround(oy + std::sin(a1) * r1 * scale_px));
+            const float hw_px = WorldData::get_river_half_width(rv, r0) * scale_px;
+            const int rad_px = std::max(is_world_map ? 1 : 2, static_cast<int>(std::lround(hw_px)));
+            if (is_world_map) {
+                if (!pt_in_rect(x0, y0, box) && !pt_in_rect(x1, y1, box)) continue;
+                draw_circle_filled(x0, y0, rad_px + 1, bank_col, &box);
+                draw_circle_filled(x0, y0, rad_px, wcol, &box);
+                m_driver->draw2DLine(irr::core::position2di(x0, y0), irr::core::position2di(x1, y1), wcol);
+            } else if (std::hypot(static_cast<float>(x0 - cx), static_cast<float>(y0 - cy)) <= static_cast<float>(radar_rad - 2)) {
+                draw_circle_filled(x0, y0, std::min(rad_px + 1, 10), bank_col, &box);
+                draw_circle_filled(x0, y0, std::min(rad_px, 9), wcol, &box);
+            }
+        }
+    }
+
+    // Oriented organic lakes with sandy shoreline rims
     for (const auto& lk : WorldData::get_lakes()) {
-        const float r_avg = (lk.rx + lk.rz) * 0.5f * scale_px;
-        const int lx = static_cast<int>(std::lround(ox + lk.cx * scale_px));
-        const int ly = static_cast<int>(std::lround(oy + lk.cz * scale_px));
-        if (is_world_map || std::hypot(static_cast<float>(lx - cx), static_cast<float>(ly - cy)) <= static_cast<float>(radar_rad) + r_avg) {
-            const irr::video::SColor wcol = lk.swamp ? color_f(0.10f, 0.42f, 0.38f) : color_f(0.12f, 0.58f, 0.72f);
-            draw_radar_circle(lx, ly, std::max(2, static_cast<int>(std::lround(r_avg))), wcol);
+        const float cs_l = std::cos(lk.rot);
+        const float sn_l = std::sin(lk.rot);
+        std::vector<irr::core::position2df> shore_lk, water_lk;
+        const int lsegs = 28;
+        shore_lk.reserve(lsegs);
+        water_lk.reserve(lsegs);
+        for (int i = 0; i < lsegs; ++i) {
+            const float th = (static_cast<float>(i) / static_cast<float>(lsegs)) * TAU_F;
+            const float wob = 1.0f + std::sin(th * 3.0f + 0.4f) * 0.09f + std::cos(th * 5.0f - 0.6f) * 0.05f;
+            const float lx_w = std::cos(th) * lk.rx * wob;
+            const float lz_w = std::sin(th) * lk.rz * wob;
+            const float wx = lk.cx + lx_w * cs_l - lz_w * sn_l;
+            const float wz = lk.cz + lx_w * sn_l + lz_w * cs_l;
+            const float sx = lk.cx + lx_w * 1.12f * cs_l - lz_w * 1.12f * sn_l;
+            const float sz = lk.cz + lx_w * 1.12f * sn_l + lz_w * 1.12f * cs_l;
+            water_lk.push_back(irr::core::position2df(ox + wx * scale_px, oy + wz * scale_px));
+            shore_lk.push_back(irr::core::position2df(ox + sx * scale_px, oy + sz * scale_px));
+        }
+        fill_organic_poly(shore_lk, lk.swamp ? color_f(0.42f, 0.40f, 0.29f, 0.72f) : color_f(0.76f, 0.68f, 0.48f, 0.80f));
+        fill_organic_poly(water_lk, lk.swamp ? color_f(0.10f, 0.42f, 0.38f) : color_f(0.14f, 0.62f, 0.78f));
+    }
+
+    // World map mountain glyphs & region labels + Sanctuary fortified city icon
+    const int iox = static_cast<int>(std::lround(ox));
+    const int ioy = static_cast<int>(std::lround(oy));
+    if (is_world_map) {
+        const irr::video::SColor peak_shadow = color_f(0.20f, 0.22f, 0.28f, 0.82f);
+        const irr::video::SColor peak_snow = color_f(0.90f, 0.93f, 0.98f, 0.85f);
+        for (int i = 0; i < 20; ++i) {
+            const float th = (static_cast<float>(i) / 20.0f) * TAU_F + 0.14f;
+            if (WorldData::get_cardinal_road_factor(th, 0.16f) > 0.2f) continue;
+            const float rr = 3890.0f + static_cast<float>((i % 3) * 140 - 110);
+            const int px = static_cast<int>(std::lround(ox + std::cos(th) * rr * scale_px));
+            const int py = static_cast<int>(std::lround(oy + std::sin(th) * rr * scale_px));
+            if (!pt_in_rect(px, py, box)) continue;
+            m_driver->draw2DLine(irr::core::position2di(px - 6, py + 4), irr::core::position2di(px, py - 5), peak_shadow);
+            m_driver->draw2DLine(irr::core::position2di(px + 6, py + 4), irr::core::position2di(px, py - 5), peak_shadow);
+            m_driver->draw2DLine(irr::core::position2di(px - 2, py - 1), irr::core::position2di(px, py - 5), peak_snow);
+            m_driver->draw2DLine(irr::core::position2di(px + 2, py - 1), irr::core::position2di(px, py - 5), peak_snow);
+        }
+
+        // Compass rose labels
+        if (m_font_11) {
+            draw_text(m_font_11, "С", make_rect(cx - 10, box.UpperLeftCorner.Y + 6, 20, 14), color_f(0.98f, 0.84f, 0.36f), true, true, true);
+            draw_text(m_font_11, "Ю", make_rect(cx - 10, box.LowerRightCorner.Y - 20, 20, 14), color_f(0.88f, 0.84f, 0.72f), true, true, true);
+            draw_text(m_font_11, "З", make_rect(box.UpperLeftCorner.X + 8, cy - 8, 18, 14), color_f(0.88f, 0.84f, 0.72f), true, true, true);
+            draw_text(m_font_11, "В", make_rect(box.LowerRightCorner.X - 24, cy - 8, 18, 14), color_f(0.88f, 0.84f, 0.72f), true, true, true);
+            // Scattered organic region labels (not stacked in one column)
+            struct MapLbl { float r; float th; const char* txt; irr::video::SColor col; };
+            const MapLbl labels[] = {
+                {1020.0f, -0.78f, "2. Топи", color_f(0.76f, 0.94f, 0.80f)},
+                {1980.0f, -2.35f, "3. Предгорья", color_f(0.82f, 0.94f, 0.78f)},
+                {2950.0f,  0.78f, "4. Снежное плато", color_f(0.92f, 0.95f, 1.0f)},
+                {3900.0f,  2.35f, "5. Пики Бури", color_f(0.96f, 0.88f, 0.98f)},
+                {4860.0f, -0.72f, "6. Ледники", color_f(0.78f, 0.92f, 1.0f)},
+                {5568.0f, -1.57f, "7. Цитадель (Боссы)", color_f(0.99f, 0.84f, 0.32f)}
+            };
+            for (const auto& lb : labels) {
+                const int lx = static_cast<int>(std::lround(ox + std::cos(lb.th) * lb.r * scale_px));
+                const int ly = static_cast<int>(std::lround(oy + std::sin(lb.th) * lb.r * scale_px));
+                if (pt_in_rect(lx, ly, box)) {
+                    draw_text(m_font_11, lb.txt, make_rect(lx - 58, ly - 8, 116, 15), lb.col, true, true, true);
+                }
+            }
+        }
+    }
+
+    // Sanctuary City walled octagon & 4 gate markers
+    const int city_r_px = std::max(is_world_map ? 4 : 3, static_cast<int>(std::lround(SAFE_ZONE_RADIUS * scale_px)));
+    if (is_world_map || std::hypot(static_cast<float>(iox - cx), static_cast<float>(ioy - cy)) <= static_cast<float>(radar_rad - city_r_px)) {
+        draw_circle_filled(iox, ioy, city_r_px, color_f(0.32f, 0.35f, 0.42f), &box);
+        draw_circle_outline(iox, ioy, city_r_px, color_f(0.95f, 0.80f, 0.34f, 0.92f), 12);
+        for (int k = 0; k < 4; ++k) {
+            const float ga = static_cast<float>(k) * PI_F * 0.5f;
+            const int gx = iox + static_cast<int>(std::lround(std::cos(ga) * static_cast<float>(city_r_px)));
+            const int gy = ioy + static_cast<int>(std::lround(std::sin(ga) * static_cast<float>(city_r_px)));
+            draw_circle_filled(gx, gy, 1, color_f(0.24f, 0.94f, 0.86f), &box);
         }
     }
 
@@ -3324,7 +3523,7 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
                     nav_dist_line = nb;
                 }
             } else {
-                float min_r = 28.0f, max_r = 268.0f;
+                float min_r = 56.0f, max_r = 536.0f;
                 if (def->target_zone >= 1 && def->target_zone <= 6) {
                     const auto& specs = WorldData::get_zone_specs();
                     const auto& zs = specs[static_cast<size_t>(def->target_zone - 1)];

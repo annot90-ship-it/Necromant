@@ -7,13 +7,13 @@
 
 namespace necro {
 
-constexpr float SAFE_ZONE_RADIUS = 22.0f;
-constexpr float BOSS_ZONE_MIN_RADIUS = 2672.0f;
-constexpr float BOSS_ZONE_MAX_RADIUS = 2896.0f;
-constexpr float ISLAND_SHORE_RADIUS = 2916.0f;
-constexpr float ARENA_RADIUS = 2896.0f;
+constexpr float SAFE_ZONE_RADIUS = 44.0f;
+constexpr float BOSS_ZONE_MIN_RADIUS = 5344.0f;
+constexpr float BOSS_ZONE_MAX_RADIUS = 5792.0f;
+constexpr float ISLAND_SHORE_RADIUS = 5832.0f;
+constexpr float ARENA_RADIUS = 5792.0f;
 constexpr int MAX_ARMY = 18;
-constexpr int TERRAIN_SEGMENTS = 144;
+constexpr int TERRAIN_SEGMENTS = 192;
 
 struct LakeSpec {
     std::string name;
@@ -35,6 +35,28 @@ struct LakeEval {
     bool swamp = false;
 };
 
+struct RiverSpec {
+    std::string name;
+    float base_angle = 0.0f;
+    float r_start = 160.0f;
+    float r_end = 5890.0f;
+    float width_start = 18.0f;
+    float width_end = 68.0f;
+    float meander_amp = 0.085f;
+    float meander_freq = 0.0022f;
+    float phase = 0.0f;
+    float depth = 2.2f;
+    bool swamp = false;
+};
+
+struct RiverEval {
+    float d_norm = 99.0f;
+    float water_y = -999.0f;
+    float depth = 0.0f;
+    bool swamp = false;
+    int river_idx = -1;
+};
+
 struct ZoneSpec {
     int level = 1;
     int min_mob_level = 1;
@@ -50,8 +72,8 @@ struct ZoneSpec {
     float attack_cooldown = 1.25f;
     bool is_ranged = false;
     irr::video::SColor accent;
-    float min_radius = 28.0f;
-    float max_radius = 268.0f;
+    float min_radius = 56.0f;
+    float max_radius = 536.0f;
     int miniboss_count = 8;
     int mob_count = 180;
     std::vector<std::string> normal_variants;
@@ -136,13 +158,20 @@ class WorldData {
 public:
     static const std::vector<float>& get_terrain_ring_radii();
     static const std::vector<LakeSpec>& get_lakes();
+    static const std::vector<RiverSpec>& get_rivers();
 
     static float get_cardinal_road_factor(float theta, float half_width_rad);
     static float get_mountain_trail_factor(float r, float theta);
     static float get_canyon_factor(float r, float theta);
     static float get_boss_arena_factor(float x, float z);
+    static float get_shore_radius(float theta);
+    static float get_zone_border_radius(float base_r, float theta, int zone_idx);
+    static float get_river_angle(const RiverSpec& rv, float r);
+    static float get_river_half_width(const RiverSpec& rv, float r);
+    static float get_river_water_y(float r);
 
     static LakeEval get_lake_eval(float x, float z);
+    static RiverEval get_river_eval(float x, float z);
     static float get_water_level_at(float x, float z);
     static float get_height_at(float x, float z);
     static float get_mesh_ground_height(float x, float z);

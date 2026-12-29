@@ -1,11 +1,29 @@
 {
-  "name": "necromancer-godot4",
+  "name": "gpu-city-necromancer",
   "private": true,
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node preview_server.mjs",
-    "build": "node -e \"import('node:fs').then(fs=>{for(const p of ['project.godot','scenes/Main.tscn','scripts/Main.gd','scripts/Player.gd','scripts/Enemy.gd','scripts/Minion.gd','scripts/HUD.gd','scripts/WorldData.gd']){if(!fs.existsSync(p))throw new Error('Missing '+p)}console.log('Godot 4.7 project verified')})\"",
-    "lint": "node -e \"import('node:fs').then(fs=>{for(const f of fs.readdirSync('scripts')){if(f.endsWith('.gd')){const s=fs.readFileSync('scripts/'+f,'utf8');if(s.includes(':='))throw new Error('Untyped := in '+f)}}console.log('GDScript checks passed')})\""
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 3000",
+    "lint": "tsc --noEmit -p _legacy_web/tsconfig.json"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@types/three": "^0.172.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.9",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
   }
 }

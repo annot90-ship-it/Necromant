@@ -6,29 +6,40 @@ namespace necro {
 
 const std::vector<float>& WorldData::get_terrain_ring_radii() {
     static const std::vector<float> radii = {
-        0.0f, 11.0f, 22.0f, 36.0f, 56.0f, 80.0f, 106.0f, 132.0f, 158.0f, 184.0f, 212.0f, 240.0f, 268.0f,
-        312.0f, 360.0f, 412.0f, 466.0f, 522.0f, 578.0f, 634.0f, 690.0f, 748.0f,
-        800.0f, 852.0f, 906.0f, 960.0f, 1014.0f, 1068.0f, 1122.0f, 1175.0f, 1228.0f,
-        1284.0f, 1342.0f, 1400.0f, 1460.0f, 1520.0f, 1582.0f, 1645.0f, 1708.0f,
-        1762.0f, 1816.0f, 1870.0f, 1924.0f, 1978.0f, 2032.0f, 2085.0f, 2136.0f, 2188.0f,
-        2248.0f, 2308.0f, 2368.0f, 2428.0f, 2488.0f, 2548.0f, 2608.0f, 2668.0f,
-        2714.0f, 2760.0f, 2806.0f, 2852.0f, 2896.0f, 2936.0f, 2996.0f, 3120.0f
+        0.0f, 16.0f, 32.0f, 44.0f, 58.0f, 84.0f, 118.0f, 156.0f, 198.0f, 242.0f, 288.0f, 336.0f, 386.0f, 436.0f, 486.0f, 536.0f,
+        596.0f, 660.0f, 728.0f, 796.0f, 868.0f, 942.0f, 1018.0f, 1094.0f, 1172.0f, 1252.0f, 1332.0f, 1414.0f, 1496.0f,
+        1568.0f, 1642.0f, 1718.0f, 1794.0f, 1872.0f, 1952.0f, 2032.0f, 2114.0f, 2196.0f, 2280.0f, 2368.0f, 2456.0f,
+        2532.0f, 2610.0f, 2688.0f, 2768.0f, 2848.0f, 2928.0f, 3008.0f, 3090.0f, 3172.0f, 3254.0f, 3336.0f, 3416.0f,
+        3492.0f, 3570.0f, 3648.0f, 3726.0f, 3804.0f, 3882.0f, 3960.0f, 4040.0f, 4122.0f, 4206.0f, 4290.0f, 4376.0f,
+        4454.0f, 4532.0f, 4612.0f, 4692.0f, 4772.0f, 4852.0f, 4932.0f, 5012.0f, 5092.0f, 5172.0f, 5254.0f, 5336.0f,
+        5400.0f, 5466.0f, 5532.0f, 5598.0f, 5664.0f, 5728.0f, 5782.0f, 5832.0f, 5884.0f, 5948.0f, 6030.0f, 6130.0f, 6240.0f
     };
     return radii;
 }
 
 const std::vector<LakeSpec>& WorldData::get_lakes() {
     static const std::vector<LakeSpec> lakes = {
-        {"Озеро Светлых Вод", 1, 128.0f, -92.0f, 48.0f, 38.0f, 0.45f, 0.35f, 2.3f, false},
-        {"Тихая Заводь", 1, -132.0f, 112.0f, 44.0f, 36.0f, -0.52f, 0.35f, 2.2f, false},
-        {"Топь Мёртвых Вод", 2, 368.0f, 348.0f, 148.0f, 126.0f, 0.35f, 0.15f, 2.8f, true},
-        {"Изумрудный Омут", 2, -362.0f, -352.0f, 152.0f, 128.0f, -0.40f, 0.15f, 2.9f, true},
-        {"Гнилой Плёс", 2, -352.0f, 368.0f, 142.0f, 122.0f, 0.72f, 0.15f, 2.7f, true},
-        {"Трясина Забвения", 2, 358.0f, -364.0f, 146.0f, 124.0f, -0.68f, 0.15f, 2.8f, true},
-        {"Ледяная Бухта", 6, 1720.0f, 1690.0f, 106.0f, 86.0f, 0.65f, 0.25f, 2.6f, false},
-        {"Глубокий Фьорд", 6, -1700.0f, -1680.0f, 104.0f, 84.0f, -0.55f, 0.25f, 2.6f, false}
+        {"Озеро Светлых Вод", 1, 256.0f, -184.0f, 96.0f, 76.0f, 0.45f, 0.35f, 2.5f, false},
+        {"Тихая Заводь", 1, -264.0f, 224.0f, 88.0f, 72.0f, -0.52f, 0.35f, 2.4f, false},
+        {"Топь Мёртвых Вод", 2, 736.0f, 696.0f, 296.0f, 252.0f, 0.35f, 0.15f, 3.0f, true},
+        {"Изумрудный Омут", 2, -724.0f, -704.0f, 304.0f, 256.0f, -0.40f, 0.15f, 3.1f, true},
+        {"Гнилой Плёс", 2, -704.0f, 736.0f, 284.0f, 244.0f, 0.72f, 0.15f, 2.9f, true},
+        {"Трясина Забвения", 2, 716.0f, -728.0f, 292.0f, 248.0f, -0.68f, 0.15f, 3.0f, true},
+        {"Ледяная Бухта", 6, 3440.0f, 3380.0f, 212.0f, 172.0f, 0.65f, 0.25f, 2.8f, false},
+        {"Глубокий Фьорд", 6, -3400.0f, -3360.0f, 208.0f, 168.0f, -0.55f, 0.25f, 2.8f, false}
     };
     return lakes;
+}
+
+const std::vector<RiverSpec>& WorldData::get_rivers() {
+    static const std::vector<RiverSpec> rivers = {
+        // 4 majestic winding rivers flowing from valley/highland corridors between cardinal roads to the sea
+        {"Серебряный Поток", 0.42f, 155.0f, 5910.0f, 20.0f, 64.0f, 0.085f, 0.0019f, 0.3f, 2.2f, false},
+        {"Изумрудная Река", 1.98f, 175.0f, 5910.0f, 22.0f, 68.0f, 0.095f, 0.0017f, 1.4f, 2.4f, true},
+        {"Хрустальный Рукав", -2.68f, 165.0f, 5910.0f, 20.0f, 66.0f, 0.088f, 0.0020f, 2.6f, 2.3f, false},
+        {"Мглистая Протока", -1.12f, 185.0f, 5910.0f, 21.0f, 64.0f, 0.082f, 0.0018f, 4.1f, 2.3f, true}
+    };
+    return rivers;
 }
 
 float WorldData::get_cardinal_road_factor(float theta, float half_width_rad) {
@@ -39,25 +50,74 @@ float WorldData::get_cardinal_road_factor(float theta, float half_width_rad) {
 }
 
 float WorldData::get_mountain_trail_factor(float r, float theta) {
-    const float cardinal = get_cardinal_road_factor(theta, 0.16f);
+    const float cardinal = get_cardinal_road_factor(theta, 0.14f);
     const float quarter = PI_F * 0.5f;
-    const float diag_shift = theta - PI_F * 0.25f + std::sin(r * 0.011f) * 0.065f;
+    const float diag_shift = theta - PI_F * 0.25f + std::sin(r * 0.0055f) * 0.065f;
     const float nearest_diag = std::round(diag_shift / quarter) * quarter;
     const float diff_diag = std::fabs(diag_shift - nearest_diag);
-    const float diag = 1.0f - smoothstep_val(0.045f, 0.115f, diff_diag);
+    const float diag = 1.0f - smoothstep_val(0.036f, 0.095f, diff_diag);
     return std::max(cardinal, diag);
 }
 
 float WorldData::get_canyon_factor(float r, float theta) {
     const float sector = PI_F * 0.25f;
-    const float shifted = theta - PI_F * 0.125f + std::sin(r * 0.013f) * 0.045f;
+    const float shifted = theta - PI_F * 0.125f + std::sin(r * 0.0065f) * 0.048f;
     const float nearest = std::round(shifted / sector) * sector;
     const float diff = std::fabs(shifted - nearest);
-    return 1.0f - smoothstep_val(0.020f, 0.068f, diff);
+    return 1.0f - smoothstep_val(0.018f, 0.062f, diff);
+}
+
+float WorldData::get_shore_radius(float theta) {
+    // Bold organic continent silhouette: sweeping peninsulas, deep coves, and headlands
+    const float lobe = std::sin(theta * 3.0f + 0.55f) * 290.0f +
+                       std::cos(theta * 5.0f - 0.90f) * 195.0f +
+                       std::sin(theta * 7.0f + 1.40f) * 110.0f +
+                       std::cos(theta * 11.0f - 0.35f) * 58.0f +
+                       std::sin(theta * 16.0f + 2.10f) * 26.0f;
+    // Keep cardinal boss arenas cleanly inland on solid headlands
+    const float card = get_cardinal_road_factor(theta, 0.24f);
+    return ISLAND_SHORE_RADIUS + lobe * (1.0f - card * 0.72f);
+}
+
+float WorldData::get_zone_border_radius(float base_r, float theta, int zone_idx) {
+    if (base_r <= SAFE_ZONE_RADIUS + 4.0f) return base_r;
+    const float ph = static_cast<float>(zone_idx) * 1.17f;
+    const float amp = base_r * 0.085f;
+    const float wave = std::sin(theta * 3.0f + ph) * 0.48f +
+                       std::cos(theta * 5.0f - ph * 0.72f) * 0.30f +
+                       std::sin(theta * 8.0f + ph * 1.31f) * 0.14f +
+                       std::cos(theta * 13.0f - ph * 0.44f) * 0.08f;
+    // Gently pull back near cardinal roads so zone transitions never pinch boss arenas
+    const float card = get_cardinal_road_factor(theta, 0.20f);
+    return base_r + wave * amp * (1.0f - card * 0.45f);
+}
+
+float WorldData::get_river_angle(const RiverSpec& rv, float r) {
+    const float drift = std::sin(r * rv.meander_freq + rv.phase) * rv.meander_amp +
+                        std::sin(r * rv.meander_freq * 2.15f - rv.phase * 0.7f) * (rv.meander_amp * 0.34f);
+    return rv.base_angle + drift;
+}
+
+float WorldData::get_river_half_width(const RiverSpec& rv, float r) {
+    const float t = clampf((r - rv.r_start) / std::max(1.0f, rv.r_end - rv.r_start), 0.0f, 1.0f);
+    const float estuary = smoothstep_val(0.84f, 1.0f, t) * 42.0f;
+    return lerpf(rv.width_start, rv.width_end, t) + estuary;
+}
+
+float WorldData::get_river_water_y(float r) {
+    // Gentle valley river elevation descending cleanly to sea level (-0.35f) near the coast
+    if (r < 1496.0f) return 0.28f;
+    if (r < 2456.0f) return lerpf(0.28f, 4.4f, smoothstep_val(1496.0f, 2456.0f, r));
+    if (r < 3416.0f) return lerpf(4.4f, 6.2f, smoothstep_val(2456.0f, 3416.0f, r));
+    if (r < 4376.0f) {
+        const float t = smoothstep_val(3416.0f, 4376.0f, r);
+        return lerpf(6.2f, 5.4f, t) + std::sin(t * PI_F) * 2.2f;
+    }
+    return lerpf(5.4f, -0.35f, smoothstep_val(4376.0f, ISLAND_SHORE_RADIUS - 20.0f, r));
 }
 
 float WorldData::get_boss_arena_factor(float x, float z) {
-    const float arena_r = 2784.0f;
+    const float arena_r = 5568.0f;
     float best_f = 0.0f;
     for (int k = 0; k < 4; ++k) {
         const float ang = static_cast<float>(k) * PI_F * 0.5f;
@@ -66,7 +126,7 @@ float WorldData::get_boss_arena_factor(float x, float z) {
         const float dx = x - ax;
         const float dz = z - az;
         const float d = std::sqrt(dx * dx + dz * dz);
-        const float f = 1.0f - smoothstep_val(58.0f, 96.0f, d);
+        const float f = 1.0f - smoothstep_val(92.0f, 165.0f, d);
         if (f > best_f) best_f = f;
     }
     return best_f;
@@ -76,13 +136,13 @@ LakeEval WorldData::get_lake_eval(float x, float z) {
     const float r = std::sqrt(x * x + z * z);
     size_t start_idx = 0;
     size_t end_idx = 0;
-    if (r <= 275.0f) {
+    if (r <= 580.0f) {
         start_idx = 0;
         end_idx = 2;
-    } else if (r >= 270.0f && r <= 740.0f) {
+    } else if (r >= 540.0f && r <= 1520.0f) {
         start_idx = 2;
         end_idx = 6;
-    } else if (r >= 2160.0f && r <= 2680.0f) {
+    } else if (r >= 4320.0f && r <= 5360.0f) {
         start_idx = 6;
         end_idx = 8;
     } else {
@@ -95,7 +155,7 @@ LakeEval WorldData::get_lake_eval(float x, float z) {
         const auto& lk = lakes[i];
         const float dx = x - lk.cx;
         const float dz = z - lk.cz;
-        const float max_r = std::max(lk.rx, lk.rz) * 1.45f;
+        const float max_r = std::max(lk.rx, lk.rz) * 1.48f;
         if (std::fabs(dx) > max_r || std::fabs(dz) > max_r) continue;
         const float cs = std::cos(lk.rot);
         const float sn = std::sin(lk.rot);
@@ -105,8 +165,8 @@ LakeEval WorldData::get_lake_eval(float x, float z) {
         const float nz = lz / lk.rz;
         const float base_d = std::sqrt(nx * nx + nz * nz);
         const float ang = std::atan2(nz, nx);
-        const float wobble = 1.0f + std::sin(ang * 3.0f + lk.rot * 2.0f) * 0.08f +
-                             std::cos(ang * 5.0f - lk.rot) * 0.04f;
+        const float wobble = 1.0f + std::sin(ang * 3.0f + lk.rot * 2.0f) * 0.09f +
+                             std::cos(ang * 5.0f - lk.rot) * 0.05f;
         const float d_norm = base_d / wobble;
         if (d_norm < best.d_norm) {
             best.d_norm = d_norm;
@@ -118,14 +178,50 @@ LakeEval WorldData::get_lake_eval(float x, float z) {
     return best;
 }
 
+RiverEval WorldData::get_river_eval(float x, float z) {
+    const float r = std::sqrt(x * x + z * z);
+    if (r < 120.0f || r > ISLAND_SHORE_RADIUS + 140.0f) {
+        return RiverEval{};
+    }
+    const float theta = std::atan2(z, x);
+    const auto& rivers = get_rivers();
+    RiverEval best;
+    for (size_t i = 0; i < rivers.size(); ++i) {
+        const auto& rv = rivers[i];
+        if (r < rv.r_start - 35.0f || r > rv.r_end) continue;
+        const float ang = get_river_angle(rv, r);
+        float d_ang = std::fmod(theta - ang, TAU_F);
+        if (d_ang > PI_F) d_ang -= TAU_F;
+        if (d_ang < -PI_F) d_ang += TAU_F;
+        const float arc_dist = std::fabs(d_ang) * r;
+        const float hw = get_river_half_width(rv, r);
+        const float head_fade = (r < rv.r_start) ? (1.0f + (rv.r_start - r) / 35.0f) : 1.0f;
+        const float d_norm = (arc_dist / std::max(4.0f, hw)) * head_fade;
+        if (d_norm < best.d_norm) {
+            best.d_norm = d_norm;
+            best.water_y = get_river_water_y(r);
+            best.depth = rv.depth;
+            best.swamp = rv.swamp && (r > 540.0f && r < 1520.0f);
+            best.river_idx = static_cast<int>(i);
+        }
+    }
+    return best;
+}
+
 float WorldData::get_water_level_at(float x, float z) {
     const float r = std::sqrt(x * x + z * z);
-    if (r >= ISLAND_SHORE_RADIUS - 20.0f) {
+    const float theta = std::atan2(z, x);
+    const float shore_r = get_shore_radius(theta);
+    if (r >= shore_r - 36.0f) {
         return -0.35f;
     }
     const LakeEval lk = get_lake_eval(x, z);
     if (lk.d_norm <= 1.04f) {
         return lk.water_y;
+    }
+    const RiverEval rv = get_river_eval(x, z);
+    if (rv.d_norm <= 1.02f) {
+        return rv.water_y;
     }
     return -999.0f;
 }
@@ -200,7 +296,7 @@ float WorldData::get_terrain_height(float x, float z) {
 }
 
 irr::core::vector3df WorldData::get_terrain_normal_at(float x, float z) {
-    const float eps = 0.9f;
+    const float eps = 1.4f;
     const float h_l = get_height_at(x - eps, z);
     const float h_r = get_height_at(x + eps, z);
     const float h_d = get_height_at(x, z - eps);
@@ -211,96 +307,113 @@ irr::core::vector3df WorldData::get_terrain_normal_at(float x, float z) {
 }
 
 float WorldData::base_ground_height(float x, float z, float r, float theta) {
-    const float road_zone1 = get_cardinal_road_factor(theta, 0.095f);
+    const float road_zone1 = get_cardinal_road_factor(theta, 0.088f);
     const float trail_mtn = get_mountain_trail_factor(r, theta);
     const float canyon_f = get_canyon_factor(r, theta);
+    const float shore_r = get_shore_radius(theta);
 
-    // Zone 1
-    const float hill_base = 1.05f + std::sin(x * 0.030f) * std::cos(z * 0.030f) * 1.25f + std::sin(r * 0.042f) * 0.38f;
-    const float z1_ledge = std::floor((hill_base + 0.8f) * 0.75f) * 0.35f;
-    const float z1_raw = lerpf(hill_base, hill_base + z1_ledge * 0.35f, 0.5f);
-    const float zone1_h = z1_raw * (1.0f - road_zone1 * 0.82f) + 0.35f * road_zone1;
+    // Zone 1 (56..536m) — Sunlit rolling Elwynn/Tirisfal hills
+    const float hill_base = 1.25f + std::sin(x * 0.015f) * std::cos(z * 0.015f) * 1.95f +
+                            std::sin(x * 0.008f - z * 0.009f) * 1.4f +
+                            std::sin(r * 0.021f) * 0.55f;
+    const float z1_ledge = std::floor((hill_base + 0.8f) * 0.65f) * 0.42f;
+    const float z1_raw = lerpf(hill_base, hill_base + z1_ledge * 0.30f, 0.45f);
+    const float zone1_h = z1_raw * (1.0f - road_zone1 * 0.86f) + 0.35f * road_zone1;
 
-    // Zone 2
-    const float hummock = std::max(0.0f, std::sin(x * 0.048f) * std::cos(z * 0.044f)) * 0.95f;
-    const float swamp_raw = 0.34f + std::sin(x * 0.022f) * std::cos(z * 0.022f) * 0.22f + hummock * 0.72f + std::sin(theta * 8.0f + r * 0.015f) * 0.12f;
-    const float zone2_h = swamp_raw * (1.0f - road_zone1 * 0.82f) + 0.48f * road_zone1;
+    // Zone 2 (548..1496m) — Lush misty wetlands & mossy hummocks
+    const float hummock = std::max(0.0f, std::sin(x * 0.024f) * std::cos(z * 0.022f)) * 1.25f;
+    const float swamp_raw = 0.42f + std::sin(x * 0.011f) * std::cos(z * 0.011f) * 0.32f +
+                            hummock * 0.85f + std::sin(theta * 8.0f + r * 0.0075f) * 0.16f;
+    const float zone2_h = swamp_raw * (1.0f - road_zone1 * 0.85f) + 0.52f * road_zone1;
 
-    // Zone 3
-    const float z3_t = smoothstep_val(748.0f, 1228.0f, r);
-    const float z3_slope = 0.85f + z3_t * 6.8f;
+    // Zone 3 (1508..2456m) — Grizzly Hills terraced foothills
+    const float z3_t = smoothstep_val(1496.0f, 2456.0f, r);
+    const float z3_slope = 0.95f + z3_t * 8.4f;
     const float z3_terrace_phase = z3_t * 6.0f;
-    const float z3_terrace_step = (std::floor(z3_terrace_phase) + smoothstep_val(0.35f, 0.85f, z3_terrace_phase - std::floor(z3_terrace_phase))) / 6.0f;
-    const float z3_terraced = 0.85f + z3_terrace_step * 6.8f + std::sin(x * 0.025f) * std::cos(z * 0.025f) * 1.10f;
-    const float z3_trail_h = z3_slope + std::sin(r * 0.022f) * 0.18f;
-    const float zone3_h = lerpf(z3_terraced, z3_trail_h, trail_mtn * 0.85f);
+    const float z3_frac = z3_terrace_phase - std::floor(z3_terrace_phase);
+    const float z3_terrace_step = (std::floor(z3_terrace_phase) + smoothstep_val(0.32f, 0.84f, z3_frac)) / 6.0f;
+    const float z3_ridge = (1.0f - std::fabs(std::sin(x * 0.010f + z * 0.008f))) * 1.95f;
+    const float z3_terraced = 0.95f + z3_terrace_step * 8.4f + std::sin(x * 0.0125f) * std::cos(z * 0.0125f) * 1.55f + z3_ridge;
+    const float z3_trail_h = z3_slope + std::sin(r * 0.011f) * 0.24f;
+    const float zone3_h = lerpf(z3_terraced, z3_trail_h, trail_mtn * 0.86f);
 
-    // Zone 4
-    const float z4_t = smoothstep_val(1228.0f, 1708.0f, r);
-    const float z4_plateau_base = 7.65f + z4_t * 3.8f + std::sin(x * 0.014f) * std::cos(z * 0.014f) * 1.15f;
-    const float z4_ridge = std::max(0.0f, std::cos(x * 0.022f - z * 0.019f)) * 2.4f * (1.0f - trail_mtn * 0.9f);
-    const float z4_canyon_carve = canyon_f * (1.0f - trail_mtn) * 3.9f * std::sin(smoothstep_val(1245.0f, 1690.0f, r) * PI_F);
+    // Zone 4 (2468..3416m) — Dragonblight high plateau with sculpted canyons
+    const float z4_t = smoothstep_val(2456.0f, 3416.0f, r);
+    const float z4_plateau_base = 9.4f + z4_t * 5.2f + std::sin(x * 0.007f) * std::cos(z * 0.007f) * 1.7f;
+    const float z4_ridge = std::pow(1.0f - std::fabs(std::sin(x * 0.0095f - z * 0.0085f)), 2.0f) * 4.8f * (1.0f - trail_mtn * 0.92f);
+    const float z4_canyon_carve = canyon_f * (1.0f - trail_mtn) * 5.4f * std::sin(smoothstep_val(2490.0f, 3380.0f, r) * PI_F);
     const float z4_raw = z4_plateau_base + z4_ridge - z4_canyon_carve;
-    const float z4_trail_h = 7.65f + z4_t * 3.8f + std::sin(r * 0.02f) * 0.20f;
-    const float zone4_h = lerpf(z4_raw, z4_trail_h, trail_mtn * 0.88f);
+    const float z4_trail_h = 9.4f + z4_t * 5.2f + std::sin(r * 0.01f) * 0.25f;
+    const float zone4_h = lerpf(z4_raw, z4_trail_h, trail_mtn * 0.90f);
 
-    // Zone 5
-    const float z5_t = smoothstep_val(1708.0f, 2188.0f, r);
+    // Zone 5 (3428..4376m) — Dramatic alpine Storm Peaks with ridged crests
+    const float z5_t = smoothstep_val(3416.0f, 4376.0f, r);
     const float z5_env = std::sin(z5_t * PI_F);
-    const float z5_crags = 0.72f + 0.38f * std::sin(x * 0.036f + z * 0.032f) + 0.22f * std::cos(x * 0.072f - z * 0.064f);
-    const float z5_canyon_carve = canyon_f * (1.0f - trail_mtn) * 7.0f * z5_env;
-    const float z5_raw = 12.0f + z5_env * 20.0f * z5_crags - z5_canyon_carve;
-    const float z5_pass_h = lerpf(12.0f, 8.2f, z5_t) + std::sin(z5_t * PI_F) * 3.0f;
+    const float ridge_primary = 1.0f - std::fabs(std::sin(x * 0.013f + z * 0.011f));
+    const float ridge_secondary = 1.0f - std::fabs(std::cos(x * 0.025f - z * 0.022f));
+    const float z5_crags = 0.65f + 0.55f * ridge_primary * ridge_primary + 0.32f * ridge_secondary;
+    const float z5_canyon_carve = canyon_f * (1.0f - trail_mtn) * 10.5f * z5_env;
+    const float z5_raw = 14.2f + z5_env * 28.0f * z5_crags - z5_canyon_carve;
+    const float z5_pass_h = lerpf(14.2f, 9.8f, z5_t) + std::sin(z5_t * PI_F) * 3.8f;
     const float zone5_h = lerpf(z5_raw, z5_pass_h, trail_mtn * 0.92f);
 
-    // Zone 6
-    const float z6_t = smoothstep_val(2188.0f, 2668.0f, r);
+    // Zone 6 (4388..5336m) — Glacial coastal terraces descending to sandy shores
+    const float z6_t = smoothstep_val(4376.0f, 5336.0f, r);
     const float z6_steps = 5.0f;
     const float z6_p = z6_t * z6_steps;
-    const float z6_step_t = (std::floor(z6_p) + smoothstep_val(0.25f, 0.78f, z6_p - std::floor(z6_p))) / z6_steps;
-    const float z6_start = lerpf(16.0f, 9.0f, trail_mtn * 0.55f);
-    const float z6_end = 2.6f;
-    const float z6_raw = lerpf(z6_start, z6_end, z6_step_t) + std::sin(x * 0.026f + z * 0.024f) * 1.65f * (1.0f - trail_mtn * 0.75f) - canyon_f * 3.8f * (1.0f - trail_mtn);
-    const float z6_trail_h = lerpf(7.6f, 3.8f, z6_t) + std::sin(r * 0.02f) * 0.15f;
-    const float zone6_h = lerpf(z6_raw, z6_trail_h, trail_mtn * 0.82f);
+    const float z6_step_t = (std::floor(z6_p) + smoothstep_val(0.24f, 0.76f, z6_p - std::floor(z6_p))) / z6_steps;
+    const float z6_start = lerpf(19.0f, 10.8f, trail_mtn * 0.58f);
+    const float z6_end = 3.2f;
+    const float z6_raw = lerpf(z6_start, z6_end, z6_step_t) +
+                         std::sin(x * 0.013f + z * 0.012f) * 2.2f * (1.0f - trail_mtn * 0.75f) -
+                         canyon_f * 4.8f * (1.0f - trail_mtn);
+    const float z6_trail_h = lerpf(9.4f, 4.4f, z6_t) + std::sin(r * 0.01f) * 0.2f;
+    const float zone6_h = lerpf(z6_raw, z6_trail_h, trail_mtn * 0.84f);
 
-    // Zone 7
-    const float z7_edge = smoothstep_val(2842.0f, ISLAND_SHORE_RADIUS, r);
+    // Zone 7 (5344..shore_r) — Broad Citadel Boss Beach with coves and gentle sand shelf
+    const float z7_edge = smoothstep_val(shore_r - 170.0f, shore_r + 12.0f, r);
     const float arena_f = get_boss_arena_factor(x, z);
-    const float z7_plateau = 3.8f + arena_f * 1.45f + std::sin(theta * 12.0f) * 0.18f * (1.0f - arena_f);
-    const float zone7_h = lerpf(z7_plateau, -0.36f, z7_edge);
+    const float z7_plateau = 4.2f + arena_f * 1.9f + std::sin(theta * 12.0f) * 0.28f * (1.0f - arena_f);
+    const float zone7_h = lerpf(z7_plateau, -0.45f, z7_edge);
 
-    if (r < 268.0f) {
-        const float w = smoothstep_val(SAFE_ZONE_RADIUS + 0.8f, 36.0f, r);
-        const float w_next = smoothstep_val(236.0f, 268.0f, r);
+    const float b1 = get_zone_border_radius(536.0f, theta, 1);
+    const float b2 = get_zone_border_radius(1496.0f, theta, 2);
+    const float b3 = get_zone_border_radius(2456.0f, theta, 3);
+    const float b4 = get_zone_border_radius(3416.0f, theta, 4);
+    const float b5 = get_zone_border_radius(4376.0f, theta, 5);
+    const float b6 = get_zone_border_radius(5336.0f, theta, 6);
+
+    if (r < b1) {
+        const float w = smoothstep_val(SAFE_ZONE_RADIUS + 1.0f, 72.0f, r);
+        const float w_next = smoothstep_val(b1 - 74.0f, b1, r);
         return zone1_h * w * (1.0f - w_next) + zone2_h * w_next;
     }
-    if (r < 748.0f) {
-        const float w_next = smoothstep_val(710.0f, 748.0f, r);
+    if (r < b2) {
+        const float w_next = smoothstep_val(b2 - 86.0f, b2, r);
         return zone2_h * (1.0f - w_next) + zone3_h * w_next;
     }
-    if (r < 1228.0f) {
-        const float w_next = smoothstep_val(1190.0f, 1228.0f, r);
+    if (r < b3) {
+        const float w_next = smoothstep_val(b3 - 86.0f, b3, r);
         return zone3_h * (1.0f - w_next) + zone4_h * w_next;
     }
-    if (r < 1708.0f) {
-        const float w_next = smoothstep_val(1670.0f, 1708.0f, r);
+    if (r < b4) {
+        const float w_next = smoothstep_val(b4 - 86.0f, b4, r);
         return zone4_h * (1.0f - w_next) + zone5_h * w_next;
     }
-    if (r < 2188.0f) {
-        const float w_next = smoothstep_val(2150.0f, 2188.0f, r);
+    if (r < b5) {
+        const float w_next = smoothstep_val(b5 - 86.0f, b5, r);
         return zone5_h * (1.0f - w_next) + zone6_h * w_next;
     }
-    if (r < 2668.0f) {
-        const float w_next = smoothstep_val(2630.0f, 2668.0f, r);
+    if (r < b6) {
+        const float w_next = smoothstep_val(b6 - 86.0f, b6, r);
         return zone6_h * (1.0f - w_next) + zone7_h * w_next;
     }
-    if (r <= ISLAND_SHORE_RADIUS + 10.0f) {
+    if (r <= shore_r + 24.0f) {
         return zone7_h;
     }
 
-    const float sea_drop = smoothstep_val(ISLAND_SHORE_RADIUS + 10.0f, ISLAND_SHORE_RADIUS + 110.0f, r);
-    return -0.36f - sea_drop * 4.5f;
+    const float sea_drop = smoothstep_val(shore_r + 24.0f, shore_r + 280.0f, r);
+    return -0.45f - sea_drop * 6.0f;
 }
 
 float WorldData::ground_height_at(float x, float z) {
@@ -310,112 +423,162 @@ float WorldData::ground_height_at(float x, float z) {
     }
 
     const float theta = std::atan2(z, x);
-    const float base_h = base_ground_height(x, z, r, theta);
+    float h = base_ground_height(x, z, r, theta);
 
+    // Carve graceful winding river valleys with sandy banks
+    const RiverEval rv = get_river_eval(x, z);
+    if (rv.d_norm < 2.25f) {
+        const float bank_level = rv.water_y + 0.55f;
+        const float bed_level = rv.water_y - rv.depth;
+        const float outer_blend = 1.0f - smoothstep_val(1.05f, 2.25f, rv.d_norm);
+        const float channel_blend = 1.0f - smoothstep_val(0.32f, 1.08f, rv.d_norm);
+        const float river_profile = lerpf(bank_level, bed_level, channel_blend);
+        h = lerpf(h, river_profile, outer_blend);
+    }
+
+    // Carve lakes smoothly (lakes take priority where they meet rivers)
     const LakeEval lk = get_lake_eval(x, z);
-    if (lk.d_norm < 1.38f) {
-        const float shore_level = lk.water_y + 0.24f;
+    if (lk.d_norm < 1.42f) {
+        const float shore_level = lk.water_y + 0.30f;
         const float bottom_level = lk.water_y - lk.depth;
-        const float outer_blend = 1.0f - smoothstep_val(0.95f, 1.38f, lk.d_norm);
+        const float outer_blend = 1.0f - smoothstep_val(0.95f, 1.42f, lk.d_norm);
         const float basin_blend = 1.0f - smoothstep_val(0.36f, 1.05f, lk.d_norm);
         float lake_profile = lerpf(shore_level, bottom_level, basin_blend);
         if (lk.swamp && lk.d_norm < 0.55f) {
-            const float islet_noise = std::sin(x * 0.11f + z * 0.09f) * std::cos(x * 0.08f - z * 0.12f);
-            if (islet_noise > 0.38f) {
-                const float islet_t = smoothstep_val(0.38f, 0.72f, islet_noise) * (1.0f - smoothstep_val(0.28f, 0.55f, lk.d_norm));
-                lake_profile = lerpf(lake_profile, lk.water_y + 0.42f, islet_t);
+            const float islet_noise = std::sin(x * 0.055f + z * 0.045f) * std::cos(x * 0.04f - z * 0.06f);
+            if (islet_noise > 0.36f) {
+                const float islet_t = smoothstep_val(0.36f, 0.72f, islet_noise) * (1.0f - smoothstep_val(0.28f, 0.55f, lk.d_norm));
+                lake_profile = lerpf(lake_profile, lk.water_y + 0.52f, islet_t);
             }
         }
-        return lerpf(base_h, lake_profile, outer_blend);
+        h = lerpf(h, lake_profile, outer_blend);
     }
 
-    return base_h;
+    return h;
 }
 
 irr::video::SColor WorldData::get_biome_color(float r, float x, float z, float y, float slope_steepness) {
     const float theta = std::atan2(z, x);
-    const float road_zone1 = get_cardinal_road_factor(theta, 0.095f);
+    const float road_zone1 = get_cardinal_road_factor(theta, 0.088f);
     const float trail_mtn = get_mountain_trail_factor(r, theta);
     const float canyon_f = get_canyon_factor(r, theta);
-    const float noise = std::sin(x * 0.045f + z * 0.038f) * 0.025f + std::cos(x * 0.019f - z * 0.025f) * 0.018f;
-    const float cobble_var = std::sin(x * 1.15f) * std::cos(z * 1.15f) * 0.042f;
+    const float shore_r = get_shore_radius(theta);
+    const float noise = std::sin(x * 0.022f + z * 0.019f) * 0.032f + std::cos(x * 0.0095f - z * 0.0125f) * 0.024f;
+    const float cobble_var = std::sin(x * 0.85f) * std::cos(z * 0.85f) * 0.045f;
 
-    const auto safe_col = color_f(0.34f, 0.39f, 0.47f);
+    const auto safe_col = color_f(0.36f, 0.40f, 0.48f);
 
-    const auto grass_raw = lerp_color(color_f(0.22f, 0.44f, 0.18f), color_f(0.32f, 0.52f, 0.22f), clampf(0.5f + noise * 7.0f, 0.0f, 1.0f));
-    const auto road_col = color_f(0.49f + cobble_var, 0.43f + cobble_var, 0.34f + cobble_var * 0.8f);
-    const auto z1_col = lerp_color(grass_raw, road_col, road_zone1 * 0.82f);
+    // Zone 1: rich warm sunlit WoW meadow grass + cobbled golden-stone avenues
+    const auto meadow_deep = color_f(0.21f, 0.45f, 0.16f);
+    const auto meadow_sun = color_f(0.38f, 0.58f, 0.22f);
+    const auto grass_raw = lerp_color(meadow_deep, meadow_sun, clampf(0.5f + noise * 7.5f, 0.0f, 1.0f));
+    const auto road_col = color_f(0.54f + cobble_var, 0.47f + cobble_var, 0.35f + cobble_var * 0.8f);
+    const auto z1_col = lerp_color(grass_raw, road_col, road_zone1 * 0.85f);
 
-    const auto swamp_base = color_f(0.16f + noise * 0.6f, 0.34f + noise, 0.21f + noise * 0.5f);
-    const auto swamp_mud = color_f(0.32f + noise, 0.30f + noise, 0.20f + noise);
-    const auto z2_col = lerp_color(swamp_base, swamp_mud, road_zone1 * 0.65f + clampf(0.9f - y, 0.0f, 0.5f) * 0.4f);
+    // Zone 2: emerald-moss marshes with warm mud trails
+    const auto swamp_base = color_f(0.16f + noise * 0.6f, 0.35f + noise, 0.20f + noise * 0.5f);
+    const auto swamp_mud = color_f(0.34f + noise, 0.31f + noise, 0.20f + noise);
+    const auto z2_col = lerp_color(swamp_base, swamp_mud, road_zone1 * 0.68f + clampf(0.95f - y, 0.0f, 0.5f) * 0.42f);
 
-    const float f_t = smoothstep_val(748.0f, 1228.0f, r);
-    const auto fjord_grass = color_f(0.23f + noise, 0.39f + noise, 0.25f + noise * 0.6f);
-    const auto fjord_rock = color_f(0.35f + noise, 0.37f + noise, 0.41f + noise);
-    const auto fjord_base = lerp_color(fjord_grass, fjord_rock, clampf(slope_steepness * 1.45f + f_t * 0.25f, 0.0f, 0.88f));
-    const auto trail_col = color_f(0.48f + cobble_var + noise * 0.4f, 0.44f + cobble_var + noise * 0.4f, 0.36f + cobble_var * 0.8f + noise * 0.3f);
-    const auto z3_col = lerp_color(fjord_base, trail_col, trail_mtn * 0.78f);
+    // Zone 3: Grizzly Hills pine grass + layered slate rock
+    const float f_t = smoothstep_val(1496.0f, 2456.0f, r);
+    const auto fjord_grass = color_f(0.24f + noise, 0.42f + noise, 0.22f + noise * 0.6f);
+    const auto fjord_rock = color_f(0.38f + noise, 0.39f + noise, 0.43f + noise);
+    const auto fjord_base = lerp_color(fjord_grass, fjord_rock, clampf(slope_steepness * 1.55f + f_t * 0.24f, 0.0f, 0.90f));
+    const auto trail_col = color_f(0.51f + cobble_var + noise * 0.4f, 0.46f + cobble_var + noise * 0.4f, 0.37f + cobble_var * 0.8f + noise * 0.3f);
+    const auto z3_col = lerp_color(fjord_base, trail_col, trail_mtn * 0.80f);
 
-    const auto plateau_snow = color_f(0.66f + noise, 0.71f + noise, 0.77f + noise);
-    const auto tundra_earth = color_f(0.34f + noise, 0.36f + noise, 0.40f + noise);
-    const auto gorge_dark = color_f(0.21f + noise, 0.24f + noise, 0.30f + noise);
-    const auto z4_top = lerp_color(tundra_earth, plateau_snow, clampf(smoothstep_val(7.2f, 10.6f, y) * (1.0f - slope_steepness * 1.3f), 0.0f, 1.0f));
-    const auto z4_base = lerp_color(z4_top, gorge_dark, clampf(canyon_f * (1.0f - trail_mtn) * 0.85f + slope_steepness * 0.8f, 0.0f, 0.92f));
-    const auto z4_col = lerp_color(z4_base, trail_col, trail_mtn * 0.72f);
+    // Zone 4: snowy alpine plateau + deep canyon stone
+    const auto plateau_snow = color_f(0.76f + noise * 0.6f, 0.81f + noise * 0.5f, 0.88f + noise * 0.4f);
+    const auto tundra_earth = color_f(0.35f + noise, 0.37f + noise, 0.42f + noise);
+    const auto gorge_dark = color_f(0.20f + noise, 0.24f + noise, 0.31f + noise);
+    const auto z4_top = lerp_color(tundra_earth, plateau_snow, clampf(smoothstep_val(9.0f, 13.5f, y) * (1.0f - slope_steepness * 1.35f), 0.0f, 1.0f));
+    const auto z4_base = lerp_color(z4_top, gorge_dark, clampf(canyon_f * (1.0f - trail_mtn) * 0.85f + slope_steepness * 0.82f, 0.0f, 0.92f));
+    const auto z4_col = lerp_color(z4_base, trail_col, trail_mtn * 0.74f);
 
-    const float snow_peak = smoothstep_val(15.0f, 22.0f, y) * (1.0f - trail_mtn * 0.90f) * (1.0f - slope_steepness * 0.85f);
-    const auto ridge_rock = color_f(0.34f + noise, 0.20f + noise * 0.7f, 0.31f + noise);
-    const auto ridge_crystal = color_f(0.72f + noise * 0.5f, 0.39f + noise * 0.5f, 0.60f + noise * 0.5f);
-    const auto z5_base = lerp_color(ridge_rock, ridge_crystal, clampf(snow_peak * 0.55f + 0.18f, 0.0f, 0.78f));
+    // Zone 5: dramatic Storm Peaks rock + crisp bright snowcaps
+    const float snow_peak = smoothstep_val(19.0f, 29.0f, y) * (1.0f - trail_mtn * 0.90f) * (1.0f - slope_steepness * 0.82f);
+    const auto ridge_rock = color_f(0.30f + noise, 0.25f + noise * 0.7f, 0.33f + noise);
+    const auto peak_snow = color_f(0.84f + noise * 0.3f, 0.89f + noise * 0.3f, 0.95f + noise * 0.2f);
+    const auto ridge_crystal = color_f(0.66f + noise * 0.4f, 0.46f + noise * 0.4f, 0.68f + noise * 0.4f);
+    const auto z5_rock_snow = lerp_color(ridge_rock, peak_snow, clampf(snow_peak, 0.0f, 0.92f));
+    const auto z5_base = lerp_color(z5_rock_snow, ridge_crystal, clampf(smoothstep_val(15.0f, 21.0f, y) * (1.0f - snow_peak) * 0.28f, 0.0f, 0.35f));
     const auto z5_col = lerp_color(z5_base, trail_col, trail_mtn * 0.84f);
 
-    const auto ice_obsidian = color_f(0.10f + noise, 0.18f + noise, 0.28f + noise);
-    const auto ice_glacier = color_f(0.48f + noise, 0.72f + noise, 0.88f + noise);
-    const auto z6_base = lerp_color(ice_obsidian, ice_glacier, clampf(slope_steepness * 1.15f + std::max(0.0f, std::sin(x * 0.05f + z * 0.05f)) * 0.62f, 0.0f, 1.0f));
-    const auto z6_col = lerp_color(z6_base, color_f(0.38f, 0.44f, 0.52f), trail_mtn * 0.65f);
+    // Zone 6: glacial ice terraces + coastal cliff slate
+    const auto ice_obsidian = color_f(0.11f + noise, 0.20f + noise, 0.31f + noise);
+    const auto ice_glacier = color_f(0.54f + noise, 0.78f + noise, 0.93f + noise);
+    const auto z6_base = lerp_color(ice_obsidian, ice_glacier, clampf(slope_steepness * 1.15f + std::max(0.0f, std::sin(x * 0.025f + z * 0.025f)) * 0.62f, 0.0f, 1.0f));
+    const auto z6_col = lerp_color(z6_base, color_f(0.40f, 0.46f, 0.54f), trail_mtn * 0.65f);
 
+    // Zone 7: warm golden WoW beach, wet shoreline pebbles, shallow turquoise shelf
     const float arena_f = get_boss_arena_factor(x, z);
-    const auto arena_stone = color_f(0.38f + cobble_var * 0.6f, 0.34f + cobble_var * 0.6f, 0.30f + cobble_var * 0.5f);
-    const float shore_dark = smoothstep_val(2850.0f, ISLAND_SHORE_RADIUS + 8.0f, r);
-    const auto dark_sand = color_f(0.62f - shore_dark * 0.24f + noise, 0.54f - shore_dark * 0.20f + noise, 0.38f + noise);
-    const auto z7_col = lerp_color(dark_sand, arena_stone, clampf(arena_f * 0.90f + (1.0f - smoothstep_val(2810.0f, 2880.0f, r)) * 0.55f, 0.0f, 1.0f));
-    const auto sea_col = color_f(0.07f, 0.29f, 0.42f);
+    const auto arena_stone = color_f(0.41f + cobble_var * 0.6f, 0.37f + cobble_var * 0.6f, 0.32f + cobble_var * 0.5f);
+    const float shore_wet = smoothstep_val(shore_r - 135.0f, shore_r - 12.0f, r);
+    const auto warm_sand = color_f(0.78f - shore_wet * 0.26f + noise, 0.68f - shore_wet * 0.24f + noise, 0.46f - shore_wet * 0.14f + noise);
+    const auto shallow_sea = color_f(0.14f, 0.52f, 0.62f);
+    const auto z7_land = lerp_color(warm_sand, arena_stone, clampf(arena_f * 0.92f + (1.0f - smoothstep_val(shore_r - 240.0f, shore_r - 120.0f, r)) * 0.45f, 0.0f, 1.0f));
+    const auto z7_col = lerp_color(z7_land, shallow_sea, smoothstep_val(shore_r - 18.0f, shore_r + 36.0f, r));
+    const auto sea_col = color_f(0.06f, 0.28f, 0.44f);
+
+    const float b1 = get_zone_border_radius(536.0f, theta, 1);
+    const float b2 = get_zone_border_radius(1496.0f, theta, 2);
+    const float b3 = get_zone_border_radius(2456.0f, theta, 3);
+    const float b4 = get_zone_border_radius(3416.0f, theta, 4);
+    const float b5 = get_zone_border_radius(4376.0f, theta, 5);
+    const float b6 = get_zone_border_radius(5336.0f, theta, 6);
 
     irr::video::SColor base_col;
     if (r <= SAFE_ZONE_RADIUS) {
         base_col = safe_col;
-    } else if (r < 268.0f) {
-        const auto c0 = lerp_color(safe_col, z1_col, smoothstep_val(SAFE_ZONE_RADIUS, 36.0f, r));
-        base_col = lerp_color(c0, z2_col, smoothstep_val(234.0f, 268.0f, r));
-    } else if (r < 748.0f) {
-        base_col = lerp_color(z2_col, z3_col, smoothstep_val(710.0f, 748.0f, r));
-    } else if (r < 1228.0f) {
-        base_col = lerp_color(z3_col, z4_col, smoothstep_val(1190.0f, 1228.0f, r));
-    } else if (r < 1708.0f) {
-        base_col = lerp_color(z4_col, z5_col, smoothstep_val(1670.0f, 1708.0f, r));
-    } else if (r < 2188.0f) {
-        base_col = lerp_color(z5_col, z6_col, smoothstep_val(2150.0f, 2188.0f, r));
-    } else if (r < 2668.0f) {
-        base_col = lerp_color(z6_col, z7_col, smoothstep_val(2630.0f, 2668.0f, r));
-    } else if (r <= ISLAND_SHORE_RADIUS + 10.0f) {
-        base_col = lerp_color(z7_col, sea_col, smoothstep_val(ISLAND_SHORE_RADIUS - 4.0f, ISLAND_SHORE_RADIUS + 10.0f, r));
+    } else if (r < b1) {
+        const auto c0 = lerp_color(safe_col, z1_col, smoothstep_val(SAFE_ZONE_RADIUS, 72.0f, r));
+        base_col = lerp_color(c0, z2_col, smoothstep_val(b1 - 78.0f, b1, r));
+    } else if (r < b2) {
+        base_col = lerp_color(z2_col, z3_col, smoothstep_val(b2 - 88.0f, b2, r));
+    } else if (r < b3) {
+        base_col = lerp_color(z3_col, z4_col, smoothstep_val(b3 - 88.0f, b3, r));
+    } else if (r < b4) {
+        base_col = lerp_color(z4_col, z5_col, smoothstep_val(b4 - 88.0f, b4, r));
+    } else if (r < b5) {
+        base_col = lerp_color(z5_col, z6_col, smoothstep_val(b5 - 88.0f, b5, r));
+    } else if (r < b6) {
+        base_col = lerp_color(z6_col, z7_col, smoothstep_val(b6 - 88.0f, b6, r));
+    } else if (r <= shore_r + 45.0f) {
+        base_col = lerp_color(z7_col, sea_col, smoothstep_val(shore_r + 8.0f, shore_r + 45.0f, r));
     } else {
         base_col = sea_col;
     }
 
+    // Golden sandy banks & smooth wet riverbeds along rivers
+    const RiverEval rv = get_river_eval(x, z);
+    if (rv.d_norm < 1.95f) {
+        const auto sand_col = rv.swamp ? color_f(0.49f, 0.46f, 0.33f) : color_f(0.80f, 0.72f, 0.50f);
+        const auto pebble_col = rv.swamp ? color_f(0.29f, 0.35f, 0.28f) : color_f(0.44f, 0.50f, 0.48f);
+        const auto deep_col = rv.swamp ? color_f(0.10f, 0.24f, 0.20f) : color_f(0.11f, 0.32f, 0.41f);
+        irr::video::SColor river_col;
+        if (rv.d_norm > 0.96f) {
+            river_col = lerp_color(pebble_col, sand_col, smoothstep_val(0.96f, 1.38f, rv.d_norm));
+        } else {
+            river_col = lerp_color(deep_col, pebble_col, smoothstep_val(0.42f, 0.96f, rv.d_norm));
+        }
+        const float bank_w = 1.0f - smoothstep_val(1.22f, 1.95f, rv.d_norm);
+        base_col = lerp_color(base_col, river_col, bank_w);
+    }
+
+    // Golden sand & pebbles along lake shores
     const LakeEval lk = get_lake_eval(x, z);
-    if (lk.d_norm < 1.32f) {
-        const auto sand_col = lk.swamp ? color_f(0.46f, 0.44f, 0.32f) : color_f(0.76f, 0.70f, 0.50f);
-        const auto pebble_col = lk.swamp ? color_f(0.28f, 0.34f, 0.28f) : color_f(0.42f, 0.48f, 0.46f);
-        const auto deep_col = lk.swamp ? color_f(0.10f, 0.22f, 0.19f) : color_f(0.11f, 0.28f, 0.36f);
+    if (lk.d_norm < 1.38f) {
+        const auto sand_col = lk.swamp ? color_f(0.48f, 0.45f, 0.33f) : color_f(0.81f, 0.73f, 0.51f);
+        const auto pebble_col = lk.swamp ? color_f(0.28f, 0.35f, 0.28f) : color_f(0.44f, 0.51f, 0.49f);
+        const auto deep_col = lk.swamp ? color_f(0.10f, 0.22f, 0.19f) : color_f(0.10f, 0.30f, 0.39f);
         irr::video::SColor lake_col;
         if (lk.d_norm > 0.94f) {
-            lake_col = lerp_color(pebble_col, sand_col, smoothstep_val(0.94f, 1.12f, lk.d_norm));
+            lake_col = lerp_color(pebble_col, sand_col, smoothstep_val(0.94f, 1.15f, lk.d_norm));
         } else {
-            lake_col = lerp_color(deep_col, pebble_col, smoothstep_val(0.45f, 0.94f, lk.d_norm));
+            lake_col = lerp_color(deep_col, pebble_col, smoothstep_val(0.44f, 0.94f, lk.d_norm));
         }
-        const float edge_w = 1.0f - smoothstep_val(1.06f, 1.32f, lk.d_norm);
+        const float edge_w = 1.0f - smoothstep_val(1.08f, 1.38f, lk.d_norm);
         return lerp_color(base_col, lake_col, edge_w);
     }
 
@@ -427,32 +590,32 @@ const std::vector<ZoneSpec>& WorldData::get_zone_specs() {
         {
             1, 1, 5, "steppe_beast", "Тирисфальские холмы", "Степной хищник", "Король грибов",
             80.0f, 10.0f, 4.4f, 2.0f, 1.25f, false, color_f(0.85f, 0.47f, 0.02f),
-            28.0f, 268.0f, 2, 180, {"bunny", "frog", "birb"}, "mushroom_king"
+            56.0f, 536.0f, 2, 180, {"bunny", "frog", "birb"}, "mushroom_king"
         },
         {
             2, 6, 10, "bog_crawler", "Болото", "Болотный ползун", "Топкий прародитель",
             115.0f, 14.0f, 4.4f, 2.15f, 1.30f, false, color_f(0.52f, 0.80f, 0.09f),
-            274.0f, 748.0f, 2, 720, {"frog", "fish", "cactoro", "tribal"}, "fish"
+            548.0f, 1496.0f, 2, 720, {"frog", "fish", "cactoro", "tribal"}, "fish"
         },
         {
             3, 11, 15, "fjord_raider", "Предгорье", "Налётчик предгорий", "Вождь Кровавого Топора",
             155.0f, 17.0f, 4.4f, 2.2f, 1.35f, false, color_f(0.98f, 0.45f, 0.09f),
-            754.0f, 1228.0f, 3, 1050, {"tribal", "orc", "dino", "monkroose"}, "orc_skull"
+            1508.0f, 2456.0f, 3, 1050, {"tribal", "orc", "dino", "monkroose"}, "orc_skull"
         },
         {
             4, 16, 20, "crag_golem", "Драконье Плато", "Страж каньонов", "Демон ущелий",
             210.0f, 21.0f, 4.2f, 2.4f, 1.55f, false, color_f(0.22f, 0.74f, 0.97f),
-            1234.0f, 1708.0f, 3, 1020, {"ninja", "alien", "orc"}, "demon"
+            2468.0f, 3416.0f, 3, 1020, {"ninja", "alien", "orc"}, "demon"
         },
         {
             5, 21, 25, "mountain_dragon", "Грозовые Хребты", "Горный страж", "Владыка вершин",
             195.0f, 24.0f, 4.7f, 9.5f, 1.65f, true, color_f(0.96f, 0.25f, 0.37f),
-            1714.0f, 2188.0f, 3, 980, {"yeti", "blue_demon", "ninja", "alien"}, "demon"
+            3428.0f, 4376.0f, 3, 980, {"yeti", "blue_demon", "ninja", "alien"}, "demon"
         },
         {
             6, 26, 30, "coastal_reaver", "Ледяные Террасы", "Рыцарь льда", "Хранитель Ледяной Короны",
             255.0f, 28.0f, 4.5f, 2.35f, 1.45f, false, color_f(0.18f, 0.83f, 0.75f),
-            2194.0f, 2668.0f, 3, 1020, {"blue_demon", "yeti", "fish"}, "blue_demon"
+            4388.0f, 5336.0f, 3, 1020, {"blue_demon", "yeti", "fish"}, "blue_demon"
         }
     };
     return specs;
@@ -602,7 +765,7 @@ const std::vector<QuestDef>& WorldData::get_quest_defs() {
             "q3_bog_thorns", 3, 6, 10, 2,
             "Колючки гиблой топи",
             "Дальше по тракту лежит Болото. Ожившие кактусы Какторо и крупные жабы заполонили тропы — соберите проклятые иглы для алхимии некроманта.",
-            "Перейдите в Зону 2 (Болото, 274–748 м): убейте 25 Какторо, 20 жаб и соберите 12 проклятых игл с Какторо.",
+            "Перейдите в Зону 2 (Болото, 548–1496 м): убейте 25 Какторо, 20 жаб и соберите 12 проклятых игл с Какторо.",
             {
                 {"kill", {"cactoro"}, 2, 7, 25, 1.0f, "Убить Какторо"},
                 {"kill", {"frog"}, 2, 7, 20, 1.0f, "Убить болотных жаб (Зона 2+)"},
@@ -626,7 +789,7 @@ const std::vector<QuestDef>& WorldData::get_quest_defs() {
             "q5_foothill_beasts", 5, 11, 15, 3,
             "Охота в предгорьях",
             "На террасах Предгорья хозяйничают свирепые динозавры и орочьи отряды. Добудьте трофейные клыки для усиления костяной брони.",
-            "Дойдите до Зоны 3 (Предгорье, 754–1228 м): убейте 24 динозавра, 24 орка и соберите 12 клыков предгорья.",
+            "Дойдите до Зоны 3 (Предгорье, 1508–2456 м): убейте 24 динозавра, 24 орка и соберите 12 клыков предгорья.",
             {
                 {"kill", {"dino"}, 3, 7, 24, 1.0f, "Убить динозавров"},
                 {"kill", {"orc"}, 3, 7, 24, 1.0f, "Убить орков (Зона 3+)"},
@@ -650,7 +813,7 @@ const std::vector<QuestDef>& WorldData::get_quest_defs() {
             "q7_plateau_shadows", 7, 16, 20, 4,
             "Тени Драконьего Плато",
             "На высоком плато затаились скрытные ниндзя и тяжёлые орки-стражи. Прорвите их оборону и захватите теневые клинки.",
-            "Продвиньтесь в Зону 4 (Драконье Плато, 1234–1708 м): убейте 25 ниндзя, 20 орков и соберите 12 знаков тени с ниндзя.",
+            "Продвиньтесь в Зону 4 (Драконье Плато, 2468–3416 м): убейте 25 ниндзя, 20 орков и соберите 12 знаков тени с ниндзя.",
             {
                 {"kill", {"ninja"}, 4, 7, 25, 1.0f, "Убить ниндзя (Зона 4+)"},
                 {"kill", {"orc"}, 4, 7, 20, 1.0f, "Убить орков плато (Зона 4+)"},
@@ -674,7 +837,7 @@ const std::vector<QuestDef>& WorldData::get_quest_defs() {
             "q9_storm_yeti", 9, 21, 25, 5,
             "Морозные стражи перевалов",
             "Грозовые Хребты кишат огромными йети и отрядами разведчиков. Соберите ледяные шкуры и очистите перевал.",
-            "Войдите в Зону 5 (Грозовые Хребты, 1714–2188 м): победите 25 йети, 20 пришельцев и соберите 12 морозных шкур йети.",
+            "Войдите в Зону 5 (Грозовые Хребты, 3428–4376 м): победите 25 йети, 20 пришельцев и соберите 12 морозных шкур йети.",
             {
                 {"kill", {"yeti"}, 5, 7, 25, 1.0f, "Убить йети (Зона 5+)"},
                 {"kill", {"alien"}, 5, 7, 20, 1.0f, "Убить горных пришельцев (Зона 5+)"},
@@ -698,7 +861,7 @@ const std::vector<QuestDef>& WorldData::get_quest_defs() {
             "q11_ice_legion", 11, 26, 30, 6,
             "Легион Ледяных Террас",
             "На подступах к Цитадели стоят отборные синие демоны, йети и глубинные хищники. Прорубите дорогу к последнему кольцу острова.",
-            "В Зоне 6 (Ледяные Террасы, 2194–2668 м): убейте 26 синих демонов, 20 йети и соберите 14 осколков вечного льда.",
+            "В Зоне 6 (Ледяные Террасы, 4388–5336 м): убейте 26 синих демонов, 20 йети и соберите 14 осколков вечного льда.",
             {
                 {"kill", {"blue_demon"}, 6, 7, 26, 1.0f, "Убить синих демонов (Зона 6+)"},
                 {"kill", {"yeti"}, 6, 7, 20, 1.0f, "Убить йети (Зона 6+)"},
@@ -710,7 +873,7 @@ const std::vector<QuestDef>& WorldData::get_quest_defs() {
             "q12_citadel_reckoning", 12, 27, 30, 7,
             "Падение Цитадели",
             "Последний завет некроманта: одолейте верховных боссов и верните Реликвии Ледяной Короны с внешнего Плато Цитадели.",
-            "Отправляйтесь в Зону 7 (Плато Цитадели, 2672+ м) или сражайтесь с боссами зон: убейте 4 боссов и соберите 4 Реликвии Короны.",
+            "Отправляйтесь в Зону 7 (Плато Цитадели, 5344+ м) или сражайтесь с боссами зон: убейте 4 боссов и соберите 4 Реликвии Короны.",
             {
                 {"kill", {"any_boss"}, 1, 7, 4, 1.0f, "Сразить верховных боссов"},
                 {"collect", {"any_boss", "blue_demon", "yeti"}, 6, 7, 4, 0.40f, "Собрать Реликвии Короны (с боссов и элиты Зон 6–7)"}
