@@ -1,3 +1,15 @@
+## Актуальный этап v1.0.33 — раздельные настройки ходьбы и Running_B
+- Репозиторий: annot90-ship-it/Necromant, ветка main; версия 1.0.33.
+- Резервная ветка: backup/v1.0.32-before-per-model-locomotion-restore-20261230.
+- Кодовый commit: fc827d5b9ac84c5445700a18b94270fb5acdaa71.
+- В src/ModelLoader.cpp: walk = только MovementBasic_Walking_A; walk_alt = MovementBasic_Walking_B с fallback Walking_A; run = только MovementBasic_Running_B.
+- В существующем GameWorld.cpp tank и crossbow запрашивают walk_alt; minion и mage запрашивают walk. Это восстанавливает прежний приоритет клипа для танка и арбалетчика и сохраняет A для миньона/мага. GameWorld.cpp не менялся.
+- Ни одна модель, геометрия, текстура или анимационный файл не изменялись.
+- VERSION/README/HISTORY обновлены до 1.0.33.
+- Следующий шаг: проверить Windows x64 Actions и artifact; затем пользователь тестирует походку танка/арбалетчика и ускорение всех четырёх на Running_B. Если бег не включится, отдельно проверить передачу команды run и выбранный диапазон кадров; не менять модели и не трогать скорость без запроса.
+
+---
+
 ## Актуальный этап v1.0.32 — фиксация клипов ходьбы и бега скелетов
 - Репозиторий: annot90-ship-it/Necromant, ветка main; версия 1.0.32.
 - Резервная ветка: backup/v1.0.31-before-skeleton-locomotion-clip-fix-20261230.
