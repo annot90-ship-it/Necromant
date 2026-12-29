@@ -1115,7 +1115,7 @@ void GameWorld::create_sanctuary() {
     }
 
     // Quartermaster Morgain NPC
-    m_minion_assets["mage"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Mage.glb", ModelLoader::skeleton_clips());
+    m_minion_assets["mage"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Mage.bin", ModelLoader::skeleton_clips());
     m_merchant_pos.Y = effective_ground_y(m_merchant_pos.X, m_merchant_pos.Z);
     if (m_minion_assets["mage"].valid) {
         m_merchant_node = m_smgr->addAnimatedMeshSceneNode(m_minion_assets["mage"].mesh);
@@ -1627,7 +1627,7 @@ void GameWorld::create_player() {
     m_minion_assets["minion"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Minion_v2.glb", ModelLoader::skeleton_clips());
     m_minion_assets["tank"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Tank.glb", ModelLoader::skeleton_clips());
     if (!m_minion_assets.count("mage") || !m_minion_assets["mage"].valid) {
-        m_minion_assets["mage"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Mage.glb", ModelLoader::skeleton_clips());
+        m_minion_assets["mage"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Mage.bin", ModelLoader::skeleton_clips());
     }
     m_minion_assets["crossbow"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Crossbowman.glb", ModelLoader::skeleton_clips());
 
