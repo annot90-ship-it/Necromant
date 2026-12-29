@@ -1,7 +1,7 @@
 # Статус разработки — Necromant C++17 / Irrlicht
 
 **Репозиторий:** `annot90-ship-it/Necromant`  
-**Версия:** `1.0.15`  
+**Версия:** `1.0.16`  
 **Основная платформа сборки:** Windows x64.
 
 - [x] C++17 + Irrlicht 1.8.5, загрузка GLTF/GLB/FBX через cgltf/ufbx.

@@ -3597,7 +3597,7 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
     // Right column: Quest Briefing, Objectives, Live Compass Navigation & Rewards (strictly read-only!)
     const int rx = right_p.UpperLeftCorner.X + 14;
     const int rw = right_p.getWidth() - 28;
-    int ry = right_p.UpperLeftCorner.Y + 12;
+    int ry = right_p.UpperLeftCorner.Y + 36;
 
     const irr::core::vector3df ppos = m_world->get_player_pos();
     const irr::core::vector3df qpos = m_world->get_quest_npc_pos();
@@ -3608,9 +3608,9 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
                     "Отменить квест", color_f(0.94f, 0.30f, 0.28f),
                     [this, quest_id = aq.quest_id]() {
                         if (!m_world) return;
+                        m_modal = HudModal::None;
+                        m_quest_log_index = 0;
                         m_world->cancel_quest(quest_id);
-                        const auto& remaining = m_world->get_active_quests();
-                        m_quest_log_index = remaining.empty() ? 0 : clamp_i(m_quest_log_index, 0, static_cast<int>(remaining.size()) - 1);
                     });
         const QuestDef* def = GameWorld::find_quest_def(aq.quest_id);
         if (def) {
@@ -5093,7 +5093,7 @@ void GameHUD::handle_mouse_move(int x, int y) {
         m_world_map_drag_last.set(x, y);
     }
     if (m_lmb_down && m_paperdoll_dragging) {
-        m_paperdoll_spin_deg += static_cast<float>(x - m_last_mouse_x) * 0.85f;
+        m_paperdoll_spin_deg -= static_cast<float>(x - m_last_mouse_x) * 0.85f;
     }
     if (m_lmb_down && m_drag_minion_command_slot >= 0 && !m_drag_minion_command_active) {
         if (std::hypot(static_cast<float>(x - m_minion_command_drag_start_x),
