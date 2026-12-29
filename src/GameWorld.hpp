@@ -416,6 +416,7 @@ public:
     bool pop_quest_open_request();
     bool pop_angler_open_request();
     std::vector<QuestDef> get_available_quests() const;
+    int get_available_quest_count() const;
     const std::vector<ActiveQuestState>& get_active_quests() const { return m_active_quests; }
     bool is_quest_completed(const std::string& quest_id) const;
     int get_quest_npc_marker_state() const; // 0=none, 1=available(!), 2=turn-in(?), 3=active-wip

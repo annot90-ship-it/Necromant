@@ -3502,6 +3502,7 @@ std::string zone_nav_name(int zone_lvl) {
 } // namespace
 
 void GameHUD::render_modal_quest_log(int sw, int sh) {
+    if (!m_world || !m_driver) return;
     const int w = 880, h = 560;
     const int x0 = (sw - w) / 2;
     const int y0 = std::max(8, (sh - h) / 2);
@@ -3519,6 +3520,7 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
               make_rect(x0 + 16, y0 + 50, w - 32, 18), color_f(0.95f, 0.84f, 0.44f), false, true);
 
     const auto& active = m_world->get_active_quests();
+    if (active.empty()) m_quest_log_index = 0;
     const irr::core::recti left_p(x0 + 12, y0 + 72, x0 + 306, y0 + h - 12);
     const irr::core::recti right_p(x0 + 314, y0 + 72, x0 + w - 12, y0 + h - 12);
     draw_panel(left_p, color_f(0.04f, 0.055f, 0.095f, 0.94f), color_f(0.34f, 0.42f, 0.54f), 2);
@@ -3551,18 +3553,25 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
             m_click_zones.push_back(ClickZone{row_r, [this, i]() { m_quest_log_index = i; }, nullptr, nullptr});
         }
     } else {
-        draw_text(m_font_11, "У вас пока нет активных\nзаданий.\n\nПодойдите к Хранителю Заветов\nв Святилище и нажмите ЛКМ,\nчтобы взять квест под ваш\nтекущий уровень.",
-                  make_rect(left_p.UpperLeftCorner.X + 12, left_p.UpperLeftCorner.Y + 46, left_p.getWidth() - 24, 160),
-                  color_f(0.76f, 0.82f, 0.90f));
+        const int empty_x = left_p.UpperLeftCorner.X + 12;
+        const int empty_y = left_p.UpperLeftCorner.Y + 46;
+        const int empty_w = left_p.getWidth() - 24;
+        const irr::video::SColor empty_col = color_f(0.76f, 0.82f, 0.90f);
+        draw_text(m_font_11, "У вас пока нет активных", make_rect(empty_x, empty_y, empty_w, 18), empty_col);
+        draw_text(m_font_11, "заданий.", make_rect(empty_x, empty_y + 20, empty_w, 18), empty_col);
+        draw_text(m_font_11, "Подойдите к Хранителю Заветов", make_rect(empty_x, empty_y + 60, empty_w, 18), empty_col);
+        draw_text(m_font_11, "в Святилище и нажмите ЛКМ,", make_rect(empty_x, empty_y + 80, empty_w, 18), empty_col);
+        draw_text(m_font_11, "чтобы взять квест под ваш", make_rect(empty_x, empty_y + 100, empty_w, 18), empty_col);
+        draw_text(m_font_11, "текущий уровень.", make_rect(empty_x, empty_y + 120, empty_w, 18), empty_col);
     }
 
     // Bottom status card on left showing available quests waiting at Sanctuary
     {
-        const auto avail = m_world->get_available_quests();
+        const int available_count = m_world->get_available_quest_count();
         const irr::core::recti info_r(left_p.UpperLeftCorner.X + 8, left_p.LowerRightCorner.Y - 56, left_p.LowerRightCorner.X - 8, left_p.LowerRightCorner.Y - 8);
         draw_panel(info_r, color_f(0.06f, 0.09f, 0.14f, 0.95f), color_f(0.28f, 0.68f, 0.64f), 1);
         char avb[96];
-        snprintf(avb, sizeof(avb), "Доступно у NPC (ур. %d): %zu", m_world->get_level(), avail.size());
+        snprintf(avb, sizeof(avb), "Доступно у NPC (ур. %d): %d", m_world->get_level(), available_count);
         draw_text(m_font_11, avb, make_rect(info_r.UpperLeftCorner.X + 8, info_r.UpperLeftCorner.Y + 6, info_r.getWidth() - 16, 18), color_f(0.36f, 0.94f, 0.88f));
         draw_text(m_font_11, "Святилище: рядом с Моргрейном", make_rect(info_r.UpperLeftCorner.X + 8, info_r.UpperLeftCorner.Y + 25, info_r.getWidth() - 16, 18), color_f(0.84f, 0.86f, 0.92f));
     }

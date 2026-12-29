@@ -89,7 +89,7 @@ float compute_swim_root_y(float x,
     return std::max(ground_y, surface_root_y);
 }
 
-constexpr float SKELETON_UNIFORM_HEIGHT = 1.95f;
+constexpr float SKELETON_UNIFORM_HEIGHT = 2.0f;
 
 irr::core::vector3df compose_model_rotation(float facing_yaw_deg,
                                             const SkinnedModelAsset& asset,
@@ -1645,7 +1645,7 @@ void GameWorld::create_player() {
         m_player_anim = m_smgr->addAnimatedMeshSceneNode(m_necro_asset.mesh, m_player_visual);
         if (m_player_anim) {
             const ModelAdjustment adj = get_model_adjustment("necromancer");
-            m_player_base_scale = (2.05f / std::max(0.1f, m_necro_asset.height)) * adj.scale;
+            m_player_base_scale = (1.70f / std::max(0.1f, m_necro_asset.height)) * adj.scale;
             m_player_base_y = model_ground_offset(m_necro_asset, m_player_base_scale, adj) + adj.ground_offset;
             m_player_anim->setScale(irr::core::vector3df(m_player_base_scale));
             m_player_anim->setPosition(irr::core::vector3df(0.0f, m_player_base_y, 0.0f));
@@ -6173,6 +6173,20 @@ bool GameWorld::is_quest_completed(const std::string& quest_id) const {
     return std::find(m_completed_quests.begin(), m_completed_quests.end(), quest_id) != m_completed_quests.end();
 }
 
+int GameWorld::get_available_quest_count() const {
+    int count = 0;
+    for (const auto& q : WorldData::get_quest_defs()) {
+        if (m_player_level < q.min_level || m_player_level > q.max_level) continue;
+        if (is_quest_completed(q.id)) continue;
+        bool active = false;
+        for (const auto& aq : m_active_quests) {
+            if (aq.quest_id == q.id) { active = true; break; }
+        }
+        if (!active) ++count;
+    }
+    return count;
+}
+
 std::vector<QuestDef> GameWorld::get_available_quests() const {
     std::vector<QuestDef> out;
     for (const auto& q : WorldData::get_quest_defs()) {
@@ -6194,7 +6208,7 @@ int GameWorld::get_quest_npc_marker_state() const {
     for (const auto& aq : m_active_quests) {
         if (aq.ready_to_turn_in) return 2;
     }
-    if (!get_available_quests().empty()) return 1;
+    if (get_available_quest_count() > 0) return 1;
     if (!m_active_quests.empty()) return 3;
     return 0;
 }
