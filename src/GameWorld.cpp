@@ -522,44 +522,70 @@ void GameWorld::create_ocean_and_lakes() {
     if (!m_smgr || !m_driver) return;
     m_water_tex = make_procedural_texture(m_driver, "water_ripple", 256, true);
 
-    // Ocean ring disc
+    // Coast-following ocean band split into 8 frustum-culled sectors.
+    // Swimming still starts at shore_r - 36m; the visible surface overlaps 1m onto the beach.
     {
-        auto* obuf = new irr::scene::SMeshBuffer();
-        const int segs = 128;
-        const float r = 8000.0f;
+        constexpr int ocean_segments = 320;
+        constexpr int ocean_sectors = 8;
+        constexpr int segs_per_sector = ocean_segments / ocean_sectors;
+        constexpr float inner_overlap = 37.0f;
+        constexpr float outer_extent = 360.0f;
         const irr::video::SColor oc(215, 22, 110, 160);
-        obuf->Vertices.push_back(irr::video::S3DVertex(0, 0, 0, 0, 1, 0, oc, 0, 0));
-        for (int i = 0; i <= segs; ++i) {
-            const float a = (static_cast<float>(i % segs) / static_cast<float>(segs)) * TAU_F;
-            const float px = std::cos(a) * r;
-            const float pz = std::sin(a) * r;
-            obuf->Vertices.push_back(irr::video::S3DVertex(px, 0, pz, 0, 1, 0, oc, px * 0.015f, pz * 0.015f));
-        }
-        for (int i = 0; i < segs; ++i) {
-            obuf->Indices.push_back(0);
-            obuf->Indices.push_back(static_cast<irr::u16>(i + 2));
-            obuf->Indices.push_back(static_cast<irr::u16>(i + 1));
-        }
-        obuf->recalculateBoundingBox();
-        obuf->Material.Lighting = true;
-        obuf->Material.FogEnable = true;
-        obuf->Material.BackfaceCulling = false;
-        obuf->Material.ColorMaterial = irr::video::ECM_DIFFUSE_AND_AMBIENT;
-        obuf->Material.MaterialType = irr::video::EMT_TRANSPARENT_VERTEX_ALPHA;
-        obuf->Material.setTexture(0, m_water_tex);
 
-        auto* omesh = new irr::scene::SMesh();
-        omesh->addMeshBuffer(obuf);
-        omesh->recalculateBoundingBox();
-        omesh->setHardwareMappingHint(irr::scene::EHM_STATIC);
-        obuf->drop();
+        for (int sec = 0; sec < ocean_sectors; ++sec) {
+            auto* obuf = new irr::scene::SMeshBuffer();
+            const int stride = segs_per_sector + 1;
 
-        irr::scene::IMeshSceneNode* onode = m_smgr->addMeshSceneNode(omesh);
-        omesh->drop();
-        if (onode) {
-            onode->setPosition(irr::core::vector3df(0.0f, -0.35f, 0.0f));
-            onode->setAutomaticCulling(irr::scene::EAC_OFF);
-            m_water_nodes.push_back(onode);
+            for (int ring = 0; ring < 2; ++ring) {
+                for (int ls = 0; ls <= segs_per_sector; ++ls) {
+                    const int si = sec * segs_per_sector + ls;
+                    const float a = (static_cast<float>(si) / static_cast<float>(ocean_segments)) * TAU_F;
+                    const float shore_r = WorldData::get_shore_radius(a);
+                    const float r = (ring == 0)
+                        ? std::max(1.0f, shore_r - inner_overlap)
+                        : shore_r + outer_extent;
+                    const float px = std::cos(a) * r;
+                    const float pz = std::sin(a) * r;
+                    obuf->Vertices.push_back(irr::video::S3DVertex(
+                        px, 0.0f, pz, 0, 1, 0, oc, px * 0.015f, pz * 0.015f
+                    ));
+                }
+            }
+
+            for (int ls = 0; ls < segs_per_sector; ++ls) {
+                const irr::u16 a = static_cast<irr::u16>(ls);
+                const irr::u16 b = static_cast<irr::u16>(stride + ls);
+                const irr::u16 c = static_cast<irr::u16>(stride + ls + 1);
+                const irr::u16 d = static_cast<irr::u16>(ls + 1);
+                obuf->Indices.push_back(a);
+                obuf->Indices.push_back(d);
+                obuf->Indices.push_back(b);
+                obuf->Indices.push_back(b);
+                obuf->Indices.push_back(d);
+                obuf->Indices.push_back(c);
+            }
+
+            obuf->recalculateBoundingBox();
+            obuf->Material.Lighting = true;
+            obuf->Material.FogEnable = true;
+            obuf->Material.BackfaceCulling = false;
+            obuf->Material.ColorMaterial = irr::video::ECM_DIFFUSE_AND_AMBIENT;
+            obuf->Material.MaterialType = irr::video::EMT_TRANSPARENT_VERTEX_ALPHA;
+            obuf->Material.setTexture(0, m_water_tex);
+
+            auto* omesh = new irr::scene::SMesh();
+            omesh->addMeshBuffer(obuf);
+            omesh->recalculateBoundingBox();
+            omesh->setHardwareMappingHint(irr::scene::EHM_STATIC);
+            obuf->drop();
+
+            irr::scene::IMeshSceneNode* onode = m_smgr->addMeshSceneNode(omesh);
+            omesh->drop();
+            if (onode) {
+                onode->setPosition(irr::core::vector3df(0.0f, -0.35f, 0.0f));
+                onode->setAutomaticCulling(irr::scene::EAC_BOX);
+                m_water_nodes.push_back(onode);
+            }
         }
     }
 
@@ -569,7 +595,7 @@ void GameWorld::create_ocean_and_lakes() {
         auto* lbuf = new irr::scene::SMeshBuffer();
         const int segs = 40;
         const int rings = 3;
-        const float max_d = 1.03f;
+        const float max_d = 1.04f;
         const float cs = std::cos(lk.rot);
         const float sn = std::sin(lk.rot);
         const irr::video::SColor wcol = lk.swamp
@@ -631,13 +657,36 @@ void GameWorld::create_ocean_and_lakes() {
         lmesh->drop();
         if (lnode) {
             lnode->setPosition(irr::core::vector3df(lk.cx, lk.water_y, lk.cz));
+            lnode->setAutomaticCulling(irr::scene::EAC_BOX);
             m_water_nodes.push_back(lnode);
         }
     }
 
-    // 4 winding WoW-style river ribbons split into frustum-culled chunks
+    // 4 winding river ribbons stop where their channel reaches the existing ocean boundary.
     const auto& rivers = WorldData::get_rivers();
     for (const auto& rv : rivers) {
+        float river_mesh_end = rv.r_end;
+        float previous_r = rv.r_start;
+        constexpr int coast_scan_steps = 256;
+        for (int step = 1; step <= coast_scan_steps; ++step) {
+            const float scan_r = lerpf(rv.r_start, rv.r_end,
+                static_cast<float>(step) / static_cast<float>(coast_scan_steps));
+            const float scan_angle = WorldData::get_river_angle(rv, scan_r);
+            if (scan_r >= WorldData::get_shore_radius(scan_angle) - 36.0f) {
+                float lo = previous_r;
+                float hi = scan_r;
+                for (int refine = 0; refine < 18; ++refine) {
+                    const float mid = (lo + hi) * 0.5f;
+                    const float mid_angle = WorldData::get_river_angle(rv, mid);
+                    if (mid >= WorldData::get_shore_radius(mid_angle) - 36.0f) hi = mid;
+                    else lo = mid;
+                }
+                river_mesh_end = hi;
+                break;
+            }
+            previous_r = scan_r;
+        }
+
         constexpr int len_segs = 180;
         constexpr int cross_segs = 2;
         constexpr int river_chunks = 4;
@@ -652,7 +701,7 @@ void GameWorld::create_ocean_and_lakes() {
             for (int l_off = 0; l_off <= seg_count; ++l_off) {
                 const int li = li_start + l_off;
                 const float lt = static_cast<float>(li) / static_cast<float>(len_segs);
-                const float rr = lerpf(rv.r_start, rv.r_end, lt);
+                const float rr = lerpf(rv.r_start, river_mesh_end, lt);
                 const float ang = WorldData::get_river_angle(rv, rr);
                 const float hw = WorldData::get_river_half_width(rv, rr) * 1.06f;
                 const float wy = WorldData::get_river_water_y(rr);
@@ -3605,19 +3654,46 @@ void GameWorld::update_minions(float delta) {
 void GameWorld::update_enemies_and_culling(float delta) {
     (void)delta;
 
-    // 1. Nature spatial grid culling (32m cells -> check +/-2 cells around player)
+    // 1. Nature spatial culling: trees and rocks use the same view-cone + nearest-visible cap pattern as mobs.
     for (uint32_t idx : m_visible_nature_indices) {
         NaturePlacement& np = m_nature[idx];
-        const float dx = np.x - m_player_pos.X;
-        const float dz = np.z - m_player_pos.Z;
-        if (dx * dx + dz * dz > np.cull_dist_sq && np.node) {
-            np.node->setVisible(false);
-        }
+        if (np.node) np.node->setVisible(false);
     }
     m_visible_nature_indices.clear();
 
     const int32_t ncx = static_cast<int32_t>(std::floor(m_player_pos.X / 32.0f));
     const int32_t ncz = static_cast<int32_t>(std::floor(m_player_pos.Z / 32.0f));
+    const float nature_yaw = m_cam_yaw + m_orbit_offset_yaw;
+    const float nature_fx = std::sin(nature_yaw);
+    const float nature_fz = std::cos(nature_yaw);
+
+    struct NatureVisCand {
+        uint32_t idx;
+        float d_sq;
+    };
+    std::vector<NatureVisCand> tree_candidates;
+    std::vector<NatureVisCand> rock_candidates;
+
+    auto show_nature = [&](uint32_t idx) {
+        NaturePlacement& np = m_nature[idx];
+        if (!np.node && m_smgr) {
+            auto it_as = m_nature_assets.find(np.asset_id);
+            if (it_as != m_nature_assets.end() && it_as->second.valid) {
+                np.node = m_smgr->addMeshSceneNode(it_as->second.mesh);
+                if (np.node) {
+                    np.node->setPosition(irr::core::vector3df(np.x, np.y, np.z));
+                    np.node->setRotation(irr::core::vector3df(0.0f, np.rot_y_deg, 0.0f));
+                    np.node->setScale(irr::core::vector3df(np.scale));
+                    np.node->setAutomaticCulling(irr::scene::EAC_BOX);
+                }
+            }
+        }
+        if (np.node) {
+            np.node->setVisible(true);
+            m_visible_nature_indices.push_back(idx);
+        }
+    };
+
     for (int32_t dz = -2; dz <= 2; ++dz) {
         for (int32_t dx = -2; dx <= 2; ++dx) {
             const int64_t key = (static_cast<int64_t>(ncx + dx) << 32) | static_cast<uint32_t>(ncz + dz);
@@ -3627,25 +3703,40 @@ void GameWorld::update_enemies_and_culling(float delta) {
                 NaturePlacement& np = m_nature[idx];
                 const float ddx = np.x - m_player_pos.X;
                 const float ddz = np.z - m_player_pos.Z;
-                if (ddx * ddx + ddz * ddz <= np.cull_dist_sq) {
-                    if (!np.node && m_smgr) {
-                        auto it_as = m_nature_assets.find(np.asset_id);
-                        if (it_as != m_nature_assets.end() && it_as->second.valid) {
-                            np.node = m_smgr->addMeshSceneNode(it_as->second.mesh);
-                            if (np.node) {
-                                np.node->setPosition(irr::core::vector3df(np.x, np.y, np.z));
-                                np.node->setRotation(irr::core::vector3df(0.0f, np.rot_y_deg, 0.0f));
-                                np.node->setScale(irr::core::vector3df(np.scale));
-                            }
-                        }
-                    }
-                    if (np.node) {
-                        np.node->setVisible(true);
-                        m_visible_nature_indices.push_back(idx);
-                    }
+                const float d_sq = ddx * ddx + ddz * ddz;
+                if (d_sq > np.cull_dist_sq) continue;
+
+                const bool is_tree = (np.asset_id.find("Tree") != std::string::npos ||
+                                      np.asset_id.rfind("Pine_", 0) == 0);
+                const bool is_rock = (np.asset_id.rfind("Rock_", 0) == 0);
+                if (is_tree || is_rock) {
+                    const float dist = std::sqrt(std::max(0.0001f, d_sq));
+                    const float fwd_dot = (ddx * nature_fx + ddz * nature_fz) / dist;
+                    if (d_sq > 144.0f && fwd_dot < -0.15f) continue;
+                    NatureVisCand cand{idx, d_sq};
+                    if (is_tree) tree_candidates.push_back(cand);
+                    else rock_candidates.push_back(cand);
+                } else {
+                    show_nature(idx);
                 }
             }
         }
+    }
+
+    std::sort(tree_candidates.begin(), tree_candidates.end(), [](const NatureVisCand& a, const NatureVisCand& b) {
+        return a.d_sq < b.d_sq;
+    });
+    std::sort(rock_candidates.begin(), rock_candidates.end(), [](const NatureVisCand& a, const NatureVisCand& b) {
+        return a.d_sq < b.d_sq;
+    });
+
+    constexpr size_t MAX_VISIBLE_NATURE_TREES = 7;
+    constexpr size_t MAX_VISIBLE_NATURE_ROCKS = 7;
+    for (size_t i = 0; i < std::min(tree_candidates.size(), MAX_VISIBLE_NATURE_TREES); ++i) {
+        show_nature(tree_candidates[i].idx);
+    }
+    for (size_t i = 0; i < std::min(rock_candidates.size(), MAX_VISIBLE_NATURE_ROCKS); ++i) {
+        show_nature(rock_candidates[i].idx);
     }
 
     // 2. Enemy spatial + view-cone culling & visible cap (keeps primitive count <= ~90K)
