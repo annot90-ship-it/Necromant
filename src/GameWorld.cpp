@@ -3267,11 +3267,15 @@ void GameWorld::update_minions(float delta) {
                 if (!tgt.dead) {
                     const bool m_crit = (u.crit_chance > 0.0f && randf01() < u.crit_chance);
                     const float eff_hit = u.damage * (m_crit ? m_crit_damage_mult : 1.0f);
+                    const irr::core::vector3df facing(std::sin(u.model_yaw), 0.0f, std::cos(u.model_yaw));
+                    const irr::core::vector3df weapon_right(std::cos(u.model_yaw), 0.0f, -std::sin(u.model_yaw));
                     if (u.unit_type == "mage") {
-                        spawn_minion_proj(u.pos + irr::core::vector3df(0, 0.92f, 0), tgt.pos + irr::core::vector3df(0, 0.85f, 0), color_f(0.75f, 0.52f, 0.99f), false, u.pending_target_idx, eff_hit);
+                        const irr::core::vector3df wand_tip = u.pos + facing * 0.48f + weapon_right * 0.22f + irr::core::vector3df(0, 1.12f, 0);
+                        spawn_minion_proj(wand_tip, tgt.pos + irr::core::vector3df(0, 0.85f, 0), color_f(0.75f, 0.52f, 0.99f), false, u.pending_target_idx, eff_hit);
                         if (m_audio && !m_audio->play_custom_sound("skeleton_mage.cast")) m_audio->play_minion_hit(true);
                     } else if (u.unit_type == "crossbow") {
-                        spawn_minion_proj(u.pos + irr::core::vector3df(0, 0.92f, 0), tgt.pos + irr::core::vector3df(0, 0.85f, 0), color_f(0.18f, 0.88f, 0.72f), true, u.pending_target_idx, eff_hit);
+                        const irr::core::vector3df crossbow_muzzle = u.pos + facing * 0.62f + irr::core::vector3df(0, 1.08f, 0);
+                        spawn_minion_proj(crossbow_muzzle, tgt.pos + irr::core::vector3df(0, 0.85f, 0), color_f(0.18f, 0.88f, 0.72f), true, u.pending_target_idx, eff_hit);
                         if (m_audio && !m_audio->play_custom_sound("skeleton_crossbow.shot")) m_audio->play_bolt_shot();
                     } else if (u.pos.getDistanceFrom(tgt.pos) <= u.attack_range + 1.35f) {
                         damage_enemy(u.pending_target_idx, eff_hit, 1, m_crit);
