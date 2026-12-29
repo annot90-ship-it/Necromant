@@ -7034,6 +7034,38 @@ void GameWorld::apply_melee_attack_pose(MinionUnit& u, float norm_progress) {
     }
 
     if (root_j) root_j->updateAbsolutePositionOfAllChildren();
+
+    const float weapon_wind_end = is_tank ? 0.38f : (alt_combo ? 0.34f : 0.36f);
+    const float weapon_hit_end = is_tank ? 0.58f : (alt_combo ? 0.58f : 0.56f);
+    const float weapon_follow_end = is_tank ? 0.74f : 0.72f;
+    float weapon_align = 0.0f;
+    if (p >= weapon_wind_end && p < weapon_hit_end) {
+        weapon_align = ease_in_fast((p - weapon_wind_end) / (weapon_hit_end - weapon_wind_end));
+    } else if (p >= weapon_hit_end && p < weapon_follow_end) {
+        weapon_align = 1.0f;
+    } else if (p >= weapon_follow_end) {
+        weapon_align = 1.0f - smooth_t((p - weapon_follow_end) / (1.0f - weapon_follow_end));
+    }
+
+    if (weapon_align > 0.0001f) {
+        const char* weapon_name = is_tank ? "Equipped_Weapon_BattleAxe" : "Equipped_Weapon_Sword";
+        auto* weapon_node = u.anim_node->getJointNode(weapon_name);
+        auto* weapon_slot = u.anim_node->getJointNode("handslot.r");
+        if (weapon_node && weapon_slot) {
+            irr::core::vector3df weapon_forward(0.0f, 0.0f, -1.0f);
+            weapon_node->getAbsoluteTransformation().rotateVect(weapon_forward);
+            weapon_forward.Y = 0.0f;
+            if (weapon_forward.getLengthSQ() > 0.0001f) {
+                weapon_forward.normalize();
+                const irr::core::vector3df actor_forward(std::sin(u.model_yaw), 0.0f, std::cos(u.model_yaw));
+                const float yaw_error = std::atan2(weapon_forward.dotProduct(actor_right),
+                                                   weapon_forward.dotProduct(actor_forward));
+                rotate_bone_around_world_axis(weapon_slot, actor_up,
+                                              -yaw_error * (180.0f / PI_F) * weapon_align);
+                weapon_slot->updateAbsolutePositionOfAllChildren();
+            }
+        }
+    }
 }
 
 irr::scene::IMesh* GameWorld::create_raft_mesh() {
