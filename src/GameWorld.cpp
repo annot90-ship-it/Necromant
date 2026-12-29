@@ -3675,7 +3675,17 @@ void GameWorld::update_minions(float delta) {
         }
         const bool has_requested_clip = u_asset.valid && u_asset.clips.count(requested_clip) > 0;
         if (u.anim_node) {
-            if (melee_swing_active) {
+            if (melee_swing_active && u.unit_type == "minion") {
+                // Minion strikes are authored clips; keep the frame in step with the gameplay swing timer.
+                u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y + swim_bob, 0.0f));
+                if (u.swim_joint_active) clear_swim_bone_pose(u.anim_node, u.swim_joint_active);
+                const std::string strike = (u.attack_combo_step & 1) ? "attack2" : "attack";
+                play_minion_clip(u, strike, 0.0f);
+                const auto strike_it = u_asset.clips.find(strike);
+                if (strike_it != u_asset.clips.end()) {
+                    u.anim_node->setCurrentFrame(lerpf(strike_it->second.start_frame, strike_it->second.end_frame, melee_norm));
+                }
+            } else if (melee_swing_active) {
                 u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y + swim_bob, 0.0f));
                 apply_melee_attack_pose(u, melee_norm);
                 u.swim_joint_active = true;

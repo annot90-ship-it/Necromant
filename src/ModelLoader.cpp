@@ -328,6 +328,7 @@ const std::vector<ClipRequest>& ModelLoader::skeleton_clips() {
         {"walk_alt", {"MovementBasic_Walking_B", "MovementBasic_Walking_A", "Walk", "Walking"}, true},
         {"run", {"MovementBasic_Running_A", "MovementBasic_Running_B", "Run", "Running"}, true},
         {"attack", {"Weapon_Attack_Slash", "Weapon_Attack_Overhead", "Attack", "Attack1", "Melee", "Strike", "Slash", "Swing", "Bite", "Punch"}, false},
+        {"attack2", {"Weapon_Attack_Thrust"}, false},
         {"attack_ranged", {"Weapon_Attack_Ranged", "RangedAttack", "Shoot", "Bow", "Projectile"}, false},
         {"hit", {"General_Hit_A", "General_Hit_B", "Hit", "Hurt", "Damage"}, false},
         {"spawn", {"General_Spawn_Ground", "General_Spawn_Air", "Spawn", "Weapon_Ready"}, false},
