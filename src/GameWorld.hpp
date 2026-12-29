@@ -59,8 +59,8 @@ struct MinionUnit {
     float base_damage = 22.0f;
     float attack_range = 2.1f;
     float attack_interval = 1.25f;
-    float move_speed = 7.6f;
-    float run_speed = 11.8f;
+    float move_speed = 3.8f;
+    float run_speed = 5.9f;
     float attack_cooldown = 0.0f;
     float action_lock_timer = 0.0f;
     float windup_timer = 0.0f;
