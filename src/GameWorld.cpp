@@ -498,8 +498,8 @@ void GameWorld::create_ocean_and_lakes() {
     const auto& lakes = WorldData::get_lakes();
     for (const auto& lk : lakes) {
         auto* lbuf = new irr::scene::SMeshBuffer();
-        const int segs = 64;
-        const int rings = 8;
+        const int segs = 80;
+        const int rings = 9;
         const float max_d = 1.03f;
         const float cs = std::cos(lk.rot);
         const float sn = std::sin(lk.rot);
@@ -512,7 +512,11 @@ void GameWorld::create_ocean_and_lakes() {
             const float d_norm = (static_cast<float>(r_idx) / static_cast<float>(rings)) * max_d;
             for (int s_idx = 0; s_idx < stride; ++s_idx) {
                 const float ang = (static_cast<float>(s_idx % segs) / static_cast<float>(segs)) * TAU_F;
-                const float wobble = 1.0f + std::sin(ang * 3.0f + lk.rot * 2.0f) * 0.09f + std::cos(ang * 5.0f - lk.rot) * 0.05f;
+                const float wobble = 1.0f + std::sin(ang * 3.0f + lk.rot * 2.0f) * 0.10f +
+                                     std::cos(ang * 5.0f - lk.rot) * 0.065f +
+                                     std::sin(ang * 7.0f + lk.rot * 1.3f) * 0.045f +
+                                     std::cos(ang * 2.0f + lk.rot * 0.6f) * 0.035f +
+                                     std::sin(ang * 11.0f - lk.rot * 1.7f) * 0.018f;
                 const float r_eff = d_norm * wobble;
                 const float lx = std::cos(ang) * r_eff * lk.rx;
                 const float lz = std::sin(ang) * r_eff * lk.rz;
