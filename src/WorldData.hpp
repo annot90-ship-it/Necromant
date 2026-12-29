@@ -14,6 +14,7 @@ constexpr float ISLAND_SHORE_RADIUS = 5832.0f;
 constexpr float ARENA_RADIUS = 5792.0f;
 constexpr int MAX_ARMY = 18;
 constexpr int TERRAIN_SEGMENTS = 320;
+constexpr int WATER_SUBDIV = 3;
 
 struct LakeSpec {
     std::string name;
@@ -176,6 +177,8 @@ public:
     static float get_height_at(float x, float z);
     static float get_mesh_ground_height(float x, float z);
     static float get_terrain_height(float x, float z);
+    static bool is_water_cell(int ri, int si);
+    static irr::core::vector3df get_cell_vertex(int ri, int si, int i, int j);
     static irr::core::vector3df get_terrain_normal_at(float x, float z);
     static float ground_height_at(float x, float z);
     static irr::video::SColor get_biome_color(float r, float x, float z, float y, float slope_steepness = 0.0f);

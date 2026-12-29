@@ -368,13 +368,7 @@ void GameWorld::create_terrain_mesh() {
     buf->Vertices.reallocate(static_cast<irr::u32>(ring_count * stride));
 
     const float ao_step = 7.5f;
-    for (int ri = 0; ri < ring_count; ++ri) {
-        const float r = radii[static_cast<size_t>(ri)];
-        for (int si = 0; si < stride; ++si) {
-            const float angle = (static_cast<float>(si % segs) / static_cast<float>(segs)) * TAU_F;
-            const float x = std::cos(angle) * r;
-            const float z = std::sin(angle) * r;
-            const float y = WorldData::get_height_at(x, z);
+    auto make_vertex = [ao_step](float x, float y, float z, float r) {
             const irr::core::vector3df nrm = WorldData::get_terrain_normal_at(x, z);
             const float slope_steep = clampf(1.0f - nrm.Y, 0.0f, 1.0f);
 
@@ -394,12 +388,20 @@ void GameWorld::create_terrain_mesh() {
                 static_cast<irr::u32>(clampi(static_cast<int>(bc.getGreen() * ao_mult), 0, 255)),
                 static_cast<irr::u32>(clampi(static_cast<int>(bc.getBlue() * ao_mult), 0, 255))
             );
-            buf->Vertices.push_back(irr::video::S3DVertex(
+            return irr::video::S3DVertex(
                 irr::core::vector3df(x, y, z),
                 nrm,
                 lit,
                 irr::core::vector2df(x * 0.006f * 88.0f, z * 0.006f * 88.0f)
-            ));
+            );
+    };
+    for (int ri = 0; ri < ring_count; ++ri) {
+        const float r = radii[static_cast<size_t>(ri)];
+        for (int si = 0; si < stride; ++si) {
+            const float angle = (static_cast<float>(si % segs) / static_cast<float>(segs)) * TAU_F;
+            const float x = std::cos(angle) * r;
+            const float z = std::sin(angle) * r;
+            buf->Vertices.push_back(make_vertex(x, WorldData::get_height_at(x, z), z, r));
         }
     }
 
@@ -409,6 +411,8 @@ void GameWorld::create_terrain_mesh() {
             const irr::u16 b = static_cast<irr::u16>((ri + 1) * stride + si);
             const irr::u16 c = static_cast<irr::u16>((ri + 1) * stride + (si + 1));
             const irr::u16 d = static_cast<irr::u16>(ri * stride + (si + 1));
+
+            if (WorldData::is_water_cell(ri, si)) continue; // строится подробно ниже
 
             // Left-handed clockwise winding from above (+Y normal)
             if (ri > 0) {
@@ -438,6 +442,40 @@ void GameWorld::create_terrain_mesh() {
 
     auto* mesh = new irr::scene::SMesh();
     mesh->addMeshBuffer(buf);
+
+    // Подробные ячейки вдоль рек и озёр: отдельные буферы из-за 16-битных индексов
+    const int n = WATER_SUBDIV;
+    irr::scene::SMeshBuffer* wb = nullptr;
+    for (int ri = 1; ri < ring_count - 1; ++ri) {
+        for (int si = 0; si < segs; ++si) {
+            if (!WorldData::is_water_cell(ri, si)) continue;
+            if (!wb || wb->Vertices.size() + (n + 1) * (n + 1) > 60000) {
+                if (wb) wb->recalculateBoundingBox();
+                wb = new irr::scene::SMeshBuffer();
+                wb->Material = buf->Material;
+                mesh->addMeshBuffer(wb);
+                wb->drop();
+            }
+            const int base = static_cast<int>(wb->Vertices.size());
+            for (int i = 0; i <= n; ++i) {
+                for (int j = 0; j <= n; ++j) {
+                    const irr::core::vector3df p = WorldData::get_cell_vertex(ri, si, i, j);
+                    wb->Vertices.push_back(make_vertex(p.X, p.Y, p.Z, std::sqrt(p.X * p.X + p.Z * p.Z)));
+                }
+            }
+            for (int i = 0; i < n; ++i) {
+                for (int j = 0; j < n; ++j) {
+                    const irr::u16 a = static_cast<irr::u16>(base + i * (n + 1) + j);
+                    const irr::u16 b = static_cast<irr::u16>(a + n + 1);
+                    const irr::u16 c = static_cast<irr::u16>(b + 1);
+                    const irr::u16 d = static_cast<irr::u16>(a + 1);
+                    wb->Indices.push_back(a); wb->Indices.push_back(d); wb->Indices.push_back(b);
+                    wb->Indices.push_back(b); wb->Indices.push_back(d); wb->Indices.push_back(c);
+                }
+            }
+        }
+    }
+    if (wb) wb->recalculateBoundingBox();
     mesh->recalculateBoundingBox();
     mesh->setHardwareMappingHint(irr::scene::EHM_STATIC);
     buf->drop();
@@ -570,7 +608,7 @@ void GameWorld::create_ocean_and_lakes() {
     const auto& rivers = WorldData::get_rivers();
     for (const auto& rv : rivers) {
         auto* rbuf = new irr::scene::SMeshBuffer();
-        const int len_segs = 300;
+        const int len_segs = 700;
         const int cross_segs = 6;
         const int stride = cross_segs + 1;
         for (int li = 0; li <= len_segs; ++li) {

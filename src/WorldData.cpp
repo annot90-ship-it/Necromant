@@ -92,7 +92,9 @@ float WorldData::get_zone_border_radius(float base_r, float theta, int zone_idx)
 float WorldData::get_river_angle(const RiverSpec& rv, float r) {
     const float drift = std::sin(r * rv.meander_freq + rv.phase) * rv.meander_amp +
                         std::sin(r * rv.meander_freq * 2.15f - rv.phase * 0.7f) * (rv.meander_amp * 0.34f);
-    return rv.base_angle + drift;
+    const float bends = (std::sin(r * 0.0105f + rv.phase * 2.3f) * 26.0f + std::sin(r * 0.023f - rv.phase) * 10.0f) *
+                        smoothstep_val(rv.r_start, rv.r_start + 300.0f, r) / std::max(120.0f, r);
+    return rv.base_angle + drift + bends;
 }
 
 float WorldData::get_river_half_width(const RiverSpec& rv, float r) {
@@ -100,7 +102,8 @@ float WorldData::get_river_half_width(const RiverSpec& rv, float r) {
     const float estuary = smoothstep_val(0.84f, 1.0f, t) * 42.0f;
     const float head_open = smoothstep_val(rv.r_start, rv.r_start + 110.0f, r);
     const float channel_width = lerpf(rv.width_start * 0.42f, lerpf(rv.width_start, rv.width_end, t), head_open);
-    return channel_width + estuary;
+    const float uneven = 1.0f + std::sin(r * 0.0137f + rv.phase) * 0.17f + std::sin(r * 0.031f - rv.phase * 1.9f) * 0.09f;
+    return channel_width * uneven + estuary;
 }
 
 float WorldData::get_river_water_y(float r) {
@@ -232,6 +235,59 @@ float WorldData::get_height_at(float x, float z) {
     return ground_height_at(x, z);
 }
 
+bool WorldData::is_water_cell(int ri, int si) {
+    static const std::vector<char> cells = [] {
+        const auto& radii = get_terrain_ring_radii();
+        const int rings = static_cast<int>(radii.size()) - 1;
+        std::vector<char> out(static_cast<size_t>(rings * TERRAIN_SEGMENTS), 0);
+        for (int i = 1; i < rings; ++i) {
+            for (int j = 0; j < TERRAIN_SEGMENTS; ++j) {
+                for (int k = 0; k < 49; ++k) {
+                    const float r = lerpf(radii[static_cast<size_t>(i)], radii[static_cast<size_t>(i + 1)], (k / 7) / 6.0f);
+                    const float a = (static_cast<float>(j) + (k % 7) / 6.0f) / TERRAIN_SEGMENTS * TAU_F;
+                    const float x = std::cos(a) * r, z = std::sin(a) * r;
+                    if (get_river_eval(x, z).d_norm < 1.25f || get_lake_eval(x, z).d_norm < 1.15f) {
+                        out[static_cast<size_t>(i * TERRAIN_SEGMENTS + j)] = 1;
+                        break;
+                    }
+                }
+            }
+        }
+        return out;
+    }();
+    const int rings = static_cast<int>(get_terrain_ring_radii().size()) - 1;
+    if (ri < 0 || ri >= rings) return false;
+    const int j = (si + TERRAIN_SEGMENTS) % TERRAIN_SEGMENTS;
+    return cells[static_cast<size_t>(ri * TERRAIN_SEGMENTS + j)] != 0;
+}
+
+irr::core::vector3df WorldData::get_cell_vertex(int ri, int si, int i, int j) {
+    const auto& radii = get_terrain_ring_radii();
+    const float r0 = radii[static_cast<size_t>(ri)];
+    const float r1 = radii[static_cast<size_t>(ri + 1)];
+    const float a0 = static_cast<float>(si % TERRAIN_SEGMENTS) / TERRAIN_SEGMENTS * TAU_F;
+    const float a1 = static_cast<float>((si + 1) % TERRAIN_SEGMENTS) / TERRAIN_SEGMENTS * TAU_F;
+    const float u = static_cast<float>(i) / WATER_SUBDIV;
+    const float v = static_cast<float>(j) / WATER_SUBDIV;
+    const float c0 = std::cos(a0), s0 = std::sin(a0), c1 = std::cos(a1), s1 = std::sin(a1);
+    const float x = lerpf(lerpf(c0 * r0, c0 * r1, u), lerpf(c1 * r0, c1 * r1, u), v);
+    const float z = lerpf(lerpf(s0 * r0, s0 * r1, u), lerpf(s1 * r0, s1 * r1, u), v);
+    // на стыке с крупной ячейкой край повторяет её прямую, чтобы не было щелей
+    const bool edge_v = (j == 0 && !is_water_cell(ri, si - 1)) || (j == WATER_SUBDIV && !is_water_cell(ri, si + 1));
+    const bool edge_u = (i == 0 && !is_water_cell(ri - 1, si)) || (i == WATER_SUBDIV && !is_water_cell(ri + 1, si));
+    float y;
+    if (edge_v) {
+        const float c = j == 0 ? c0 : c1, s = j == 0 ? s0 : s1;
+        y = lerpf(get_height_at(c * r0, s * r0), get_height_at(c * r1, s * r1), u);
+    } else if (edge_u) {
+        const float r = i == 0 ? r0 : r1;
+        y = lerpf(get_height_at(c0 * r, s0 * r), get_height_at(c1 * r, s1 * r), v);
+    } else {
+        y = get_height_at(x, z);
+    }
+    return irr::core::vector3df(x, y, z);
+}
+
 float WorldData::get_mesh_ground_height(float x, float z) {
     const float r = std::sqrt(x * x + z * z);
     if (r <= SAFE_ZONE_RADIUS + 0.5f) {
@@ -259,6 +315,35 @@ float WorldData::get_mesh_ground_height(float x, float z) {
     const float r1 = radii[static_cast<size_t>(ri + 1)];
     const float a0 = (static_cast<float>(si) / static_cast<float>(segs)) * TAU_F;
     const float a1 = (static_cast<float>(si_next) / static_cast<float>(segs)) * TAU_F;
+
+    if (is_water_cell(ri, si)) {
+        const int n = WATER_SUBDIV;
+        const int ei = clampi(static_cast<int>((r - r0) / (r1 - r0) * n), 0, n - 1);
+        const int ej = clampi(static_cast<int>((seg_f - static_cast<float>(si)) * n), 0, n - 1);
+        float best_w = -1e9f, best_y = 0.0f;
+        for (int k = 0; k < 9; ++k) {
+            const int off[3] = {0, -1, 1};
+            const int i = ei + off[k / 3], j = ej + off[k % 3];
+            if (i < 0 || j < 0 || i >= n || j >= n) continue;
+            const irr::core::vector3df a = get_cell_vertex(ri, si, i, j), b = get_cell_vertex(ri, si, i + 1, j);
+            const irr::core::vector3df c = get_cell_vertex(ri, si, i + 1, j + 1), d = get_cell_vertex(ri, si, i, j + 1);
+            const irr::core::vector3df* tris[2][3] = {{&a, &d, &b}, {&b, &d, &c}};
+            for (const auto& t : tris) {
+                const auto &p0 = *t[0], &p1 = *t[1], &p2 = *t[2];
+                const float den = (p1.Z - p2.Z) * (p0.X - p2.X) + (p2.X - p1.X) * (p0.Z - p2.Z);
+                if (std::fabs(den) < 1e-6f) continue;
+                const float w0 = ((p1.Z - p2.Z) * (x - p2.X) + (p2.X - p1.X) * (z - p2.Z)) / den;
+                const float w1 = ((p2.Z - p0.Z) * (x - p2.X) + (p0.X - p2.X) * (z - p2.Z)) / den;
+                const float w = std::min(w0, std::min(w1, 1.0f - w0 - w1));
+                if (w > best_w) {
+                    best_w = w;
+                    best_y = w0 * p0.Y + w1 * p1.Y + (1.0f - w0 - w1) * p2.Y;
+                }
+            }
+            if (best_w >= -1e-3f) break;
+        }
+        return best_y;
+    }
 
     auto vert_at = [](float vr, float va) -> irr::core::vector3df {
         const float vx = std::cos(va) * vr;
@@ -652,8 +737,8 @@ irr::video::SColor WorldData::get_biome_color(float r, float x, float z, float y
     const auto z5_col = lerp_color(z5_base, trail_col, trail_mtn * 0.84f);
 
     // Zone 6: glacial ice terraces + coastal cliff slate
-    const auto ice_obsidian = color_f(0.11f + noise, 0.20f + noise, 0.31f + noise);
-    const auto ice_glacier = color_f(0.54f + noise, 0.78f + noise, 0.93f + noise);
+    const auto ice_obsidian = color_f(0.44f + noise, 0.50f + noise, 0.57f + noise);
+    const auto ice_glacier = color_f(0.72f + noise, 0.81f + noise, 0.88f + noise);
     const auto z6_base = lerp_color(ice_obsidian, ice_glacier, clampf(slope_steepness * 1.15f + smoothstep_val(0.42f, 0.72f, fbm(x / 320.0f, z / 320.0f)) * 0.34f, 0.0f, 1.0f));
     const auto z6_col = lerp_color(z6_base, color_f(0.40f, 0.46f, 0.54f), trail_mtn * 0.65f);
 
