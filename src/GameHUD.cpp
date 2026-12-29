@@ -4621,7 +4621,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
         make_button(make_rect(bx + 498, by + 390, 38, 30), "+", color_f(0.36f, 0.42f, 0.50f),
                     [this]() { m_world->set_fly_speed(m_world->get_fly_speed() + 0.5f); }, m_font_14);
         draw_text(m_font_11, "Space — вверх · Ctrl — вниз",
-                  make_rect(bx + 4, by + 424, 300, 18), color_f(0.72f, 0.82f, 0.92f));
+                  make_rect(bx + 4, by + 414, 300, 18), color_f(0.72f, 0.82f, 0.92f));
     }
 }
 
