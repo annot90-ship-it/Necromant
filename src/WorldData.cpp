@@ -5,15 +5,12 @@
 namespace necro {
 
 const std::vector<float>& WorldData::get_terrain_ring_radii() {
-    static const std::vector<float> radii = {
-        0.0f, 16.0f, 32.0f, 44.0f, 58.0f, 84.0f, 118.0f, 156.0f, 198.0f, 242.0f, 288.0f, 336.0f, 386.0f, 436.0f, 486.0f, 536.0f,
-        596.0f, 660.0f, 728.0f, 796.0f, 868.0f, 942.0f, 1018.0f, 1094.0f, 1172.0f, 1252.0f, 1332.0f, 1414.0f, 1496.0f,
-        1568.0f, 1642.0f, 1718.0f, 1794.0f, 1872.0f, 1952.0f, 2032.0f, 2114.0f, 2196.0f, 2280.0f, 2368.0f, 2456.0f,
-        2532.0f, 2610.0f, 2688.0f, 2768.0f, 2848.0f, 2928.0f, 3008.0f, 3090.0f, 3172.0f, 3254.0f, 3336.0f, 3416.0f,
-        3492.0f, 3570.0f, 3648.0f, 3726.0f, 3804.0f, 3882.0f, 3960.0f, 4040.0f, 4122.0f, 4206.0f, 4290.0f, 4376.0f,
-        4454.0f, 4532.0f, 4612.0f, 4692.0f, 4772.0f, 4852.0f, 4932.0f, 5012.0f, 5092.0f, 5172.0f, 5254.0f, 5336.0f,
-        5400.0f, 5466.0f, 5532.0f, 5598.0f, 5664.0f, 5728.0f, 5782.0f, 5832.0f, 5884.0f, 5948.0f, 6030.0f, 6130.0f, 6240.0f
-    };
+    static const std::vector<float> radii = [] {
+        std::vector<float> v = {0.0f, 16.0f, 32.0f, 44.0f, 58.0f, 74.0f, 92.0f};
+        for (float r = 112.0f; r < 6240.0f; r += (r < 600.0f ? 24.0f : 40.0f)) v.push_back(r);
+        v.push_back(6240.0f);
+        return v;
+    }();
     return radii;
 }
 
@@ -431,6 +428,102 @@ float WorldData::base_ground_height(float x, float z, float r, float theta) {
     return -0.45f - sea_drop * 6.0f;
 }
 
+namespace {
+// Слой крупных форм рельефа: горы, уступы, овраги, холмы. Одинаков при каждом запуске.
+struct Landform {
+    int kind; // 0 гора/холм, 1 уступ с обрывом, 2 овраг
+    float x, z, rx, rz, cs, sn, h, seed;
+};
+
+float land_rand(int a, int b) {
+    const float v = std::sin(static_cast<float>(a) * 127.1f + static_cast<float>(b) * 311.7f) * 43758.55f;
+    return v - std::floor(v);
+}
+
+const std::vector<Landform>& landforms() {
+    static const std::vector<Landform> list = [] {
+        struct ZoneLand { float r0, r1, mountain_h, mesa_h, ravine_d, size; int mountains, mesas, ravines; };
+        const ZoneLand zones[6] = {
+            {110.0f,  500.0f,  9.0f,  4.0f, 2.0f,  70.0f, 1, 1, 1}, // 1: мягкие холмы
+            {600.0f, 1440.0f, 14.0f,  5.0f, 2.5f, 140.0f, 1, 1, 1}, // 2: кочки и гряды болот
+            {1600.0f, 2380.0f, 34.0f, 12.0f, 7.0f, 230.0f, 2, 2, 1}, // 3: лесные предгорья
+            {2560.0f, 3340.0f, 40.0f, 18.0f, 10.0f, 260.0f, 2, 2, 2}, // 4: плато и каньоны
+            {3520.0f, 4300.0f, 78.0f, 24.0f, 14.0f, 300.0f, 3, 1, 2}, // 5: высокогорье
+            {4480.0f, 5240.0f, 44.0f, 14.0f, 9.0f, 260.0f, 2, 2, 1}  // 6: ледяные террасы
+        };
+        std::vector<Landform> out;
+        for (int zi = 0; zi < 6; ++zi) {
+            const ZoneLand& zl = zones[zi];
+            const int per_sector = zl.mountains + zl.mesas + zl.ravines;
+            for (int sec = 0; sec < 8; ++sec) { // 8 секторов между дорогами и тропами
+                for (int i = 0; i < per_sector; ++i) {
+                    const int id = zi * 100 + sec * 10 + i;
+                    const int kind = i < zl.mountains ? 0 : (i < zl.mountains + zl.mesas ? 1 : 2);
+                    const float ang = (static_cast<float>(sec) + 0.28f + 0.44f * land_rand(id, 1)) * PI_F * 0.25f;
+                    const float r = lerpf(zl.r0, zl.r1, (static_cast<float>(i) + land_rand(id, 2)) / per_sector);
+                    const float k = 0.75f + 0.5f * land_rand(id, 3);
+                    Landform f;
+                    f.kind = kind;
+                    f.x = std::cos(ang) * r;
+                    f.z = std::sin(ang) * r;
+                    f.rx = zl.size * k * (kind == 2 ? 1.9f : 1.0f);
+                    f.rz = zl.size * k * (kind == 2 ? 0.42f : (kind == 1 ? 0.8f : 0.72f));
+                    const float rot = land_rand(id, 4) * TAU_F;
+                    f.cs = std::cos(rot);
+                    f.sn = std::sin(rot);
+                    f.h = (kind == 0 ? zl.mountain_h : (kind == 1 ? zl.mesa_h : zl.ravine_d)) * k;
+                    f.seed = land_rand(id, 5) * TAU_F;
+                    out.push_back(f);
+                }
+            }
+        }
+        return out;
+    }();
+    return list;
+}
+
+float apply_landforms(float x, float z, float r, float h, float road) {
+    const float open = 1.0f - road * 0.95f; // дороги и тропы остаются проходимыми
+    if (r < 90.0f || open <= 0.05f) return h;
+    float raise = 0.0f;
+    float carve = 0.0f;
+    for (const Landform& f : landforms()) {
+        const float dx = x - f.x;
+        const float dz = z - f.z;
+        const float reach = f.rx * 1.35f;
+        if (std::fabs(dx) > reach || std::fabs(dz) > reach) continue;
+        const float u = dx * f.cs + dz * f.sn;
+        float v = -dx * f.sn + dz * f.cs;
+        if (f.kind == 2) v += std::sin(u / f.rx * 3.4f + f.seed) * f.rz * 0.55f; // извилистое дно
+        const float nu = u / f.rx;
+        const float nv = v / f.rz;
+        const float wob = 1.0f + 0.14f * std::sin(std::atan2(nv, nu) * 5.0f + f.seed);
+        const float d = std::sqrt(nu * nu + nv * nv) / wob;
+        if (d >= 1.25f) continue;
+        if (f.kind == 0) {
+            const float t = std::max(0.0f, 1.0f - d);
+            const float crest = 1.0f + 0.22f * std::sin(u * 0.031f + f.seed) * std::cos(v * 0.037f);
+            raise = std::max(raise, f.h * std::pow(t, 1.45f) * crest);
+        } else if (f.kind == 1) {
+            // обрыв с трёх сторон, пологий подъём со стороны +u
+            const float side = smoothstep_val(0.35f, 0.9f, nu / std::max(0.05f, d));
+            const float inner = lerpf(0.72f, 0.25f, side);
+            const float outer = lerpf(0.98f, 1.22f, side);
+            raise = std::max(raise, f.h * (1.0f - smoothstep_val(inner, outer, d)));
+        } else {
+            // края оврага приподняты, концы плавно сходят на нет — всегда есть выход
+            const float ends = 1.0f - smoothstep_val(0.45f, 1.0f, std::fabs(nu));
+            const float across = std::fabs(nv);
+            carve = std::max(carve, f.h * ends * (1.0f - smoothstep_val(0.25f, 0.85f, across)));
+            raise = std::max(raise, f.h * 0.45f * ends * std::max(0.0f, 1.0f - std::fabs(across - 0.95f) * 2.6f));
+        }
+    }
+    h += raise * open;
+    // дно не опускаем ниже уровня моря, чтобы овраги оставались сухими
+    return std::max(h - carve * open, std::min(h, 0.15f));
+}
+} // namespace
+
 float WorldData::ground_height_at(float x, float z) {
     const float r = std::sqrt(x * x + z * z);
     if (r <= SAFE_ZONE_RADIUS + 0.8f) {
@@ -439,6 +532,16 @@ float WorldData::ground_height_at(float x, float z) {
 
     const float theta = std::atan2(z, x);
     float h = base_ground_height(x, z, r, theta);
+
+    const float shore_edge = get_shore_radius(theta);
+    if (r < 5300.0f) {
+        h = apply_landforms(x, z, r, h, get_mountain_trail_factor(r, theta));
+    } else if (r < shore_edge - 60.0f) {
+        // 7: пляжные дюны, ровные площадки боссов не трогаем
+        const float fade = smoothstep_val(5300.0f, 5390.0f, r) * (1.0f - smoothstep_val(shore_edge - 220.0f, shore_edge - 60.0f, r));
+        const float dune = std::pow(std::max(0.0f, std::sin(x * 0.021f + z * 0.009f) * std::cos(z * 0.019f - x * 0.006f)), 1.5f);
+        h += dune * 6.0f * fade * (1.0f - get_boss_arena_factor(x, z)) * (1.0f - get_cardinal_road_factor(theta, 0.088f));
+    }
 
     // Carve graceful winding river valleys with sandy banks
     const RiverEval rv = get_river_eval(x, z);
