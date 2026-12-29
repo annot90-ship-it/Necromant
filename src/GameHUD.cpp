@@ -2162,7 +2162,7 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
     };
 
     // Shallow turquoise coastal shelf halo + organic WoW continent biome contours (NO bullseye rings)
-    const int contour_segs = is_world_map ? 112 : 64;
+    const int contour_segs = is_world_map ? 160 : 80;
     fill_organic_poly(build_contour(7, ISLAND_SHORE_RADIUS, 215.0f, contour_segs), color_f(0.11f, 0.44f, 0.56f, 0.90f));
     const auto shore_pts = build_contour(7, ISLAND_SHORE_RADIUS, 0.0f, contour_segs);
     fill_organic_poly(shore_pts, color_f(0.68f, 0.59f, 0.41f)); // Golden sandy beach
@@ -2216,7 +2216,7 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
     for (const auto& rv : WorldData::get_rivers()) {
         const irr::video::SColor bank_col = rv.swamp ? color_f(0.38f, 0.37f, 0.27f, 0.72f) : color_f(0.74f, 0.66f, 0.46f, 0.78f);
         const irr::video::SColor wcol = rv.swamp ? color_f(0.11f, 0.46f, 0.40f) : color_f(0.16f, 0.66f, 0.84f);
-        const int segs = 110;
+        const int segs = 160;
         for (int s = 0; s < segs; ++s) {
             const float t0 = static_cast<float>(s) / static_cast<float>(segs);
             const float t1 = static_cast<float>(s + 1) / static_cast<float>(segs);
@@ -2229,11 +2229,12 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
             const int x1 = static_cast<int>(std::lround(ox + std::cos(a1) * r1 * scale_px));
             const int y1 = static_cast<int>(std::lround(oy + std::sin(a1) * r1 * scale_px));
             const float hw_px = WorldData::get_river_half_width(rv, r0) * scale_px;
-            const int rad_px = std::max(is_world_map ? 1 : 2, static_cast<int>(std::lround(hw_px)));
+            const int rad_px = std::max(is_world_map ? 2 : 2, static_cast<int>(std::lround(hw_px)));
             if (is_world_map) {
                 if (!pt_in_rect(x0, y0, box) && !pt_in_rect(x1, y1, box)) continue;
-                draw_circle_filled(x0, y0, rad_px + 1, bank_col, &box);
-                draw_circle_filled(x0, y0, rad_px, wcol, &box);
+                draw_circle_filled(x0, y0, rad_px + 3, bank_col, &box);
+                draw_circle_filled(x0, y0, rad_px + 1, wcol, &box);
+                m_driver->draw2DLine(irr::core::position2di(x0, y0), irr::core::position2di(x1, y1), bank_col);
                 m_driver->draw2DLine(irr::core::position2di(x0, y0), irr::core::position2di(x1, y1), wcol);
             } else if (std::hypot(static_cast<float>(x0 - cx), static_cast<float>(y0 - cy)) <= static_cast<float>(radar_rad - 2)) {
                 draw_circle_filled(x0, y0, std::min(rad_px + 1, 10), bank_col, &box);
@@ -2247,12 +2248,16 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
         const float cs_l = std::cos(lk.rot);
         const float sn_l = std::sin(lk.rot);
         std::vector<irr::core::position2df> shore_lk, water_lk;
-        const int lsegs = 28;
+        const int lsegs = 72;
         shore_lk.reserve(lsegs);
         water_lk.reserve(lsegs);
         for (int i = 0; i < lsegs; ++i) {
             const float th = (static_cast<float>(i) / static_cast<float>(lsegs)) * TAU_F;
-            const float wob = 1.0f + std::sin(th * 3.0f + 0.4f) * 0.09f + std::cos(th * 5.0f - 0.6f) * 0.05f;
+            const float wob = 1.0f + std::sin(th * 3.0f + lk.rot * 2.0f) * 0.10f +
+                              std::cos(th * 5.0f - lk.rot) * 0.065f +
+                              std::sin(th * 7.0f + lk.rot * 1.3f) * 0.045f +
+                              std::cos(th * 2.0f + lk.rot * 0.6f) * 0.035f +
+                              std::sin(th * 11.0f - lk.rot * 1.7f) * 0.018f;
             const float lx_w = std::cos(th) * lk.rx * wob;
             const float lz_w = std::sin(th) * lk.rz * wob;
             const float wx = lk.cx + lx_w * cs_l - lz_w * sn_l;
@@ -2294,12 +2299,13 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
             // Scattered organic region labels (not stacked in one column)
             struct MapLbl { float r; float th; const char* txt; irr::video::SColor col; };
             const MapLbl labels[] = {
-                {1020.0f, -0.78f, "2. Топи", color_f(0.76f, 0.94f, 0.80f)},
-                {1980.0f, -2.35f, "3. Предгорья", color_f(0.82f, 0.94f, 0.78f)},
-                {2950.0f,  0.78f, "4. Снежное плато", color_f(0.92f, 0.95f, 1.0f)},
-                {3900.0f,  2.35f, "5. Пики Бури", color_f(0.96f, 0.88f, 0.98f)},
-                {4860.0f, -0.72f, "6. Ледники", color_f(0.78f, 0.92f, 1.0f)},
-                {5568.0f, -1.57f, "7. Цитадель (Боссы)", color_f(0.99f, 0.84f, 0.32f)}
+                {320.0f, -2.62f, "1. Тирисфальские холмы", color_f(0.92f, 0.88f, 0.62f)},
+                {1020.0f, -0.78f, "2. Болото", color_f(0.76f, 0.94f, 0.80f)},
+                {1980.0f, -2.35f, "3. Предгорье", color_f(0.82f, 0.94f, 0.78f)},
+                {2950.0f,  0.78f, "4. Драконье плато", color_f(0.92f, 0.95f, 1.0f)},
+                {3900.0f,  2.35f, "5. Грозовые хребты", color_f(0.96f, 0.88f, 0.98f)},
+                {4860.0f, -0.72f, "6. Ледяные террасы", color_f(0.78f, 0.92f, 1.0f)},
+                {5568.0f, -1.57f, "7. Плато Цитадели · боссы", color_f(0.99f, 0.84f, 0.32f)}
             };
             for (const auto& lb : labels) {
                 const int lx = static_cast<int>(std::lround(ox + std::cos(lb.th) * lb.r * scale_px));
