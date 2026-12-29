@@ -262,6 +262,8 @@ private:
     int m_model_entry_count = 29;
     int m_quest_log_index = 0;
     int m_quest_giver_index = 0;
+    int m_quest_list_scroll_row = 0;
+    irr::core::recti m_quest_list_rect;
     irr::core::recti m_model_list_rect;
     int m_admin_sound_index = 0;
     int m_admin_sound_scroll_row = 0;

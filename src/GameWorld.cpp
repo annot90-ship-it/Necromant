@@ -1728,6 +1728,8 @@ void GameWorld::setup_paperdoll_preview() {
         m_rtt_necro->setRotation(compose_model_rotation(180.0f, m_necro_asset, adj));
         m_rtt_necro->setAutomaticCulling(irr::scene::EAC_OFF);
         m_rtt_necro->setMaterialFlag(irr::video::EMF_FOG_ENABLE, false);
+        m_rtt_necro->setMaterialFlag(irr::video::EMF_LIGHTING, false);
+        m_rtt_necro->setVisible(true);
         auto it = m_necro_asset.clips.find("idle");
         if (it != m_necro_asset.clips.end()) {
             const irr::f32 f = it->second.start_frame;
@@ -1741,6 +1743,8 @@ void GameWorld::setup_paperdoll_preview() {
     if (m_rtt_cam) {
         m_rtt_cam->setAspectRatio(256.0f / 360.0f);
         m_rtt_cam->setFOV(45.0f * (PI_F / 180.0f));
+        m_rtt_cam->setNearValue(0.05f);
+        m_rtt_cam->setFarValue(40.0f);
         m_rtt_smgr->setActiveCamera(m_rtt_cam);
     }
 }

@@ -1049,6 +1049,12 @@ irr::video::ITexture* GameHUD::get_talent_icon(const std::string& talent_id, irr
     auto it = m_tex_cache.find(key);
     if (it != m_tex_cache.end()) return it->second;
 
+    const std::string asset_path = "assets/ui/talents/" + talent_id + ".png";
+    if (irr::video::ITexture* authored = m_driver ? m_driver->getTexture(asset_path.c_str()) : nullptr) {
+        m_tex_cache[key] = authored;
+        return authored;
+    }
+
     CartoonCanvas cv(64, 64);
     cv.draw_cartoon_bg(branch_col, 0.06f, 0.09f, 0.16f);
 
@@ -1268,8 +1274,14 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
                                       lighten_col(bg, 0.08f), lighten_col(bg, 0.08f),
                                       darken_col(bg, 0.14f), darken_col(bg, 0.14f));
             if (w > 24 && h > 18) {
-                m_driver->draw2DRectangle(irr::video::SColor(72, 154, 202, 226),
+                m_driver->draw2DRectangle(irr::video::SColor(88, 154, 202, 226),
                                           irr::core::recti(x0 + ins + 2, y0 + ins, x1 - ins - 2, y0 + ins + 1));
+                const irr::video::SColor rivet = lighten_col(border, 0.22f);
+                for (const irr::core::position2di& p : {
+                    irr::core::position2di(x0 + 5, y0 + 5), irr::core::position2di(x1 - 6, y0 + 5),
+                    irr::core::position2di(x0 + 5, y1 - 6), irr::core::position2di(x1 - 6, y1 - 6)}) {
+                    m_driver->draw2DRectangle(rivet, irr::core::recti(p.X, p.Y, p.X + 2, p.Y + 2));
+                }
             }
         } else {
             m_driver->draw2DRectangle(r, lighten_col(bg, 0.08f), lighten_col(bg, 0.08f),
@@ -2341,9 +2353,9 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
     if (is_world_map) {
         constexpr float EXT = 6200.0f;
         if (!m_world_atlas_lo.tex) {
-            update_map_patch(m_world_atlas_lo, "world_atlas_lo", 0.0f, 0.0f, EXT, 256, true, 2.5);
+            update_map_patch(m_world_atlas_lo, "world_atlas_lo", 0.0f, 0.0f, EXT, 256, true, 0.55);
         } else if (!m_world_atlas_hi.tex) {
-            update_map_patch(m_world_atlas_hi, "world_atlas_hi", 0.0f, 0.0f, EXT, 1024, true, 2.5);
+            update_map_patch(m_world_atlas_hi, "world_atlas_hi", 0.0f, 0.0f, EXT, 512, true, 0.75);
         }
         irr::video::ITexture* base_atlas = m_world_atlas_hi.tex ? m_world_atlas_hi.tex : m_world_atlas_lo.tex;
         if (base_atlas) {
@@ -2359,7 +2371,7 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
             const float view_half = static_cast<float>(std::max(w, h)) * 0.5f / scale_px;
             const float vx = (static_cast<float>(cx) - ox) / scale_px;
             const float vz = (oy - static_cast<float>(cy)) / scale_px;
-            update_map_patch(m_zoom_patch, "map_zoom", vx, vz, view_half * 1.15f, 256, false, 2.0);
+            update_map_patch(m_zoom_patch, "map_zoom", vx, vz, view_half * 1.15f, 256, false, 0.45);
             if (m_zoom_patch.tex) {
                 const MapPatch& p = m_zoom_patch;
                 const irr::core::recti dst(
@@ -2375,7 +2387,7 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
     } else {
         // Rotating minimap: 128x128 patch (budget <= 0.8 ms/frame) drawn as ONE circular-masked textured quad.
         const float view_r = 260.0f / std::max(0.4f, zoom_factor);
-        update_map_patch(m_mini_patch, "map_mini", ppos.X, ppos.Z, view_r * 1.75f, 128, false, 0.8);
+        update_map_patch(m_mini_patch, "map_mini", ppos.X, ppos.Z, view_r * 1.75f, 128, false, 0.20);
         update_rotated_minimap(ppos.X, ppos.Z, yaw, view_r);
         if (m_mini_rot_tex && (!m_mini_patch.pixels.empty() || !m_world_atlas_hi.pixels.empty() || !m_world_atlas_lo.pixels.empty())) {
             const irr::core::dimension2du sz = m_mini_rot_tex->getOriginalSize();
@@ -3184,12 +3196,12 @@ void GameHUD::render_modal_talents(int sw, int sh) {
                                                        canvas.getWidth() - 4, canvas.getHeight() - 4));
 
     const std::string active_branch = branch_keys[m_talent_tab];
-    const int node_w = 48, node_h = 48;
+    const int node_w = 44, node_h = 44;
     const int base_x = canvas.UpperLeftCorner.X + 94;
     const int base_y = canvas.UpperLeftCorner.Y + 10;
 
     auto node_pos = [&](int col, int row) -> irr::core::position2di {
-        return irr::core::position2di(base_x + col * 210, base_y + row * 72);
+        return irr::core::position2di(base_x + col * 210, base_y + row * 48);
     };
 
     // Connector lines with dark casing + bright inner branch/gold core
@@ -3541,6 +3553,7 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
     if (active.empty()) m_quest_log_index = 0;
     const irr::core::recti left_p(x0 + 12, y0 + 72, x0 + 306, y0 + h - 12);
     const irr::core::recti right_p(x0 + 314, y0 + 72, x0 + w - 12, y0 + h - 12);
+    m_quest_list_rect = left_p;
     draw_panel(left_p, color_f(0.04f, 0.055f, 0.095f, 0.94f), color_f(0.34f, 0.42f, 0.54f), 2);
     draw_panel(right_p, color_f(0.045f, 0.06f, 0.105f, 0.94f), color_f(0.38f, 0.56f, 0.64f), 2);
 
@@ -3550,7 +3563,14 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
 
     if (!active.empty()) {
         m_quest_log_index = clamp_i(m_quest_log_index, 0, static_cast<int>(active.size()) - 1);
-        for (int i = 0; i < static_cast<int>(active.size()); ++i) {
+        const int visible_rows = std::max(1, (left_p.getHeight() - 126) / 54);
+        m_quest_list_scroll_row = clamp_i(m_quest_list_scroll_row, 0,
+                                          std::max(0, static_cast<int>(active.size()) - visible_rows));
+        if (m_quest_log_index < m_quest_list_scroll_row) m_quest_list_scroll_row = m_quest_log_index;
+        if (m_quest_log_index >= m_quest_list_scroll_row + visible_rows)
+            m_quest_list_scroll_row = m_quest_log_index - visible_rows + 1;
+        const int list_end = std::min(static_cast<int>(active.size()), m_quest_list_scroll_row + visible_rows);
+        for (int i = m_quest_list_scroll_row; i < list_end; ++i) {
             const auto& aq = active[static_cast<size_t>(i)];
             const QuestDef* def = GameWorld::find_quest_def(aq.quest_id);
             if (!def) continue;
@@ -3568,7 +3588,10 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
             std::string st_txt = aq.ready_to_turn_in ? "ГОТОВО · к Хранителю!" : ("Зона " + std::to_string(def->target_zone) + " · ур. " + std::to_string(def->min_level) + "–" + std::to_string(def->max_level));
             draw_text(m_font_11, st_txt, make_rect(row_r.UpperLeftCorner.X + 8, row_r.UpperLeftCorner.Y + 24, row_r.getWidth() - 16, 18),
                       aq.ready_to_turn_in ? color_f(0.68f, 0.98f, 0.72f) : color_f(0.58f, 0.78f, 0.90f));
-            m_click_zones.push_back(ClickZone{row_r, [this, i]() { m_quest_log_index = i; }, nullptr, nullptr});
+            m_click_zones.push_back(ClickZone{row_r, [this, i]() {
+                m_quest_log_index = i;
+                m_quest_list_scroll_row = i;
+            }, nullptr, nullptr});
         }
     } else {
         const int empty_x = left_p.UpperLeftCorner.X + 12;
@@ -5041,6 +5064,17 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
                 m_inv_scroll_row = std::max(0, m_inv_scroll_row + (m.Wheel < 0.0f ? 1 : -1));
             } else if (m_modal == HudModal::Shop && pt_in_rect(m_mouse_x, m_mouse_y, m_shop_scroll_rect)) {
                 m_shop_scroll_row = std::max(0, m_shop_scroll_row + (m.Wheel < 0.0f ? 1 : -1));
+            } else if (m_modal == HudModal::QuestLog && pt_in_rect(m_mouse_x, m_mouse_y, m_quest_list_rect)) {
+                const auto& quests = m_world->get_active_quests();
+                if (!quests.empty()) {
+                    m_quest_log_index = clamp_i(m_quest_log_index + (m.Wheel < 0.0f ? 1 : -1),
+                                                 0, static_cast<int>(quests.size()) - 1);
+                    const int visible_rows = std::max(1, (m_quest_list_rect.getHeight() - 126) / 54);
+                    m_quest_list_scroll_row = clamp_i(m_quest_log_index - visible_rows + 1,
+                                                      0, std::max(0, static_cast<int>(quests.size()) - visible_rows));
+                    if (m_quest_log_index < m_quest_list_scroll_row)
+                        m_quest_list_scroll_row = m_quest_log_index;
+                }
             } else if (m_modal == HudModal::Settings && m_settings_tab == 3 && pt_in_rect(m_mouse_x, m_mouse_y, m_model_list_rect)) {
                 const int count = std::max(1, m_model_entry_count);
                 m_model_scroll_row = clamp_i(m_model_scroll_row + (m.Wheel < 0.0f ? 1 : -1), 0, std::max(0, count - 10));
