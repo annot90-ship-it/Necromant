@@ -16,9 +16,9 @@ namespace {
 constexpr int BASE_BAG_SLOTS = 30;
 constexpr int EXTRA_BAG_SLOTS = 8;
 constexpr int MAX_PLAYER_LEVEL = 30;
-constexpr float WALK_SPEED = 7.4f;
-constexpr float RUN_SPEED = 11.4f;
-constexpr float SPRINT_SPEED = 14.5f;
+constexpr float WALK_SPEED = 3.7f;
+constexpr float RUN_SPEED = 5.7f;
+constexpr float SPRINT_SPEED = 7.25f;
 constexpr float TURN_SPEED = 2.6f;
 constexpr float JUMP_VELOCITY = 8.2f;
 constexpr float GRAVITY = 28.0f;
@@ -2801,7 +2801,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
                 play_player_clip("idle", 0.85f);
             } else if (horiz_spd <= 0.35f) {
                 play_player_clip(is_turning ? "walk" : "idle", is_turning ? 0.9f : 1.0f);
-            } else if (is_sprinting || horiz_spd > 8.6f) {
+            } else if (is_sprinting || (!m_walk_mode && horiz_spd > 4.5f)) {
                 play_player_clip("run", clampf(horiz_spd / 7.2f, 0.85f, 1.55f));
             } else {
                 play_player_clip("walk", clampf(horiz_spd / 4.2f, 0.85f, 1.65f));
@@ -3397,7 +3397,7 @@ void GameWorld::update_minions(float delta) {
                 desired_pos = u.patrol_target;
                 if (std::hypot(desired_pos.X - u.pos.X, desired_pos.Z - u.pos.Z) > 0.65f) {
                     want_run = false;
-                    desired_move_speed = 1.65f;
+                    desired_move_speed = 0.825f;
                     should_move = true;
                 }
             }
@@ -3469,10 +3469,10 @@ void GameWorld::update_minions(float delta) {
                 u.pos.set(formation_pos.X, tp_y, formation_pos.Z);
                 u.vel.set(0, 0, 0);
             } else if (d_slot > start_thresh) {
-                want_run = (d_slot > 2.4f) || (u.cur_clip == "run" && d_slot > 1.35f);
-                desired_move_speed = want_run ? eff_run_speed : clampf(d_slot * 4.2f, 4.4f, u.move_speed * move_speed_mult);
+                want_run = (d_slot > 2.4f) || (u.cur_clip == "run" && d_slot > 1.35f) || player_horizontal_speed > 4.5f;
+                desired_move_speed = want_run ? eff_run_speed : clampf(d_slot * 2.1f, 2.2f, u.move_speed * move_speed_mult);
                 if (want_run && !u.is_swimming) {
-                    desired_move_speed = std::max(desired_move_speed, player_horizontal_speed * 1.08f);
+                    desired_move_speed = std::min(desired_move_speed, eff_run_speed);
                 }
                 if (u.is_swimming) {
                     desired_move_speed = clampf(desired_move_speed * 0.74f, WALK_SPEED * 0.65f, RUN_SPEED * 0.78f);
