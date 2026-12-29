@@ -443,10 +443,10 @@ float WorldData::ground_height_at(float x, float z) {
     // Carve graceful winding river valleys with sandy banks
     const RiverEval rv = get_river_eval(x, z);
     if (rv.d_norm < 2.25f) {
-        const float bank_level = rv.water_y + 0.55f;
+        const float bank_level = rv.water_y + 0.16f;
         const float bed_level = rv.water_y - rv.depth;
-        const float outer_blend = 1.0f - smoothstep_val(1.05f, 2.25f, rv.d_norm);
-        const float channel_blend = 1.0f - smoothstep_val(0.32f, 1.08f, rv.d_norm);
+        const float outer_blend = 1.0f - smoothstep_val(0.88f, 1.92f, rv.d_norm);
+        const float channel_blend = 1.0f - smoothstep_val(0.48f, 1.02f, rv.d_norm);
         const float river_profile = lerpf(bank_level, bed_level, channel_blend);
         h = lerpf(h, river_profile, outer_blend);
     }
@@ -454,10 +454,10 @@ float WorldData::ground_height_at(float x, float z) {
     // Carve lakes smoothly (lakes take priority where they meet rivers)
     const LakeEval lk = get_lake_eval(x, z);
     if (lk.d_norm < 1.42f) {
-        const float shore_level = lk.water_y + 0.30f;
+        const float shore_level = lk.water_y + 0.10f;
         const float bottom_level = lk.water_y - lk.depth;
-        const float outer_blend = 1.0f - smoothstep_val(0.95f, 1.42f, lk.d_norm);
-        const float basin_blend = 1.0f - smoothstep_val(0.36f, 1.05f, lk.d_norm);
+        const float outer_blend = 1.0f - smoothstep_val(0.82f, 1.50f, lk.d_norm);
+        const float basin_blend = 1.0f - smoothstep_val(0.52f, 1.02f, lk.d_norm);
         float lake_profile = lerpf(shore_level, bottom_level, basin_blend);
         if (lk.swamp && lk.d_norm < 0.55f) {
             const float islet_noise = std::sin(x * 0.055f + z * 0.045f) * std::cos(x * 0.04f - z * 0.06f);
