@@ -10,7 +10,7 @@
 - `src/GameWorld.cpp::apply_melee_attack_pose()`: в существующую фазу атаки добавлено плавное направление оси меча/топора на цель и возврат в нормальный хват. Таймеры, урон, combo, выбор целей, AI и перемещение не менялись.
 - `Skeleton_Crossbowman.glb`: узел `Equipped_Weapon_Crossbow` ориентирован по линии между правой и левой кистями (поворот около `19.73°`); в отдельный третий mesh primitive добавлены задняя пистолетная и передняя опорная рукояти — 48 вершин / 24 треугольника. Существующая точка дула не менялась и остаётся привязана к матрице того же узла.
 - Не изменялись: `Skeleton_Mage.glb`, модель некроманта, щит танка, снаряды и их траектории, урон/тайминги атаки, UI и четыре пользовательских снимка в `ошибки/`.
-- Структурная проверка GLB выполнена: заголовки/chunk lengths, JSON, bufferViews, mesh/accessor ranges и нормализация quaternion-ключей проверены. Windows x64 CI и реальный визуальный тест на ПК пользователя ожидают выполнения.
+- Структурная проверка GLB выполнена: заголовки/chunk lengths, JSON, bufferViews, mesh/accessor ranges и нормализация quaternion-ключей проверены. Windows x64 GitHub Actions run `52598197013` завершился `success` (Configure, Compile, Package, Upload). Опубликован `Некромант-v1.0.23-Portable`, artifact ID `18177930993`: 73 файла, `Necromancer.exe` в корне, без вложенного ZIP; ZIP — `16,579,836` байт, SHA-256 `d71da24c091c00cf7f3ed9bbe9804486ad892312e80ac3b00aafbbfcb285ef9f`. [Workflow run](https://github.com/annot90-ship-it/Necromant/actions/runs/52598197013). Реальный визуальный тест на ПК пользователя ещё ожидает выполнения.
 
 ---
 
