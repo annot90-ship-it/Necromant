@@ -7,7 +7,8 @@
 - Резервная ветка: backup/v1.0.31-before-skeleton-locomotion-clip-fix-20261230.
 - Кодовый commit: 1c6abc150b267bb0037c7bd5ba21a7ba2af9dc39.
 - Версия повышена до 1.0.32; README синхронизирован.
-- Требуется Windows x64 GitHub Actions и игровой тест: все 4 роли должны переключаться с Walking_A на Running_A при команде бега. До успешного CI и теста пользователя визуальное исправление не считать подтверждённым.
+- Windows x64 GitHub Actions run 52631212587 завершился success: configure, compile, package и upload пройдены. Создан artifact `Некромант-v1.0.32-Portable` (ID 18190692262, SHA-256 `05002e2f681f0625bddc8f4e8e59a991d63f8a580eab97aaa03b54ad692d704e`).
+- Остался пользовательский игровой тест: все 4 роли должны переключаться с Walking_A на Running_A при команде бега; до него поведение в игре не подтверждено.
 
 ---
 
