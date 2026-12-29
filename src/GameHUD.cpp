@@ -4567,7 +4567,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
             if (selected_row) draw_panel(rr, color_f(0.18f, 0.34f, 0.48f), color_f(0.22f, 0.74f, 0.97f), 1);
             draw_text(m_font_11, entry.second, make_rect(rr.UpperLeftCorner.X + 5, rr.UpperLeftCorner.Y, rr.getWidth() - 10, rr.getHeight()),
                       selected_row ? color_f(0.99f, 0.90f, 0.56f) : color_f(0.82f, 0.88f, 0.94f), false, true);
-            m_click_zones.push_back(ClickZone{rr, [this, idx]() { m_model_setting_index = idx; }, nullptr, nullptr});
+            m_click_zones.push_back(ClickZone{rr, [this, idx]() { m_model_setting_index = idx; m_model_animation_dropdown_action.clear(); }, nullptr, nullptr});
         }
         make_button(make_rect(list_x, list_y + visible_rows * row_h + 6, 102, 26), "Вверх", color_f(0.40f, 0.50f, 0.62f),
                     [this]() {
@@ -4582,8 +4582,89 @@ void GameHUD::render_modal_settings(int sw, int sh) {
         const int control_w = body.LowerRightCorner.X - control_x - 10;
         const int by = body.UpperLeftCorner.Y;
         const auto& selected = model_entries[static_cast<size_t>(m_model_setting_index)];
-        const ModelAdjustment adj = m_world->get_model_adjustment(selected.first);
-        draw_text(m_font_14, "Выбрано: " + selected.second, make_rect(control_x, by + 10, control_w, 24), color_f(0.96f, 0.86f, 0.48f));
+        make_button(make_rect(control_x, by + 6, 132, 28), "Внешний вид",
+                    m_model_settings_subtab == 0 ? color_f(0.22f, 0.74f, 0.97f) : color_f(0.36f, 0.42f, 0.50f),
+                    [this]() { m_model_settings_subtab = 0; m_model_animation_dropdown_action.clear(); }, m_font_11);
+        make_button(make_rect(control_x + 140, by + 6, 132, 28), "Анимации",
+                    m_model_settings_subtab == 1 ? color_f(0.22f, 0.74f, 0.97f) : color_f(0.36f, 0.42f, 0.50f),
+                    [this]() { m_model_settings_subtab = 1; m_model_animation_dropdown_action.clear(); }, m_font_11);
+        if (m_model_settings_subtab == 1) {
+            draw_text(m_font_14, "Анимации модели: " + selected.second, make_rect(control_x, by + 40, control_w, 22), color_f(0.96f, 0.86f, 0.48f));
+            const auto actions = m_world->get_model_animation_actions(selected.first);
+            const auto animation_names = m_world->get_model_animation_clips(selected.first);
+            m_model_animation_dropdown_rect = make_rect(0, 0, 0, 0);
+            m_model_animation_dropdown_option_count = 0;
+            auto action_label = [](const std::string& action) -> std::string {
+                if (action == "idle") return "Стойка";
+                if (action == "walk") return "Ходьба";
+                if (action == "walk_alt") return "Доп. ходьба";
+                if (action == "run") return "Бег";
+                if (action == "spell") return "Заклинание";
+                if (action == "attack") return "Атака";
+                if (action == "attack2") return "Вторая атака";
+                if (action == "attack_ranged") return "Дальняя атака";
+                if (action == "hit") return "Получение урона";
+                if (action == "spawn") return "Появление";
+                if (action == "death") return "Смерть";
+                return action;
+            };
+            if (actions.empty() || animation_names.empty()) {
+                draw_text(m_font_11, "Для этой модели не найдено доступных анимаций.", make_rect(control_x, by + 82, control_w, 28), color_f(0.80f, 0.84f, 0.90f));
+            } else {
+                draw_text(m_font_11, "Действие", make_rect(control_x, by + 68, 126, 20), color_f(0.72f, 0.82f, 0.92f));
+                draw_text(m_font_11, "Выбранный клип (нажмите для выбора)", make_rect(control_x + 132, by + 68, control_w - 184, 20), color_f(0.72f, 0.82f, 0.92f));
+                irr::core::recti dropdown_anchor;
+                const int row_y = by + 90, row_h = 31;
+                for (size_t i = 0; i < actions.size(); ++i) {
+                    const std::string action = actions[i];
+                    const int ry = row_y + static_cast<int>(i) * row_h;
+                    draw_text(m_font_11, action_label(action), make_rect(control_x, ry, 126, 27), color_f(0.86f, 0.90f, 0.96f), false, true);
+                    const irr::core::recti select_rect = make_rect(control_x + 132, ry, control_w - 190, 27);
+                    const std::string current_clip = m_world->get_model_animation_selection(selected.first, action);
+                    make_button(select_rect, current_clip.empty() ? "Не выбрано" : current_clip, color_f(0.22f, 0.52f, 0.68f),
+                                [this, action]() {
+                                    if (m_model_animation_dropdown_action == action) m_model_animation_dropdown_action.clear();
+                                    else { m_model_animation_dropdown_action = action; m_model_animation_dropdown_scroll_row = 0; }
+                                }, m_font_11);
+                    make_button(make_rect(control_x + control_w - 52, ry, 52, 27), "Сброс", color_f(0.44f, 0.50f, 0.58f),
+                                [this, id = selected.first, action]() {
+                                    m_world->set_model_animation_selection(id, action, "");
+                                    m_model_animation_dropdown_action.clear();
+                                }, m_font_11);
+                    if (m_model_animation_dropdown_action == action) dropdown_anchor = select_rect;
+                }
+                if (!m_model_animation_dropdown_action.empty() && dropdown_anchor.getWidth() > 0) {
+                    size_t longest = 0;
+                    for (const auto& name : animation_names) longest = std::max(longest, name.size());
+                    const auto screen_size = m_driver->getScreenSize();
+                    const int screen_w = static_cast<int>(screen_size.Width), screen_h = static_cast<int>(screen_size.Height);
+                    const int dropdown_w = clamp_i(std::max(260, static_cast<int>(longest) * 9 + 34), 260, std::max(260, screen_w - 16));
+                    const int visible_rows = std::min(8, static_cast<int>(animation_names.size()));
+                    const int dropdown_h = visible_rows * 25 + 8;
+                    const int dropdown_x = clamp_i(dropdown_anchor.UpperLeftCorner.X - (dropdown_w - dropdown_anchor.getWidth()) / 2, 8, std::max(8, screen_w - dropdown_w - 8));
+                    int dropdown_y = dropdown_anchor.LowerRightCorner.Y + 2;
+                    if (dropdown_y + dropdown_h > body.LowerRightCorner.Y) dropdown_y = dropdown_anchor.UpperLeftCorner.Y - dropdown_h - 2;
+                    dropdown_y = clamp_i(dropdown_y, 8, std::max(8, screen_h - dropdown_h - 8));
+                    m_model_animation_dropdown_rect = make_rect(dropdown_x, dropdown_y, dropdown_w, dropdown_h);
+                    m_model_animation_dropdown_option_count = static_cast<int>(animation_names.size());
+                    m_model_animation_dropdown_scroll_row = clamp_i(m_model_animation_dropdown_scroll_row, 0, std::max(0, m_model_animation_dropdown_option_count - visible_rows));
+                    draw_panel(m_model_animation_dropdown_rect, color_f(0.025f, 0.04f, 0.07f, 0.99f), color_f(0.42f, 0.58f, 0.72f), 2);
+                    for (int row = 0; row < visible_rows; ++row) {
+                        const int idx = m_model_animation_dropdown_scroll_row + row;
+                        if (idx >= m_model_animation_dropdown_option_count) break;
+                        const std::string clip_name = animation_names[static_cast<size_t>(idx)];
+                        const irr::core::recti option_rect = make_rect(dropdown_x + 4, dropdown_y + 4 + row * 25, dropdown_w - 8, 24);
+                        draw_text(m_font_11, clip_name, make_rect(option_rect.UpperLeftCorner.X + 8, option_rect.UpperLeftCorner.Y, option_rect.getWidth() - 16, option_rect.getHeight()), color_f(0.90f, 0.93f, 0.98f), false, true);
+                        m_click_zones.push_back(ClickZone{option_rect, [this, id = selected.first, action = m_model_animation_dropdown_action, clip_name]() {
+                            m_world->set_model_animation_selection(id, action, clip_name);
+                            m_model_animation_dropdown_action.clear();
+                        }, nullptr, nullptr});
+                    }
+                }
+            }
+        } else {
+            const ModelAdjustment adj = m_world->get_model_adjustment(selected.first);
+            draw_text(m_font_14, "Выбрано: " + selected.second, make_rect(control_x, by + 40, control_w, 24), color_f(0.96f, 0.86f, 0.48f));
 
         char off_buf[32];
         snprintf(off_buf, sizeof(off_buf), "%.2f м", adj.ground_offset);
@@ -4678,6 +4759,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                         }
                     }, m_font_11);
 #endif
+        }
     } else if (m_settings_tab == 5) {
         const int mx = body.UpperLeftCorner.X + 16;
         const int my = body.UpperLeftCorner.Y + 18;
@@ -5130,6 +5212,10 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
                     if (m_quest_log_index < m_quest_list_scroll_row)
                         m_quest_list_scroll_row = m_quest_log_index;
                 }
+            } else if (m_modal == HudModal::Settings && m_settings_tab == 3 && m_model_settings_subtab == 1 &&
+                       pt_in_rect(m_mouse_x, m_mouse_y, m_model_animation_dropdown_rect)) {
+                m_model_animation_dropdown_scroll_row = clamp_i(m_model_animation_dropdown_scroll_row + (m.Wheel < 0.0f ? 1 : -1),
+                                                                 0, std::max(0, m_model_animation_dropdown_option_count - 8));
             } else if (m_modal == HudModal::Settings && m_settings_tab == 3 && pt_in_rect(m_mouse_x, m_mouse_y, m_model_list_rect)) {
                 const int count = std::max(1, m_model_entry_count);
                 m_model_scroll_row = clamp_i(m_model_scroll_row + (m.Wheel < 0.0f ? 1 : -1), 0, std::max(0, count - 10));
@@ -5257,6 +5343,8 @@ bool GameHUD::handle_mouse_press(int x, int y, bool is_rmb) {
             return true;
         }
         if (m_modal == HudModal::Settings) {
+            if (m_settings_tab == 3 && m_model_settings_subtab == 1 && !m_model_animation_dropdown_action.empty() &&
+                !pt_in_rect(x, y, m_model_animation_dropdown_rect)) m_model_animation_dropdown_action.clear();
             if (m_settings_tab == 0 && pt_in_rect(x, y, m_dist_slider_rect)) {
                 m_dragging_dist_slider = true;
                 handle_mouse_move(x, y);

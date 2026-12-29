@@ -345,6 +345,10 @@ public:
     void apply_graphics_settings(float render_dist, bool shadows_on, int fps_limit);
     ModelAdjustment get_model_adjustment(const std::string& model_id) const;
     void set_model_adjustment(const std::string& model_id, const ModelAdjustment& next);
+    std::vector<std::string> get_model_animation_actions(const std::string& model_id) const;
+    std::vector<std::string> get_model_animation_clips(const std::string& model_id) const;
+    std::string get_model_animation_selection(const std::string& model_id, const std::string& action) const;
+    void set_model_animation_selection(const std::string& model_id, const std::string& action, const std::string& clip_name);
     bool replace_model_file(const std::string& model_id, const std::string& path);
 
     // Separate RTT render for Character Paperdoll (only drawn when Character window is open)
@@ -478,6 +482,7 @@ private:
     void teleport_to_portal_destination(const irr::core::vector3df& destination, const irr::core::vector3df& exit_offset);
     void refresh_minimap_blips();
 
+    const SkinnedModelAsset* find_model_asset(const std::string& model_id) const;
     void play_player_clip(const std::string& clip, float speed_scale = 1.0f, bool force = false);
     void play_minion_clip(MinionUnit& u, const std::string& clip, float speed_scale = 1.0f, bool force = false);
     void play_enemy_clip(EnemyUnit& e, const std::string& clip, float speed_scale = 1.0f, bool force = false);
@@ -712,6 +717,7 @@ private:
     std::unordered_map<std::string, int> m_talent_ranks;
     std::unordered_map<std::string, ModelAdjustment> m_model_adjustments;
     std::unordered_map<std::string, std::string> m_model_paths;
+    std::unordered_map<std::string, std::string> m_model_animation_selections;
     std::unordered_map<std::string, Item> m_equipped_gear;
     std::array<Item, 8> m_bag_slots;
     std::vector<Item> m_inventory;

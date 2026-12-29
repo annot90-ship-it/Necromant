@@ -24,6 +24,8 @@ struct ClipRequest {
 struct SkinnedModelAsset {
     irr::scene::ISkinnedMesh* mesh = nullptr;
     std::unordered_map<std::string, AnimClipRange> clips;
+    std::vector<std::string> animation_names;
+    std::unordered_map<std::string, std::string> clip_source_names;
     float min_y = 0.0f;
     float height = 1.6f;
     irr::core::aabbox3df bounds{{-0.5f, 0.0f, -0.5f}, {0.5f, 1.5f, 0.5f}};

@@ -261,6 +261,11 @@ private:
     int m_model_setting_index = 0;
     int m_model_scroll_row = 0;
     int m_model_entry_count = 29;
+    int m_model_settings_subtab = 0;
+    std::string m_model_animation_dropdown_action;
+    int m_model_animation_dropdown_scroll_row = 0;
+    int m_model_animation_dropdown_option_count = 0;
+    irr::core::recti m_model_animation_dropdown_rect;
     int m_quest_log_index = 0;
     int m_quest_giver_index = 0;
     int m_quest_list_scroll_row = 0;

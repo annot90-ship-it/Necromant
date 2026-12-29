@@ -324,9 +324,9 @@ const std::vector<ClipRequest>& ModelLoader::necromancer_clips() {
 const std::vector<ClipRequest>& ModelLoader::skeleton_clips() {
     static const std::vector<ClipRequest> clips = {
         {"idle", {"General_Idle_A", "General_Idle_B", "Weapon_Ready", "Idle", "idle", "Stand", "Breathing"}, true},
-        {"walk", {"MovementBasic_Walking_B"}, true},
-        {"walk_alt", {"MovementBasic_Walking_B"}, true},
-        {"run", {"MovementBasic_Running_A"}, true},
+        {"walk", {"MovementBasic_Walking_A"}, true},
+        {"walk_alt", {"MovementBasic_Walking_B", "MovementBasic_Walking_A"}, true},
+        {"run", {"MovementBasic_Running_B"}, true},
         {"attack", {"Weapon_Attack_Slash", "Weapon_Attack_Overhead", "Attack", "Attack1", "Melee", "Strike", "Slash", "Swing", "Bite", "Punch"}, false},
         {"attack2", {"Weapon_Attack_Thrust"}, false},
         {"attack_ranged", {"Weapon_Attack_Ranged", "RangedAttack", "Shoot", "Bow", "Projectile"}, false},
@@ -645,7 +645,17 @@ SkinnedModelAsset ModelLoader::load_skinned_gltf(const std::string& path, const 
         return nullptr;
     };
 
-    for (const auto& req : clips) {
+    std::vector<ClipRequest> all_requests = clips;
+    for (cgltf_size a = 0; a < data->animations_count; ++a) {
+        if (!data->animations[a].name || !*data->animations[a].name) continue;
+        const std::string name = data->animations[a].name;
+        if (std::find(asset.animation_names.begin(), asset.animation_names.end(), name) == asset.animation_names.end()) {
+            asset.animation_names.push_back(name);
+            all_requests.push_back({"@" + name, {name}, true});
+        }
+    }
+    std::unordered_map<const cgltf_animation*, AnimClipRange> packed_animations;
+    for (const auto& req : all_requests) {
         const cgltf_animation* anim = find_gltf_anim(req.candidate_names);
         // Some bundled models use exporter-generated animation names. Keep at least
         // their first real animation as idle instead of leaving the rig in T-pose.
@@ -653,7 +663,12 @@ SkinnedModelAsset ModelLoader::load_skinned_gltf(const std::string& path, const 
             anim = &data->animations[0];
         }
         if (!anim) continue;
-
+        const auto packed_it = packed_animations.find(anim);
+        if (packed_it != packed_animations.end()) {
+            asset.clips[req.logical_name] = packed_it->second;
+            if (anim->name) asset.clip_source_names[req.logical_name] = anim->name;
+            continue;
+        }
         float max_t = 0.0f;
         std::vector<bool> has_pos(data->nodes_count, false);
         std::vector<bool> has_rot(data->nodes_count, false);
@@ -791,7 +806,9 @@ SkinnedModelAsset ModelLoader::load_skinned_gltf(const std::string& path, const 
         rng.fps = ANIM_FPS;
         rng.loop = req.loop;
         rng.valid = true;
+        packed_animations[anim] = rng;
         asset.clips[req.logical_name] = rng;
+        if (anim->name) asset.clip_source_names[req.logical_name] = anim->name;
         cursor_frame = clip_end + 1.0f;
     }
 
@@ -1078,7 +1095,19 @@ SkinnedModelAsset ModelLoader::load_skinned_fbx(const std::string& path, irr::vi
         return nullptr;
     };
 
-    for (const auto& req : clips) {
+    std::vector<ClipRequest> all_requests = clips;
+    for (size_t a = 0; a < scene->anim_stacks.count; ++a) {
+        const ufbx_anim_stack* stack = scene->anim_stacks.data[a];
+        if (!stack || !stack->name.data) continue;
+        const std::string name = tail_after_pipe(stack->name.data);
+        if (name.empty()) continue;
+        if (std::find(asset.animation_names.begin(), asset.animation_names.end(), name) == asset.animation_names.end()) {
+            asset.animation_names.push_back(name);
+            all_requests.push_back({"@" + name, {name}, true});
+        }
+    }
+    std::unordered_map<const ufbx_anim_stack*, AnimClipRange> packed_animations;
+    for (const auto& req : all_requests) {
         const ufbx_anim_stack* stack = find_fbx_anim(req.candidate_names);
         // Fall back to the first authored FBX take for idle when its exported name
         // differs from the aliases used by the game.
@@ -1086,7 +1115,12 @@ SkinnedModelAsset ModelLoader::load_skinned_fbx(const std::string& path, irr::vi
             stack = scene->anim_stacks.data[0];
         }
         if (!stack || !stack->anim) continue;
-
+        const auto packed_it = packed_animations.find(stack);
+        if (packed_it != packed_animations.end()) {
+            asset.clips[req.logical_name] = packed_it->second;
+            if (stack->name.data) asset.clip_source_names[req.logical_name] = tail_after_pipe(stack->name.data);
+            continue;
+        }
         const double dur = std::max(0.05, stack->time_end - stack->time_begin);
         const int num_samples = clampi(static_cast<int>(std::ceil(dur * FBX_SAMPLE_FPS)) + 1, 2, 48);
         const float clip_start = cursor_frame;
@@ -1164,7 +1198,9 @@ SkinnedModelAsset ModelLoader::load_skinned_fbx(const std::string& path, irr::vi
         rng.fps = FBX_SAMPLE_FPS;
         rng.loop = req.loop;
         rng.valid = true;
+        packed_animations[stack] = rng;
         asset.clips[req.logical_name] = rng;
+        if (stack->name.data) asset.clip_source_names[req.logical_name] = tail_after_pipe(stack->name.data);
         cursor_frame = clip_end + 1.0f;
     }
 

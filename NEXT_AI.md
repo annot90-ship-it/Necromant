@@ -1,3 +1,15 @@
+## Актуальный этап v1.0.35 — индивидуальные анимации моделей
+- Репозиторий: `annot90-ship-it/Necromant`, ветка `main`; версия `1.0.35`.
+- Резервная точка: `backup/v1.0.34-before-animation-clip-settings-20261230`.
+- Возвращены назначения locomotion v1.0.33: `walk=MovementBasic_Walking_A`, `walk_alt=MovementBasic_Walking_B` (fallback A), `run=MovementBasic_Running_B`.
+- GLB/GLTF и FBX загрузчики сохраняют все именованные анимации; повторные совпадения логических alias используют тот же диапазон кадров.
+- В «Настройки игры» → «3D модели» добавлена внутренняя вкладка «Анимации». Выбор клипа сохраняется по модели и действию в `model_animations.ini`.
+- Изменены исходники `src/ModelLoader.hpp/.cpp`, `src/GameWorld.hpp/.cpp`, `src/GameHUD.hpp/.cpp`; обновлены `VERSION`, `README.md`, `HISTORY.md`, `NEXT_AI.md`.
+- Следующий шаг: проверить Windows x64 workflow и ZIP artifact v1.0.35. После сборки пользователь проверяет списки для мечника, танка, мага и арбалетчика, выбор клипов, сохранение после перезапуска, длинные названия и прокрутку.
+- До пользовательского теста не считать визуальное воспроизведение выбранных клипов подтверждённым.
+
+---
+
 ## Актуальный этап v1.0.34 — Walking_B / Running_A для всех скелетов
 - Репозиторий: annot90-ship-it/Necromant, ветка main; версия 1.0.34.
 - Резервная ветка: backup/v1.0.33-before-walkB-runA-all-skeletons-20261230.

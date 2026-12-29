@@ -322,6 +322,13 @@ void GameWorld::init() {
             }
         }
     }
+    {
+        std::ifstream settings("model_animations.ini");
+        std::string model_id, action, clip_name;
+        while (settings >> model_id >> action >> std::quoted(clip_name)) {
+            m_model_animation_selections[model_id + "\n" + action] = clip_name;
+        }
+    }
     m_equipped_gear = LootSystem::create_default_equipped();
     sync_inventory_size();
     m_merchant_stock = LootSystem::generate_merchant_stock(m_player_level);
@@ -4112,13 +4119,19 @@ void GameWorld::play_player_clip(const std::string& clip, float speed_scale, boo
     auto it = m_necro_asset.clips.find(clip);
     if (it == m_necro_asset.clips.end()) it = m_necro_asset.clips.find("idle");
     if (it == m_necro_asset.clips.end()) return;
+    AnimClipRange selected_range = it->second;
+    const auto selection = m_model_animation_selections.find("necromancer\n" + clip);
+    if (selection != m_model_animation_selections.end()) {
+        const auto raw = m_necro_asset.clips.find("@" + selection->second);
+        if (raw != m_necro_asset.clips.end()) { selected_range = raw->second; selected_range.loop = it->second.loop; }
+    }
     if (force || m_player_cur_clip != clip) {
         m_player_cur_clip = clip;
-        m_player_anim->setFrameLoop(static_cast<irr::s32>(it->second.start_frame), static_cast<irr::s32>(it->second.end_frame));
-        m_player_anim->setLoopMode(it->second.loop);
-        m_player_anim->setCurrentFrame(it->second.start_frame);
+        m_player_anim->setFrameLoop(static_cast<irr::s32>(selected_range.start_frame), static_cast<irr::s32>(selected_range.end_frame));
+        m_player_anim->setLoopMode(selected_range.loop);
+        m_player_anim->setCurrentFrame(selected_range.start_frame);
     }
-    m_player_anim->setAnimationSpeed(it->second.fps * speed_scale);
+    m_player_anim->setAnimationSpeed(selected_range.fps * speed_scale);
 }
 
 void GameWorld::play_minion_clip(MinionUnit& u, const std::string& clip, float speed_scale, bool force) {
@@ -4128,13 +4141,20 @@ void GameWorld::play_minion_clip(MinionUnit& u, const std::string& clip, float s
     auto it = it_ma->second.clips.find(clip);
     if (it == it_ma->second.clips.end()) it = it_ma->second.clips.find("idle");
     if (it == it_ma->second.clips.end()) return;
+    AnimClipRange selected_range = it->second;
+    const std::string model_id = "skeleton_" + u.unit_type;
+    const auto selection = m_model_animation_selections.find(model_id + "\n" + clip);
+    if (selection != m_model_animation_selections.end()) {
+        const auto raw = it_ma->second.clips.find("@" + selection->second);
+        if (raw != it_ma->second.clips.end()) { selected_range = raw->second; selected_range.loop = it->second.loop; }
+    }
     if (force || u.cur_clip != clip) {
         u.cur_clip = clip;
-        u.anim_node->setFrameLoop(static_cast<irr::s32>(it->second.start_frame), static_cast<irr::s32>(it->second.end_frame));
-        u.anim_node->setLoopMode(it->second.loop);
-        u.anim_node->setCurrentFrame(it->second.start_frame);
+        u.anim_node->setFrameLoop(static_cast<irr::s32>(selected_range.start_frame), static_cast<irr::s32>(selected_range.end_frame));
+        u.anim_node->setLoopMode(selected_range.loop);
+        u.anim_node->setCurrentFrame(selected_range.start_frame);
     }
-    u.anim_node->setAnimationSpeed(it->second.fps * speed_scale);
+    u.anim_node->setAnimationSpeed(selected_range.fps * speed_scale);
 }
 
 void GameWorld::play_enemy_clip(EnemyUnit& e, const std::string& clip, float speed_scale, bool force) {
@@ -4144,13 +4164,20 @@ void GameWorld::play_enemy_clip(EnemyUnit& e, const std::string& clip, float spe
     auto it = it_ma->second.clips.find(clip);
     if (it == it_ma->second.clips.end()) it = it_ma->second.clips.find("idle");
     if (it == it_ma->second.clips.end()) return;
+    AnimClipRange selected_range = it->second;
+    const std::string model_id = (e.is_boss ? "boss_" : "") + e.variant_id;
+    const auto selection = m_model_animation_selections.find(model_id + "\n" + clip);
+    if (selection != m_model_animation_selections.end()) {
+        const auto raw = it_ma->second.clips.find("@" + selection->second);
+        if (raw != it_ma->second.clips.end()) { selected_range = raw->second; selected_range.loop = it->second.loop; }
+    }
     if (force || e.cur_clip != clip) {
         e.cur_clip = clip;
-        e.anim_node->setFrameLoop(static_cast<irr::s32>(it->second.start_frame), static_cast<irr::s32>(it->second.end_frame));
-        e.anim_node->setLoopMode(it->second.loop);
-        e.anim_node->setCurrentFrame(it->second.start_frame);
+        e.anim_node->setFrameLoop(static_cast<irr::s32>(selected_range.start_frame), static_cast<irr::s32>(selected_range.end_frame));
+        e.anim_node->setLoopMode(selected_range.loop);
+        e.anim_node->setCurrentFrame(selected_range.start_frame);
     }
-    e.anim_node->setAnimationSpeed(it->second.fps * speed_scale);
+    e.anim_node->setAnimationSpeed(selected_range.fps * speed_scale);
 }
 
 bool GameWorld::spend_mana(float amount) {
@@ -5742,6 +5769,102 @@ void GameWorld::sell_all_junk() {
 void GameWorld::set_auto_loot(bool enabled) {
     m_auto_loot_enabled = enabled;
     if (m_audio) m_audio->play_ui_click();
+}
+
+const SkinnedModelAsset* GameWorld::find_model_asset(const std::string& model_id) const {
+    if (model_id == "necromancer") return &m_necro_asset;
+    if (model_id == "quest_npc") return &m_quest_npc_asset;
+    if (model_id == "angler_npc") return &m_angler_npc_asset;
+    if (model_id.rfind("skeleton_", 0) == 0) {
+        const auto it = m_minion_assets.find(model_id.substr(9));
+        return it != m_minion_assets.end() ? &it->second : nullptr;
+    }
+    const std::string variant_id = model_id.rfind("boss_", 0) == 0 ? model_id.substr(5) : model_id;
+    const auto it = m_monster_assets.find(variant_id);
+    return it != m_monster_assets.end() ? &it->second : nullptr;
+}
+
+std::vector<std::string> GameWorld::get_model_animation_actions(const std::string& model_id) const {
+    std::vector<std::string> actions;
+    const SkinnedModelAsset* asset = find_model_asset(model_id);
+    if (!asset || !asset->valid) return actions;
+    static const std::vector<std::string> order = {
+        "idle", "walk", "walk_alt", "run", "spell", "attack", "attack2", "attack_ranged", "hit", "spawn", "death"
+    };
+    for (const auto& action : order) {
+        const auto it = asset->clips.find(action);
+        if (it != asset->clips.end() && it->second.valid) actions.push_back(action);
+    }
+    return actions;
+}
+
+std::vector<std::string> GameWorld::get_model_animation_clips(const std::string& model_id) const {
+    const SkinnedModelAsset* asset = find_model_asset(model_id);
+    return (asset && asset->valid) ? asset->animation_names : std::vector<std::string>{};
+}
+
+std::string GameWorld::get_model_animation_selection(const std::string& model_id, const std::string& action) const {
+    const SkinnedModelAsset* asset = find_model_asset(model_id);
+    if (!asset || !asset->valid) return {};
+    const std::string key = model_id + "\n" + action;
+    const auto selected = m_model_animation_selections.find(key);
+    if (selected != m_model_animation_selections.end() &&
+        std::find(asset->animation_names.begin(), asset->animation_names.end(), selected->second) != asset->animation_names.end()) return selected->second;
+    const auto source = asset->clip_source_names.find(action);
+    return source != asset->clip_source_names.end() ? source->second : std::string{};
+}
+
+void GameWorld::set_model_animation_selection(const std::string& model_id, const std::string& action, const std::string& clip_name) {
+    const SkinnedModelAsset* asset = find_model_asset(model_id);
+    if (!asset || !asset->valid || asset->clips.find(action) == asset->clips.end()) return;
+    if (!clip_name.empty() &&
+        std::find(asset->animation_names.begin(), asset->animation_names.end(), clip_name) == asset->animation_names.end()) return;
+    const std::string key = model_id + "\n" + action;
+    if (clip_name.empty()) m_model_animation_selections.erase(key);
+    else m_model_animation_selections[key] = clip_name;
+    std::ofstream settings("model_animations.ini", std::ios::trunc);
+    if (settings) {
+        for (const auto& entry : m_model_animation_selections) {
+            const size_t split = entry.first.find('\n');
+            if (split == std::string::npos) continue;
+            settings << entry.first.substr(0, split) << " " << entry.first.substr(split + 1) << " "
+                     << std::quoted(entry.second) << "\n";
+        }
+    }
+    auto apply_static_clip = [&](irr::scene::IAnimatedMeshSceneNode* node, const SkinnedModelAsset& source_asset) {
+        if (!node) return;
+        auto base = source_asset.clips.find(action);
+        if (base == source_asset.clips.end()) return;
+        AnimClipRange range = base->second;
+        const auto selected = m_model_animation_selections.find(key);
+        if (selected != m_model_animation_selections.end()) {
+            const auto raw = source_asset.clips.find("@" + selected->second);
+            if (raw != source_asset.clips.end()) { range = raw->second; range.loop = base->second.loop; }
+        }
+        node->setFrameLoop(static_cast<irr::s32>(range.start_frame), static_cast<irr::s32>(range.end_frame));
+        node->setLoopMode(range.loop);
+        node->setCurrentFrame(range.start_frame);
+        node->setAnimationSpeed(range.fps);
+    };
+    if (model_id == "necromancer" && m_player_cur_clip == action) play_player_clip(action, 1.0f, true);
+    else if (model_id.rfind("skeleton_", 0) == 0) {
+        const std::string kind = model_id.substr(9);
+        for (auto& unit : m_minions) if (unit.unit_type == kind && unit.cur_clip == action) play_minion_clip(unit, action, 1.0f, true);
+        if (kind == "mage" && action == "idle") {
+            const auto it = m_minion_assets.find(kind);
+            if (it != m_minion_assets.end()) apply_static_clip(m_merchant_node, it->second);
+        }
+    } else if (model_id == "quest_npc" && action == "idle") {
+        apply_static_clip(m_quest_npc_node, m_quest_npc_asset);
+    } else if (model_id == "angler_npc" && action == "idle") {
+        apply_static_clip(m_angler_npc_node, m_angler_npc_asset);
+    } else {
+        const bool boss_only = model_id.rfind("boss_", 0) == 0;
+        const std::string variant_id = boss_only ? model_id.substr(5) : model_id;
+        for (auto& enemy : m_enemies) {
+            if (enemy.variant_id == variant_id && enemy.is_boss == boss_only && enemy.cur_clip == action) play_enemy_clip(enemy, action, 1.0f, true);
+        }
+    }
 }
 
 ModelAdjustment GameWorld::get_model_adjustment(const std::string& model_id) const {
