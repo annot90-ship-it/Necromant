@@ -3675,8 +3675,8 @@ void GameWorld::update_minions(float delta) {
         }
         const bool has_requested_clip = u_asset.valid && u_asset.clips.count(requested_clip) > 0;
         if (u.anim_node) {
-            if (melee_swing_active && u.unit_type == "minion") {
-                // Minion strikes are authored clips; keep the frame in step with the gameplay swing timer.
+            if (melee_swing_active && (u.unit_type == "minion" || u.unit_type == "tank")) {
+                // Minion and tank strikes are authored clips; keep the frame in step with the gameplay swing timer.
                 u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y + swim_bob, 0.0f));
                 if (u.swim_joint_active) clear_swim_bone_pose(u.anim_node, u.swim_joint_active);
                 const std::string strike = (u.attack_combo_step & 1) ? "attack2" : "attack";
