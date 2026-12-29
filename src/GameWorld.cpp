@@ -2301,7 +2301,13 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
     m_is_swimming = (!m_on_raft && water_y > -500.0f && water_depth > 0.90f && m_player_pos.Y <= water_y + 0.15f);
 
     const bool jump_held = !ui_blocks_world && key_down[keys.jump] && m_portal_cast_remaining <= 0.0f;
-    if (m_on_raft) {
+    if (m_god_mode) {
+        const float vertical_input = (key_down[keys.jump] ? 1.0f : 0.0f) -
+            ((key_down[irr::KEY_LCONTROL] || key_down[irr::KEY_RCONTROL]) ? 1.0f : 0.0f);
+        m_player_vel.Y = vertical_input * 9.0f * m_fly_speed;
+        m_is_swimming = false;
+        m_on_floor = false;
+    } else if (m_on_raft) {
         if (jump_held) {
             m_on_raft = false;
             if (m_raft_node) m_raft_node->setVisible(false);
@@ -2363,7 +2369,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
     const float water_mult = m_is_swimming ? 0.70f : (in_shallow ? 0.84f : 1.0f);
     const float target_speed = m_on_raft
         ? (is_sprinting ? 13.4f : 10.2f)
-        : ((is_sprinting ? RUN_SPEED : WALK_SPEED) * shield_boost * water_mult);
+        : ((is_sprinting ? RUN_SPEED : WALK_SPEED) * shield_boost * water_mult * (m_god_mode ? m_fly_speed : 1.0f));
     const bool grounded_or_swim = m_on_floor || m_is_swimming || m_on_raft;
 
     if (direction.getLengthSQ() > 0.0f) {
@@ -2392,7 +2398,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
     // Integrate motion + slope slide + island bounds + cylinder collisions
     float nx = m_player_pos.X + m_player_vel.X * delta;
     float nz = m_player_pos.Z + m_player_vel.Z * delta;
-    resolve_cylinder_collisions(nx, nz, 0.45f);
+    if (!m_god_mode) resolve_cylinder_collisions(nx, nz, 0.45f);
 
     const float nr = std::sqrt(nx * nx + nz * nz);
     if (nr > ARENA_RADIUS - 2.0f) {
@@ -2406,7 +2412,9 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
     const float next_water_depth = (next_water_y > -500.0f) ? (next_water_y - next_ground_y) : 0.0f;
     m_player_pos.X = nx;
     m_player_pos.Z = nz;
-    if (m_on_raft) {
+    if (m_god_mode) {
+        m_player_pos.Y += m_player_vel.Y * delta;
+    } else if (m_on_raft) {
         if (next_water_y < -500.0f || next_water_depth < 0.06f) {
             m_on_raft = false;
             if (m_raft_node) m_raft_node->setVisible(false);
