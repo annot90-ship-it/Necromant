@@ -2216,7 +2216,7 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
     for (const auto& rv : WorldData::get_rivers()) {
         const irr::video::SColor bank_col = rv.swamp ? color_f(0.38f, 0.37f, 0.27f, 0.72f) : color_f(0.74f, 0.66f, 0.46f, 0.78f);
         const irr::video::SColor wcol = rv.swamp ? color_f(0.11f, 0.46f, 0.40f) : color_f(0.16f, 0.66f, 0.84f);
-        const int segs = 160;
+        const int segs = 320;
         for (int s = 0; s < segs; ++s) {
             const float t0 = static_cast<float>(s) / static_cast<float>(segs);
             const float t1 = static_cast<float>(s + 1) / static_cast<float>(segs);
@@ -2224,21 +2224,36 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
             const float r1 = lerpf(rv.r_start, rv.r_end, t1);
             const float a0 = WorldData::get_river_angle(rv, r0);
             const float a1 = WorldData::get_river_angle(rv, r1);
-            const int x0 = static_cast<int>(std::lround(ox + std::cos(a0) * r0 * scale_px));
-            const int y0 = static_cast<int>(std::lround(oy + std::sin(a0) * r0 * scale_px));
-            const int x1 = static_cast<int>(std::lround(ox + std::cos(a1) * r1 * scale_px));
-            const int y1 = static_cast<int>(std::lround(oy + std::sin(a1) * r1 * scale_px));
-            const float hw_px = WorldData::get_river_half_width(rv, r0) * scale_px;
-            const int rad_px = std::max(is_world_map ? 2 : 2, static_cast<int>(std::lround(hw_px)));
+            const float x0 = ox + std::cos(a0) * r0 * scale_px;
+            const float y0 = oy + std::sin(a0) * r0 * scale_px;
+            const float x1 = ox + std::cos(a1) * r1 * scale_px;
+            const float y1 = oy + std::sin(a1) * r1 * scale_px;
+            const float dx = x1 - x0;
+            const float dy = y1 - y0;
+            const float len = std::max(0.001f, std::sqrt(dx * dx + dy * dy));
+            const float nx = -dy / len;
+            const float ny = dx / len;
+            const float hw0 = std::max(1.4f, WorldData::get_river_half_width(rv, r0) * scale_px);
+            const float hw1 = std::max(1.4f, WorldData::get_river_half_width(rv, r1) * scale_px);
             if (is_world_map) {
-                if (!pt_in_rect(x0, y0, box) && !pt_in_rect(x1, y1, box)) continue;
-                draw_circle_filled(x0, y0, rad_px + 3, bank_col, &box);
-                draw_circle_filled(x0, y0, rad_px + 1, wcol, &box);
-                m_driver->draw2DLine(irr::core::position2di(x0, y0), irr::core::position2di(x1, y1), bank_col);
-                m_driver->draw2DLine(irr::core::position2di(x0, y0), irr::core::position2di(x1, y1), wcol);
-            } else if (std::hypot(static_cast<float>(x0 - cx), static_cast<float>(y0 - cy)) <= static_cast<float>(radar_rad - 2)) {
-                draw_circle_filled(x0, y0, std::min(rad_px + 1, 10), bank_col, &box);
-                draw_circle_filled(x0, y0, std::min(rad_px, 9), wcol, &box);
+                std::vector<irr::core::position2df> bank_poly = {
+                    {x0 - nx * (hw0 + 2.2f), y0 - ny * (hw0 + 2.2f)},
+                    {x1 - nx * (hw1 + 2.2f), y1 - ny * (hw1 + 2.2f)},
+                    {x1 + nx * (hw1 + 2.2f), y1 + ny * (hw1 + 2.2f)},
+                    {x0 + nx * (hw0 + 2.2f), y0 + ny * (hw0 + 2.2f)}
+                };
+                std::vector<irr::core::position2df> water_poly = {
+                    {x0 - nx * hw0, y0 - ny * hw0},
+                    {x1 - nx * hw1, y1 - ny * hw1},
+                    {x1 + nx * hw1, y1 + ny * hw1},
+                    {x0 + nx * hw0, y0 + ny * hw0}
+                };
+                fill_organic_poly(bank_poly, bank_col);
+                fill_organic_poly(water_poly, wcol);
+            } else if (std::hypot(x0 - static_cast<float>(cx), y0 - static_cast<float>(cy)) <= static_cast<float>(radar_rad - 2)) {
+                const int rad_px = std::min(static_cast<int>(std::lround(hw0)), 9);
+                draw_circle_filled(static_cast<int>(std::lround(x0)), static_cast<int>(std::lround(y0)), std::min(rad_px + 1, 10), bank_col, &box);
+                draw_circle_filled(static_cast<int>(std::lround(x0)), static_cast<int>(std::lround(y0)), rad_px, wcol, &box);
             }
         }
     }
