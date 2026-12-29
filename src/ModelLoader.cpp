@@ -324,9 +324,9 @@ const std::vector<ClipRequest>& ModelLoader::necromancer_clips() {
 const std::vector<ClipRequest>& ModelLoader::skeleton_clips() {
     static const std::vector<ClipRequest> clips = {
         {"idle", {"General_Idle_A", "General_Idle_B", "Weapon_Ready", "Idle", "idle", "Stand", "Breathing"}, true},
-        {"walk", {"MovementBasic_Walking_A", "MovementBasic_Walking_B", "Walk", "Walking", "Locomotion", "Move"}, true},
-        {"walk_alt", {"MovementBasic_Walking_B", "MovementBasic_Walking_A", "Walk", "Walking"}, true},
-        {"run", {"MovementBasic_Running_A", "MovementBasic_Running_B", "Run", "Running"}, true},
+        {"walk", {"MovementBasic_Walking_A"}, true},
+        {"walk_alt", {"MovementBasic_Walking_A"}, true},
+        {"run", {"MovementBasic_Running_A"}, true},
         {"attack", {"Weapon_Attack_Slash", "Weapon_Attack_Overhead", "Attack", "Attack1", "Melee", "Strike", "Slash", "Swing", "Bite", "Punch"}, false},
         {"attack2", {"Weapon_Attack_Thrust"}, false},
         {"attack_ranged", {"Weapon_Attack_Ranged", "RangedAttack", "Shoot", "Bow", "Projectile"}, false},
