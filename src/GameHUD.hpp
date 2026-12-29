@@ -256,7 +256,7 @@ private:
 
     int m_talent_tab = 0; // 0=army, 1=magic, 2=blood
     int m_shop_tab = 0;   // 0=buy, 1=upgrade, 2=sell
-    int m_settings_tab = 0; // 0=gfx, 1=audio, 2=keys, 3=3D models, 4=admin, 5=admin sound
+    int m_settings_tab = 0; // 0=gfx, 1=audio, 2=keys, 3=3D models, 4=admin, 5=movement, 6=admin sound
     int m_model_setting_index = 0;
     int m_model_scroll_row = 0;
     int m_model_entry_count = 29;

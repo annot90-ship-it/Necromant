@@ -338,6 +338,8 @@ public:
     bool is_god_mode() const { return m_god_mode; }
     void set_fly_speed(float speed) { m_fly_speed = clampf(speed, 0.5f, 6.0f); }
     float get_fly_speed() const { return m_fly_speed; }
+    void set_walk_mode(bool enabled);
+    bool is_walk_mode() const { return m_walk_mode; }
     void collect_nearby_loot();
 
     void apply_graphics_settings(float render_dist, bool shadows_on, int fps_limit);
@@ -597,6 +599,7 @@ private:
     float m_player_swim_pitch_deg = 0.0f;
     float m_player_swim_phase = 0.0f;
     bool m_god_mode = false;
+    bool m_walk_mode = false;
     float m_fly_speed = 2.0f;
     bool m_was_airborne = false;
     float m_landing_squash = 0.0f;
