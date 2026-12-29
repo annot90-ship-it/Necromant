@@ -84,6 +84,12 @@ struct MinionUnit {
     float anim_phase = 0.0f;
     float crit_chance = 0.0f;
     float lifesteal_ratio = 0.0f;
+    bool is_swimming = false;
+    bool swim_joint_active = false;
+    float swim_blend = 0.0f;
+    float swim_pitch_deg = 0.0f;
+    float swim_phase = 0.0f;
+    float water_ripple_timer = 0.0f;
 };
 
 struct EnemyUnit {
@@ -469,6 +475,14 @@ private:
     void play_player_clip(const std::string& clip, float speed_scale = 1.0f, bool force = false);
     void play_minion_clip(MinionUnit& u, const std::string& clip, float speed_scale = 1.0f, bool force = false);
     void play_enemy_clip(EnemyUnit& e, const std::string& clip, float speed_scale = 1.0f, bool force = false);
+    void apply_swim_bone_pose(irr::scene::ISceneNode* root_node,
+                              irr::scene::ISceneNode* visual_or_parent,
+                              irr::scene::IAnimatedMeshSceneNode* anim_node,
+                              float actor_yaw,
+                              float swim_phase,
+                              float horiz_spd,
+                              bool is_necromancer);
+    void clear_swim_bone_pose(irr::scene::IAnimatedMeshSceneNode* anim_node, bool& active_flag);
 
     void cast_skull();
     void cast_bone_blast();
@@ -574,6 +588,10 @@ private:
     irr::core::vector3df m_player_vel{0, 0, 0};
     bool m_on_floor = true;
     bool m_is_swimming = false;
+    bool m_player_swim_joint_active = false;
+    float m_player_swim_blend = 0.0f;
+    float m_player_swim_pitch_deg = 0.0f;
+    float m_player_swim_phase = 0.0f;
     bool m_god_mode = false;
     float m_fly_speed = 2.0f;
     bool m_was_airborne = false;

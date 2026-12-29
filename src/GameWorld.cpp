@@ -68,6 +68,26 @@ float effective_ground_y(float x, float z) {
     return ty;
 }
 
+float compute_swim_root_y(float x,
+                          float z,
+                          const SkinnedModelAsset& asset,
+                          float base_scale,
+                          float base_y,
+                          float pitch_deg,
+                          float chest_frac,
+                          float bob_offset = 0.0f) {
+    const float ground_y = effective_ground_y(x, z);
+    const float water_y = WorldData::get_water_level_at(x, z);
+    if (water_y <= -500.0f) return ground_y;
+    const float chest_local_y = asset.valid
+        ? (asset.min_y + asset.height * chest_frac)
+        : (1.0f * chest_frac);
+    const float chest_rel = chest_local_y * base_scale;
+    const float pitch_rad = pitch_deg * (PI_F / 180.0f);
+    const float surface_root_y = water_y + bob_offset - base_y - chest_rel * std::cos(pitch_rad);
+    return std::max(ground_y, surface_root_y);
+}
+
 irr::core::vector3df compose_model_rotation(float facing_yaw_deg,
                                             const SkinnedModelAsset& asset,
                                             const ModelAdjustment& adj,
@@ -2304,6 +2324,10 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
     }
 
     if (m_dead) {
+        m_is_swimming = false;
+        m_player_swim_blend = 0.0f;
+        m_player_swim_pitch_deg = 0.0f;
+        clear_swim_bone_pose(m_player_anim, m_player_swim_joint_active);
         m_respawn_timer -= delta;
         if (m_player_anim && m_necro_asset.clips.count("death") > 0) {
             const ModelAdjustment p_adj = get_model_adjustment("necromancer");
@@ -2336,7 +2360,9 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
     const float water_y = WorldData::get_water_level_at(m_player_pos.X, m_player_pos.Z);
     const float water_depth = (water_y > -500.0f) ? (water_y - terrain_y) : 0.0f;
     const bool in_shallow = (!m_on_raft && water_y > -500.0f && water_depth > 0.10f && m_player_pos.Y <= water_y + 0.25f);
-    m_is_swimming = (!m_on_raft && water_y > -500.0f && water_depth > 0.90f && m_player_pos.Y <= water_y + 0.15f);
+    const float swim_depth_thresh = m_is_swimming ? 0.72f : 0.92f;
+    const bool was_swimming = m_is_swimming;
+    m_is_swimming = (!m_on_raft && water_y > -500.0f && water_depth > swim_depth_thresh && m_player_pos.Y <= water_y + 0.25f);
 
     const bool jump_held = !ui_blocks_world && key_down[keys.jump] && m_portal_cast_remaining <= 0.0f;
     float god_vertical_input = 0.0f;
@@ -2363,7 +2389,11 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             m_is_swimming = false;
             m_on_floor = false;
         } else {
-            m_player_vel.Y = clampf(((water_y - 0.68f) - m_player_pos.Y) * 8.5f, -5.0f, 5.0f);
+            const float target_swim_y = compute_swim_root_y(
+                m_player_pos.X, m_player_pos.Z, m_necro_asset,
+                m_player_base_scale, m_player_base_y, m_player_swim_pitch_deg, 0.72f, 0.0f
+            );
+            m_player_vel.Y = clampf((target_swim_y - m_player_pos.Y) * 10.5f, -6.0f, 6.0f);
         }
     } else if (m_on_floor) {
         m_player_vel.Y = jump_held ? JUMP_VELOCITY : 0.0f;
@@ -2494,9 +2524,17 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             }
         }
     } else if (m_is_swimming) {
-        m_player_pos.Y += m_player_vel.Y * delta;
+        const float target_swim_y = compute_swim_root_y(
+            nx, nz, m_necro_asset, m_player_base_scale, m_player_base_y, m_player_swim_pitch_deg, 0.72f, 0.0f
+        );
+        m_player_pos.Y = lerpf(m_player_pos.Y, target_swim_y, std::min(1.0f, delta * 12.0f));
         if (m_player_pos.Y < next_ground_y) m_player_pos.Y = next_ground_y;
+        m_player_vel.Y = 0.0f;
         m_on_floor = false;
+    } else if (was_swimming && !jump_held && m_player_pos.Y <= next_ground_y + 0.35f) {
+        m_player_pos.Y = next_ground_y;
+        m_player_vel.Y = 0.0f;
+        m_on_floor = true;
     } else if (m_on_floor) {
         m_player_pos.Y = next_ground_y;
         m_player_vel.Y = 0.0f;
@@ -2623,16 +2661,36 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
 
     if (m_player_anim) {
         const ModelAdjustment p_adj = get_model_adjustment("necromancer");
+        const bool swimming_active = m_is_swimming && !m_on_raft && !m_god_mode && !m_dead;
+        const bool swimming_pose_active = swimming_active && m_action_lock_timer <= 0.0f && m_fishing_phase == FishingPhase::Idle;
+        m_player_swim_blend = lerpf(m_player_swim_blend, swimming_active ? 1.0f : 0.0f, std::min(1.0f, delta * 7.5f));
+        const float desired_swim_pitch = swimming_active
+            ? ((m_action_lock_timer > 0.0f) ? 18.0f : ((horiz_spd > 0.35f) ? (is_sprinting ? 72.0f : 66.0f) : 12.0f))
+            : 0.0f;
+        m_player_swim_pitch_deg = lerpf(m_player_swim_pitch_deg, desired_swim_pitch, std::min(1.0f, delta * 6.5f));
+        if (swimming_active) {
+            const float swim_cadence = (horiz_spd > 0.35f) ? (is_sprinting ? 6.2f : 4.8f) : 2.3f;
+            m_player_swim_phase = std::fmod(m_player_swim_phase + delta * swim_cadence, TAU_F);
+        }
+
         float target_pitch = 0.0f;
+        float target_roll = 0.0f;
         float target_y_off = 0.0f;
         irr::core::vector3df target_sm(1, 1, 1);
         if (m_on_raft) {
             target_pitch = 0.0f;
+            target_roll = 0.0f;
             target_y_off = 0.0f;
             target_sm.set(1, 1, 1);
-        } else if (m_is_swimming) {
-            target_pitch = (horiz_spd > 0.4f) ? 14.0f : 4.5f;
-            target_y_off = std::sin(static_cast<float>(m_elapsed_sec) * 6.0f) * 0.06f;
+        } else if (swimming_active || m_player_swim_blend > 0.02f) {
+            // Negative extra_pitch pitches the local -Z-facing model forward into horizontal swim posture.
+            const float swim_move_k = clampf(horiz_spd / 2.2f, 0.0f, 1.0f);
+            target_pitch = -m_player_swim_pitch_deg;
+            target_roll = std::sin(m_player_swim_phase) * 3.5f * swim_move_k * m_player_swim_blend;
+            const float wave_bob = (horiz_spd > 0.35f)
+                ? (std::cos(m_player_swim_phase) * 0.045f)
+                : (std::sin(static_cast<float>(m_elapsed_sec) * 2.5f) * 0.05f);
+            target_y_off = wave_bob * m_player_swim_blend;
         } else if (airborne_now) {
             target_pitch = clampf(-m_player_vel.Y * 1.15f, -10.0f, 8.0f);
             const float st = clampf(std::fabs(m_player_vel.Y) / JUMP_VELOCITY, 0.0f, 1.0f) * 0.05f;
@@ -2641,7 +2699,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             const float sq = m_landing_squash / 0.16f;
             target_sm.set(1.0f + sq * 0.06f, 1.0f - sq * 0.10f, 1.0f + sq * 0.06f);
         }
-        m_player_anim->setRotation(compose_model_rotation(0.0f, m_necro_asset, p_adj, target_pitch, 0.0f));
+        m_player_anim->setRotation(compose_model_rotation(0.0f, m_necro_asset, p_adj, target_pitch, target_roll));
         m_player_anim->setPosition(irr::core::vector3df(0.0f, m_player_base_y + target_y_off, 0.0f));
         m_player_anim->setScale(target_sm * m_player_base_scale);
 
@@ -2652,8 +2710,8 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
                 play_player_clip("idle", 0.90f);
             } else if (airborne_now) {
                 play_player_clip((horiz_spd > 1.4f) ? "run" : "idle", (horiz_spd > 1.4f) ? 0.50f : 0.65f);
-            } else if (m_is_swimming) {
-                play_player_clip((horiz_spd > 0.4f) ? "run" : "idle", (horiz_spd > 0.4f) ? 0.85f : 0.75f);
+            } else if (swimming_active) {
+                play_player_clip("idle", 0.85f);
             } else if (horiz_spd <= 0.35f) {
                 play_player_clip(is_turning ? "walk" : "idle", is_turning ? 0.9f : 1.0f);
             } else if (is_sprinting || horiz_spd > 8.6f) {
@@ -2662,9 +2720,15 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
                 play_player_clip("walk", clampf(horiz_spd / 4.2f, 0.85f, 1.65f));
             }
         }
+        if (swimming_pose_active) {
+            apply_swim_bone_pose(m_player_root, m_player_visual, m_player_anim, m_model_yaw, m_player_swim_phase, horiz_spd, true);
+            m_player_swim_joint_active = true;
+        } else if (m_player_swim_joint_active) {
+            clear_swim_bone_pose(m_player_anim, m_player_swim_joint_active);
+        }
         const bool missing_idle = m_necro_asset.clips.count("idle") == 0;
         const bool missing_walk = m_necro_asset.clips.count("walk") == 0 && m_necro_asset.clips.count("run") == 0;
-        if (!m_on_raft && (missing_idle || (horiz_spd > 0.35f && missing_walk))) {
+        if (!m_on_raft && !swimming_active && (missing_idle || (horiz_spd > 0.35f && missing_walk))) {
             m_player_anim_phase = std::fmod(m_player_anim_phase + delta * (horiz_spd > 0.35f ? 7.0f : 1.8f), TAU_F);
             const float bob = horiz_spd > 0.35f ? std::fabs(std::sin(m_player_anim_phase)) * 0.025f : std::sin(m_player_anim_phase) * 0.012f;
             m_player_anim->setPosition(irr::core::vector3df(0.0f, m_player_base_y + target_y_off + bob, 0.0f));
@@ -3154,10 +3218,19 @@ void GameWorld::update_minions(float delta) {
         }
 
         const bool is_ranged = (u.unit_type == "mage" || u.unit_type == "crossbow");
+        const bool swim_follow_behind = m_is_swimming && u.cached_target_idx < 0 && m_minion_command_mode != MinionCommandMode::Patrol;
+        float eff_local_x = u.form_local_x;
+        float eff_local_z = u.form_local_z;
+        if (swim_follow_behind) {
+            const int row = static_cast<int>(i / 2);
+            const float side = (i % 2 == 0) ? -1.0f : 1.0f;
+            eff_local_x = side * (1.15f + static_cast<float>(row % 3) * 0.90f);
+            eff_local_z = -2.35f - static_cast<float>(row) * 1.40f;
+        }
         const irr::core::vector3df slot_offset(
-            std::sin(p_yaw) * u.form_local_z + std::cos(p_yaw) * u.form_local_x,
+            std::sin(p_yaw) * eff_local_z + std::cos(p_yaw) * eff_local_x,
             0.0f,
-            std::cos(p_yaw) * u.form_local_z - std::sin(p_yaw) * u.form_local_x
+            std::cos(p_yaw) * eff_local_z - std::sin(p_yaw) * eff_local_x
         );
         const irr::core::vector3df formation_pos = m_player_pos + slot_offset;
         irr::core::vector3df desired_pos = formation_pos;
@@ -3250,11 +3323,18 @@ void GameWorld::update_minions(float delta) {
             const float d_slot = std::hypot(formation_pos.X - u.pos.X, formation_pos.Z - u.pos.Z);
             const float start_thresh = (u.cur_clip == "idle" || u.cur_clip.empty()) ? 1.05f : 0.45f;
             if (d_slot > 55.0f) {
-                u.pos.set(formation_pos.X, effective_ground_y(formation_pos.X, formation_pos.Z), formation_pos.Z);
+                const auto tp_asset = m_minion_assets.find(u.unit_type);
+                const float tp_y = (tp_asset != m_minion_assets.end() && tp_asset->second.valid)
+                    ? compute_swim_root_y(formation_pos.X, formation_pos.Z, tp_asset->second, u.base_scale, u.base_y, 12.0f, 0.72f, 0.0f)
+                    : effective_ground_y(formation_pos.X, formation_pos.Z);
+                u.pos.set(formation_pos.X, tp_y, formation_pos.Z);
                 u.vel.set(0, 0, 0);
             } else if (d_slot > start_thresh) {
                 want_run = (d_slot > 2.4f) || (u.cur_clip == "run" && d_slot > 1.35f);
                 desired_move_speed = want_run ? eff_run_speed : clampf(d_slot * 4.2f, 4.4f, u.move_speed * move_speed_mult);
+                if (u.is_swimming) {
+                    desired_move_speed = clampf(desired_move_speed * 0.74f, WALK_SPEED * 0.65f, RUN_SPEED * 0.78f);
+                }
                 should_move = true;
             } else {
                 u.model_yaw = lerp_angle(u.model_yaw, p_yaw, std::min(1.0f, delta * 6.0f));
@@ -3348,23 +3428,68 @@ void GameWorld::update_minions(float delta) {
                 }
             }
         }
-        u.pos.Y = effective_ground_y(u.pos.X, u.pos.Z);
-
         const auto anim_asset = m_minion_assets.find(u.unit_type);
         const SkinnedModelAsset dummy_asset;
         const SkinnedModelAsset& u_asset = (anim_asset != m_minion_assets.end()) ? anim_asset->second : dummy_asset;
         const ModelAdjustment u_adj = get_model_adjustment("skeleton_" + u.unit_type);
 
-        if (u.root) u.root->setPosition(u.pos);
-        if (u.anim_node) {
-            u.anim_node->setRotation(compose_model_rotation(u.model_yaw * (180.0f / PI_F) + 180.0f, u_asset, u_adj));
+        const float hspd = std::hypot(u.vel.X, u.vel.Z);
+        const float m_ground_y = effective_ground_y(u.pos.X, u.pos.Z);
+        const float m_water_y = WorldData::get_water_level_at(u.pos.X, u.pos.Z);
+        const float m_water_depth = (m_water_y > -500.0f) ? (m_water_y - m_ground_y) : 0.0f;
+        const float m_swim_thresh = u.is_swimming ? 0.46f : 0.62f;
+        u.is_swimming = (m_water_y > -500.0f && m_water_depth > m_swim_thresh);
+        u.swim_blend = lerpf(u.swim_blend, u.is_swimming ? 1.0f : 0.0f, std::min(1.0f, delta * 7.5f));
+        const float m_desired_pitch = u.is_swimming
+            ? ((u.action_lock_timer > 0.0f) ? 22.0f : ((hspd > 0.35f) ? 66.0f : 12.0f))
+            : 0.0f;
+        u.swim_pitch_deg = lerpf(u.swim_pitch_deg, m_desired_pitch, std::min(1.0f, delta * 6.5f));
+        if (u.is_swimming) {
+            const float m_cadence = (hspd > 0.35f) ? 5.1f : 2.3f;
+            u.swim_phase = std::fmod(u.swim_phase + delta * m_cadence, TAU_F);
         }
 
-        const float hspd = std::hypot(u.vel.X, u.vel.Z);
+        const float swim_move_k = clampf(hspd / 2.2f, 0.0f, 1.0f);
+        const float swim_roll = std::sin(u.swim_phase) * 3.5f * swim_move_k * u.swim_blend;
+        const float swim_bob = (u.is_swimming || u.swim_blend > 0.02f)
+            ? ((hspd > 0.35f)
+                ? (std::cos(u.swim_phase) * 0.042f)
+                : (std::sin(static_cast<float>(m_elapsed_sec) * 2.5f + static_cast<float>(u.id) * 0.85f) * 0.045f)) * u.swim_blend
+            : 0.0f;
+
+        if (u.swim_blend > 0.01f && m_water_y > -500.0f) {
+            const float m_swim_root_y = compute_swim_root_y(
+                u.pos.X, u.pos.Z, u_asset, u.base_scale, u.base_y, u.swim_pitch_deg, 0.72f, 0.0f
+            );
+            u.pos.Y = std::max(m_ground_y, lerpf(m_ground_y, m_swim_root_y, u.swim_blend));
+        } else {
+            u.pos.Y = m_ground_y;
+        }
+
+        if (u.is_swimming && hspd > 0.55f) {
+            u.water_ripple_timer -= delta;
+            if (u.water_ripple_timer <= 0.0f) {
+                u.water_ripple_timer = 0.75f + static_cast<float>(u.id % 3) * 0.12f;
+                spawn_pulse_ring(irr::core::vector3df(u.pos.X, m_water_y + 0.03f, u.pos.Z), color_f(0.55f, 0.90f, 0.98f, 0.45f), 1.65f);
+            }
+        }
+
+        if (u.root) u.root->setPosition(u.pos);
+        if (u.ring_node) {
+            const float ring_y = (u.is_swimming && m_water_y > -500.0f) ? ((m_water_y + 0.03f) - u.pos.Y) : 0.06f;
+            u.ring_node->setPosition(irr::core::vector3df(0.0f, ring_y, 0.0f));
+        }
+        if (u.anim_node) {
+            u.anim_node->setRotation(compose_model_rotation(u.model_yaw * (180.0f / PI_F) + 180.0f, u_asset, u_adj, -u.swim_pitch_deg, swim_roll));
+        }
+
         std::string requested_clip = "idle";
         float clip_speed_scale = 1.0f;
         if (u.action_lock_timer > 0.0f) {
             requested_clip = (u.unit_type == "mage" || u.unit_type == "crossbow") ? "attack_ranged" : "attack";
+        } else if (u.is_swimming) {
+            requested_clip = "idle";
+            clip_speed_scale = 0.85f;
         } else if (hspd > 0.35f) {
             const bool use_run = (want_run_arr[a] || hspd > 5.8f || (u.cur_clip == "run" && hspd > 4.2f));
             if (use_run) {
@@ -3376,7 +3501,9 @@ void GameWorld::update_minions(float delta) {
             }
         }
         if (u.action_lock_timer <= 0.0f) {
-            if (requested_clip == u.cur_clip) {
+            if (u.is_swimming) {
+                play_minion_clip(u, "idle", 0.85f);
+            } else if (requested_clip == u.cur_clip) {
                 play_minion_clip(u, requested_clip, clip_speed_scale);
             } else if (u.clip_hold_timer <= 0.0f || requested_clip == "idle" || u.cur_clip == "idle" || u.cur_clip.empty()) {
                 play_minion_clip(u, requested_clip, clip_speed_scale);
@@ -3385,16 +3512,25 @@ void GameWorld::update_minions(float delta) {
         }
         const bool has_requested_clip = u_asset.valid && u_asset.clips.count(requested_clip) > 0;
         if (u.anim_node) {
-            if (!has_requested_clip) {
-                u.anim_phase = std::fmod(u.anim_phase + delta * (hspd > 0.35f ? 8.0f : 2.0f), TAU_F);
-                const float bob = hspd > 0.35f ? std::fabs(std::sin(u.anim_phase)) * 0.035f : std::sin(u.anim_phase) * 0.012f;
-                const float yaw_deg = u.model_yaw * (180.0f / PI_F) + 180.0f;
-                const float attack_phase = clampf(1.0f - u.action_lock_timer / 0.52f, 0.0f, 1.0f);
-                const float attack_lean = (u.action_lock_timer > 0.0f) ? std::sin(attack_phase * PI_F) * 11.0f : 0.0f;
-                u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y + bob, 0.0f));
-                u.anim_node->setRotation(compose_model_rotation(yaw_deg, u_asset, u_adj, -attack_lean + std::sin(u.anim_phase) * 2.2f, std::sin(u.anim_phase) * 1.4f));
+            if (u.is_swimming && u.action_lock_timer <= 0.0f) {
+                u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y + swim_bob, 0.0f));
+                apply_swim_bone_pose(u.root, nullptr, u.anim_node, u.model_yaw, u.swim_phase, hspd, false);
+                u.swim_joint_active = true;
             } else {
-                u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y, 0.0f));
+                if (u.swim_joint_active) {
+                    clear_swim_bone_pose(u.anim_node, u.swim_joint_active);
+                }
+                if (!has_requested_clip) {
+                    u.anim_phase = std::fmod(u.anim_phase + delta * (hspd > 0.35f ? 8.0f : 2.0f), TAU_F);
+                    const float bob = hspd > 0.35f ? std::fabs(std::sin(u.anim_phase)) * 0.035f : std::sin(u.anim_phase) * 0.012f;
+                    const float yaw_deg = u.model_yaw * (180.0f / PI_F) + 180.0f;
+                    const float attack_phase = clampf(1.0f - u.action_lock_timer / 0.52f, 0.0f, 1.0f);
+                    const float attack_lean = (u.action_lock_timer > 0.0f) ? std::sin(attack_phase * PI_F) * 11.0f : 0.0f;
+                    u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y + bob, 0.0f));
+                    u.anim_node->setRotation(compose_model_rotation(yaw_deg, u_asset, u_adj, -attack_lean + std::sin(u.anim_phase) * 2.2f, std::sin(u.anim_phase) * 1.4f));
+                } else {
+                    u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y + swim_bob, 0.0f));
+                }
             }
         }
     }
@@ -4509,6 +4645,7 @@ void GameWorld::summon_squad() {
             u.unit_type = sl.kind;
             u.form_local_x = sl.lx;
             u.form_local_z = sl.lz;
+            u.swim_phase = std::fmod(static_cast<float>(u.id) * 1.13f, TAU_F);
             u.ai_timer = randf_range(0.0f, 0.22f);
             configure_minion_stats(u, hp_m, dmg_m, m_admin_minion_hp, m_admin_minion_damage,
                                    m_syn_army_magic, m_grave_resilience_rank, unholy_rank, vamp_rank, false);
@@ -4527,6 +4664,8 @@ void GameWorld::summon_squad() {
                         const ModelAdjustment adj = get_model_adjustment(model_id);
                         u.base_scale = (desired_h / std::max(0.05f, it_ma->second.height)) * adj.scale;
                         u.base_y = model_ground_offset(it_ma->second, u.base_scale, adj) + adj.ground_offset;
+                        u.pos.Y = compute_swim_root_y(sx, sz, it_ma->second, u.base_scale, u.base_y, 12.0f, 0.72f, 0.0f);
+                        u.root->setPosition(u.pos);
                         u.anim_node->setScale(irr::core::vector3df(u.base_scale));
                         u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y, 0.0f));
                         u.anim_node->setRotation(compose_model_rotation(u.model_yaw * (180.0f / PI_F) + 180.0f, it_ma->second, adj));
@@ -4625,6 +4764,7 @@ void GameWorld::summon_unit_type(const std::string& kind, bool consume_mana) {
         u.unit_type = kind;
         u.form_local_x = kind_slots[next_slot].lx;
         u.form_local_z = kind_slots[next_slot].lz;
+        u.swim_phase = std::fmod(static_cast<float>(u.id) * 1.13f, TAU_F);
         u.ai_timer = randf_range(0.0f, 0.22f);
         configure_minion_stats(u, hp_m, dmg_m, m_admin_minion_hp, m_admin_minion_damage,
                                m_syn_army_magic, m_grave_resilience_rank, unholy_rank, vamp_rank, false);
@@ -4643,6 +4783,8 @@ void GameWorld::summon_unit_type(const std::string& kind, bool consume_mana) {
                     const ModelAdjustment adj = get_model_adjustment(model_id);
                     u.base_scale = (desired_h / std::max(0.05f, it_ma->second.height)) * adj.scale;
                     u.base_y = model_ground_offset(it_ma->second, u.base_scale, adj) + adj.ground_offset;
+                    u.pos.Y = compute_swim_root_y(sx, sz, it_ma->second, u.base_scale, u.base_y, 12.0f, 0.72f, 0.0f);
+                    u.root->setPosition(u.pos);
                     u.anim_node->setScale(irr::core::vector3df(u.base_scale));
                     u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y, 0.0f));
                     u.anim_node->setRotation(compose_model_rotation(u.model_yaw * (180.0f / PI_F) + 180.0f, it_ma->second, adj));
@@ -6300,6 +6442,110 @@ void rotate_bone_around_world_axis(irr::scene::IBoneSceneNode* bone,
 
 } // namespace
 
+void GameWorld::clear_swim_bone_pose(irr::scene::IAnimatedMeshSceneNode* anim_node, bool& active_flag) {
+    if (anim_node) {
+        anim_node->setJointMode(irr::scene::EJUOR_NONE);
+    }
+    active_flag = false;
+}
+
+void GameWorld::apply_swim_bone_pose(irr::scene::ISceneNode* root_node,
+                                     irr::scene::ISceneNode* visual_or_parent,
+                                     irr::scene::IAnimatedMeshSceneNode* anim_node,
+                                     float actor_yaw,
+                                     float swim_phase,
+                                     float horiz_spd,
+                                     bool is_necromancer) {
+    if (!anim_node) return;
+    anim_node->setJointMode(irr::scene::EJUOR_CONTROL);
+    anim_node->animateJoints(false);
+
+    if (root_node) root_node->updateAbsolutePosition();
+    if (visual_or_parent) visual_or_parent->updateAbsolutePosition();
+    anim_node->updateAbsolutePosition();
+
+    const char* root_name = is_necromancer ? "Root" : "root";
+    auto* root_j = anim_node->getJointNode(root_name);
+    if (root_j) root_j->updateAbsolutePositionOfAllChildren();
+
+    const irr::core::vector3df actor_right(std::cos(actor_yaw), 0.0f, -std::sin(actor_yaw));
+    const irr::core::vector3df actor_up(0.0f, 1.0f, 0.0f);
+    const float move_k = clampf(horiz_spd / 2.2f, 0.0f, 1.0f);
+
+    // Subtle torso pitch for rhythmic swimming breathing surge
+    auto* torso = anim_node->getJointNode(is_necromancer ? "Torso" : "chest");
+    if (torso) {
+        const float torso_bob = std::sin(swim_phase) * lerpf(2.0f, 4.5f, move_k);
+        rotate_bone_around_world_axis(torso, actor_right, torso_bob);
+        torso->updateAbsolutePositionOfAllChildren();
+    }
+
+    // Counter-pitch neck/head upward so the character looks forward across the waterline
+    // (Use "Neck" on Necromancer.gltf because "Head" matches a non-bone mesh node first.)
+    auto* head_j = anim_node->getJointNode(is_necromancer ? "Neck" : "head");
+    if (head_j) {
+        const float head_lift = lerpf(-6.0f, -48.0f, move_k) + std::sin(swim_phase) * 3.5f * move_k;
+        rotate_bone_around_world_axis(head_j, actor_right, head_lift);
+        head_j->updateAbsolutePositionOfAllChildren();
+    }
+
+    // Breaststroke arm cycle (reads clearly from behind-the-back 3rd-person camera)
+    const float swim_arm_pitch = -86.0f - 48.0f * std::cos(swim_phase);
+    const float swim_arm_flare = 22.0f + 44.0f * std::max(0.0f, std::sin(swim_phase));
+    const float swim_elbow = -22.0f - 26.0f * std::max(0.0f, std::sin(swim_phase));
+
+    const float tread_arm_pitch = -38.0f - 18.0f * std::sin(swim_phase);
+    const float tread_arm_flare = 34.0f + 18.0f * std::cos(swim_phase);
+    const float tread_elbow = -26.0f;
+
+    const float arm_pitch = lerpf(tread_arm_pitch, swim_arm_pitch, move_k);
+    const float arm_flare = lerpf(tread_arm_flare, swim_arm_flare, move_k);
+    const float elbow_bend = lerpf(tread_elbow, swim_elbow, move_k);
+
+    auto pose_arm = [&](const char* upper_name, const char* lower_name, float side_sign) {
+        auto* upper = anim_node->getJointNode(upper_name);
+        if (!upper) return;
+        rotate_bone_around_world_axis(upper, actor_right, arm_pitch);
+        upper->updateAbsolutePositionOfAllChildren();
+        rotate_bone_around_world_axis(upper, actor_up, side_sign * arm_flare);
+        upper->updateAbsolutePositionOfAllChildren();
+        auto* lower = anim_node->getJointNode(lower_name);
+        if (lower) {
+            rotate_bone_around_world_axis(lower, actor_right, elbow_bend);
+            lower->updateAbsolutePositionOfAllChildren();
+        }
+    };
+    pose_arm(is_necromancer ? "UpperArm.L" : "upperarm.l",
+             is_necromancer ? "LowerArm.L" : "lowerarm.l", -1.0f);
+    pose_arm(is_necromancer ? "UpperArm.R" : "upperarm.r",
+             is_necromancer ? "LowerArm.R" : "lowerarm.r", 1.0f);
+
+    // Opposite-phase flutter kick (conservative on Necromancer because Foot.L/R are IK bones under Root)
+    const float kick_amp = is_necromancer ? lerpf(8.0f, 14.0f, move_k) : lerpf(16.0f, 26.0f, move_k);
+    const float kick_wave = std::sin(swim_phase * 2.0f);
+    const float knee_base = is_necromancer ? 6.0f : lerpf(18.0f, 6.0f, move_k);
+    const float knee_amp = is_necromancer ? 10.0f : 24.0f;
+
+    auto pose_leg = [&](const char* upper_name, const char* lower_name, float sign) {
+        auto* upper = anim_node->getJointNode(upper_name);
+        if (!upper) return;
+        rotate_bone_around_world_axis(upper, actor_right, sign * kick_wave * kick_amp);
+        upper->updateAbsolutePositionOfAllChildren();
+        auto* lower = anim_node->getJointNode(lower_name);
+        if (lower) {
+            const float bend = knee_base + std::max(0.0f, sign * kick_wave) * knee_amp;
+            rotate_bone_around_world_axis(lower, actor_right, bend);
+            lower->updateAbsolutePositionOfAllChildren();
+        }
+    };
+    pose_leg(is_necromancer ? "UpperLeg.L" : "upperleg.l",
+             is_necromancer ? "LowerLeg.L" : "lowerleg.l", 1.0f);
+    pose_leg(is_necromancer ? "UpperLeg.R" : "upperleg.r",
+             is_necromancer ? "LowerLeg.R" : "lowerleg.r", -1.0f);
+
+    if (root_j) root_j->updateAbsolutePositionOfAllChildren();
+}
+
 irr::scene::IMesh* GameWorld::create_raft_mesh() {
     auto* buf = new irr::scene::SMeshBuffer();
     // 5 longitudinal timber logs along Z (rotated from Y cylinder by +90 X)
@@ -6603,6 +6849,10 @@ void GameWorld::set_minions_raft_state(bool aboard) {
             u.cached_target_idx = -1;
             u.pending_target_idx = -1;
             u.windup_timer = 0.0f;
+            u.is_swimming = false;
+            u.swim_blend = 0.0f;
+            u.swim_pitch_deg = 0.0f;
+            clear_swim_bone_pose(u.anim_node, u.swim_joint_active);
             if (u.root) u.root->setVisible(false);
         }
         for (auto& enemy : m_enemies) {
@@ -6641,7 +6891,11 @@ void GameWorld::set_minions_raft_state(bool aboard) {
             }
         }
 
-        u.pos.set(sx, effective_ground_y(sx, sz), sz);
+        const auto it_ma = m_minion_assets.find(u.unit_type);
+        const float restore_y = (it_ma != m_minion_assets.end() && it_ma->second.valid)
+            ? compute_swim_root_y(sx, sz, it_ma->second, u.base_scale, u.base_y, 12.0f, 0.72f, 0.0f)
+            : effective_ground_y(sx, sz);
+        u.pos.set(sx, restore_y, sz);
         u.vel.set(0.0f, 0.0f, 0.0f);
         u.model_yaw = m_model_yaw;
         u.cached_target_idx = -1;
