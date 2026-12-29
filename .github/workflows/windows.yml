@@ -67,9 +67,10 @@ jobs:
       - name: Compile
         run: cmake --build build --config Release --parallel
 
-      - name: Package
+      - name: Package portable folder
         shell: pwsh
         run: |
+          Remove-Item out/Necromancer -Recurse -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path out/Necromancer | Out-Null
           Copy-Item build/Release/Necromancer.exe out/Necromancer/
           $dll = Get-ChildItem $env:IRRLICHT_ROOT -Recurse -File -Filter Irrlicht.dll |
@@ -81,12 +82,11 @@ jobs:
           Copy-Item $dll.FullName out/Necromancer/
           Copy-Item -Recurse assets out/Necromancer/assets
           Copy-Item README.md out/Necromancer/README.txt
-          Compress-Archive -Path out/Necromancer/* -DestinationPath "out/Некромант-v$env:GAME_VERSION.zip" -Force
 
       - name: Upload portable package
         uses: actions/upload-artifact@v4
         with:
-          name: Некромант-v${{ env.GAME_VERSION }}
-          path: out/Некромант-v${{ env.GAME_VERSION }}.zip
+          name: Некромант-v${{ env.GAME_VERSION }}-Portable
+          path: out/Necromancer/
           if-no-files-found: error
           retention-days: 14
