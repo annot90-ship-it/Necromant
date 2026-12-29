@@ -3469,10 +3469,10 @@ void GameWorld::update_minions(float delta) {
                 u.pos.set(formation_pos.X, tp_y, formation_pos.Z);
                 u.vel.set(0, 0, 0);
             } else if (d_slot > start_thresh) {
-                want_run = (d_slot > 2.4f) || (u.cur_clip == "run" && d_slot > 1.35f) || player_horizontal_speed > 4.5f;
+                want_run = (m_player_cur_clip == "run");
                 desired_move_speed = want_run ? eff_run_speed : clampf(d_slot * 2.1f, 2.2f, u.move_speed * move_speed_mult);
-                if (want_run && !u.is_swimming) {
-                    desired_move_speed = std::min(desired_move_speed, eff_run_speed);
+                if (!u.is_swimming) {
+                    desired_move_speed = std::max(desired_move_speed, player_horizontal_speed * 1.08f);
                 }
                 if (u.is_swimming) {
                     desired_move_speed = clampf(desired_move_speed * 0.74f, WALK_SPEED * 0.65f, RUN_SPEED * 0.78f);
@@ -3654,7 +3654,10 @@ void GameWorld::update_minions(float delta) {
             requested_clip = "idle";
             clip_speed_scale = 0.85f;
         } else if (hspd > 0.35f) {
-            const bool use_run = (want_run_arr[a] || hspd > 5.8f || (u.cur_clip == "run" && hspd > 4.2f));
+            const bool is_following_player = (u.cached_target_idx < 0 && m_minion_command_mode != MinionCommandMode::Patrol);
+            const bool use_run = is_following_player
+                ? want_run_arr[a]
+                : (want_run_arr[a] || hspd > 5.8f || (u.cur_clip == "run" && hspd > 4.2f));
             if (use_run) {
                 requested_clip = "run";
                 clip_speed_scale = clampf(hspd / 8.0f, 0.85f, 1.45f);
