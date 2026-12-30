@@ -510,11 +510,11 @@ GameHUD::GameHUD(irr::IrrlichtDevice* device, GameWorld* world, AudioSystem* aud
         m_smgr = m_device->getSceneManager();
     }
     m_slot_abilities = {
-        "blue_skull", "bone_blast", "summon_minion", "dark_heal", "bone_shield",
-        "summon_squad", "summon_tank", "summon_mage", "summon_crossbow", "recall_sanctuary",
+        "bone_blast", "blue_skull", "dark_heal", "summon_minion", "summon_tank",
+        "summon_mage", "summon_crossbow", "summon_cavalry", "bone_shield", "recall_sanctuary",
         "attack_target",
-        "auto_attack", "curse_weakness", "corpse_explosion", "death_grip", "blood_frenzy",
-        "auto_fishing", "", "", "", "", ""
+        "auto_attack", "summon_squad", "curse_weakness", "corpse_explosion", "death_grip",
+        "blood_frenzy", "auto_fishing", "", "", "", ""
     };
     reset_default_keybinds();
 }
@@ -4821,6 +4821,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                 if (action == "trot") return "Рысь (трусцой)";
                 if (action == "gallop") return "Галоп";
                 if (action == "jump") return "Прыжок";
+                if (action == "rear") return "На дыбы";
                 if (action == "summon") return "Призыв";
                 if (action == "dismiss") return "Отзыв";
                 if (action == "mount") return "Посадка на лошадь";

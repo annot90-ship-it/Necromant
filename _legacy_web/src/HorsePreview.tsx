@@ -45,6 +45,7 @@ const ANIM_LABELS: Record<string, string> = {
   Trot: 'Рысь',
   Gallop: 'Галоп',
   Jump: 'Прыжок',
+  Rear: 'На дыбы',
   Mount: 'Посадка',
   Dismount: 'Сход',
   Summon: 'Призыв',
@@ -57,6 +58,7 @@ const HORSE_TO_RIDER_ANIM: Record<string, string> = {
   Trot: 'Mounted_Trot',
   Gallop: 'Mounted_Gallop',
   Jump: 'Mounted_Jump',
+  Rear: 'Mounted_Idle',
   Mount: 'Mount',
   Dismount: 'Dismount',
   Summon: 'Mounted_Idle',
@@ -583,8 +585,28 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
             const frac = act ? Math.min(1, Math.max(0, act.time / dur)) : 0;
             const u = Math.min(1, Math.max(0, (frac - 0.15) / 0.5));
             rEntry.root.position.y = SEAT_LIFT * (1 - u * u * (3 - 2 * u));
+          } else if (currentAnimName === 'Rear') {
+            const hEntry = loaded[k];
+            const hAct = hEntry?.actions.get('Rear');
+            const dur = hAct ? Math.max(0.01, hAct.getClip().duration) : 1.35;
+            const u = hAct ? Math.min(1, Math.max(0, hAct.time / dur)) : 0;
+            let renv = 0;
+            if (u < 0.28) {
+              const s = u / 0.28;
+              renv = s * s * (3 - 2 * s);
+            } else if (u < 0.74) {
+              renv = 1 + 0.04 * Math.sin(((u - 0.28) / 0.46) * Math.PI * 2);
+            } else {
+              const s = (u - 0.74) / 0.26;
+              renv = 1 - s * s * (3 - 2 * s);
+            }
+            rEntry.root.position.y = SEAT_LIFT + 0.225 * HORSE_SCALE * renv;
+            rEntry.root.position.z = -0.322 * HORSE_SCALE * renv;
+            rEntry.root.rotation.x = (-16 * Math.PI / 180) * renv;
           } else {
             rEntry.root.position.y = SEAT_LIFT;
+            rEntry.root.position.z = 0;
+            rEntry.root.rotation.x = 0;
           }
         }
       });

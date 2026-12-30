@@ -364,6 +364,7 @@ const std::vector<ClipRequest>& ModelLoader::horse_clips() {
         {"trot", {"Trot"}, true},
         {"gallop", {"Gallop"}, true},
         {"jump", {"Jump"}, false},
+        {"rear", {"Rear"}, false},
         {"summon", {"Summon"}, false},
         {"dismiss", {"Dismiss"}, false}
     };

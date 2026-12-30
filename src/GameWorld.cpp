@@ -16,7 +16,7 @@ namespace {
 constexpr int BASE_BAG_SLOTS = 30;
 constexpr int EXTRA_BAG_SLOTS = 8;
 constexpr int MAX_PLAYER_LEVEL = 30;
-constexpr float WALK_SPEED = 3.7f;
+constexpr float WALK_SPEED = 2.96f;
 constexpr float RUN_SPEED = 5.7f;
 constexpr float SPRINT_SPEED = 7.25f;
 constexpr float TURN_SPEED = 2.6f;
@@ -2248,6 +2248,7 @@ void GameWorld::update(float delta, const KeyBindings& keys, const bool* key_dow
                 if (!m_on_raft) {
                     for (int m_i = 0; m_i < static_cast<int>(m_minions.size()); ++m_i) {
                         const MinionUnit& u = m_minions[static_cast<size_t>(m_i)];
+                        if (!is_minion_active(u)) continue;
                         if (u.pos.X * u.pos.X + u.pos.Z * u.pos.Z <= SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS) continue;
                         float d_sq = u.pos.getDistanceFromSQ(e.pos);
                         // Tanks generate stronger threat and pull aggro from nearby enemies.
@@ -2289,7 +2290,8 @@ void GameWorld::update(float delta, const KeyBindings& keys, const bool* key_dow
                 target_pos = m_player_pos;
                 has_target = true;
             } else if (e.cached_target_kind == 2 && e.cached_target_minion >= 0 &&
-                       e.cached_target_minion < static_cast<int>(m_minions.size())) {
+                       e.cached_target_minion < static_cast<int>(m_minions.size()) &&
+                       is_minion_active(m_minions[static_cast<size_t>(e.cached_target_minion)])) {
                 target_pos = m_minions[static_cast<size_t>(e.cached_target_minion)].pos;
                 has_target = true;
             } else {
@@ -2344,7 +2346,8 @@ void GameWorld::update(float delta, const KeyBindings& keys, const bool* key_dow
                         } else if (e.cached_target_kind == 1) {
                             damage_player(eff_dmg, idx);
                         } else if (e.cached_target_kind == 2 && e.cached_target_minion >= 0 &&
-                                   e.cached_target_minion < static_cast<int>(m_minions.size())) {
+                                   e.cached_target_minion < static_cast<int>(m_minions.size()) &&
+                                   is_minion_active(m_minions[static_cast<size_t>(e.cached_target_minion)])) {
                             damage_minion(e.cached_target_minion, eff_dmg, idx);
                         }
                     }
@@ -2493,6 +2496,9 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         m_player_swim_blend = 0.0f;
         m_player_swim_pitch_deg = 0.0f;
         clear_swim_bone_pose(m_player_anim, m_player_swim_joint_active);
+        clear_swim_bone_pose(m_player_anim, m_mounted_cast_joint_active);
+        m_horse_rear_timer = 0.0f;
+        m_mounted_cast_timer = 0.0f;
         m_respawn_timer -= delta;
         if (m_player_anim && m_necro_asset.clips.count("death") > 0) {
             const ModelAdjustment p_adj = get_model_adjustment("necromancer");
@@ -2533,6 +2539,16 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         push_toast("В глубокой воде скакун отозван");
     }
 
+    const bool is_mounted_now = (m_mount_phase == MountPhase::Mounted);
+    const float pre_horiz_spd = std::hypot(m_player_vel.X, m_player_vel.Z);
+    bool mount_launched_forward_jump = false;
+    float mount_launch_speed = 0.0f;
+    if (m_horse_rear_timer > 0.0f) {
+        m_horse_rear_timer = std::max(0.0f, m_horse_rear_timer - delta);
+    }
+    if (m_mounted_cast_timer > 0.0f) {
+        m_mounted_cast_timer = std::max(0.0f, m_mounted_cast_timer - delta);
+    }
     const bool mount_locked = (m_mount_phase == MountPhase::Mounting) ||
                               (m_mount_phase == MountPhase::Dismounting && !m_dismount_horse_anim_started);
     const bool jump_held = !ui_blocks_world && !mount_locked && key_down[keys.jump] && m_portal_cast_remaining <= 0.0f;
@@ -2567,11 +2583,39 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             m_player_vel.Y = clampf((target_swim_y - m_player_pos.Y) * 10.5f, -6.0f, 6.0f);
         }
     } else if (m_on_floor) {
-        const float jump_v = (m_mount_phase == MountPhase::Mounted) ? (JUMP_VELOCITY * 1.15f) : JUMP_VELOCITY;
-        m_player_vel.Y = jump_held ? jump_v : 0.0f;
-        if (jump_held) m_on_floor = false;
+        if (is_mounted_now && jump_held) {
+            if (pre_horiz_spd <= 0.65f && !key_down[keys.move_forward] && !key_down[keys.move_back]) {
+                // Stationary Space on horse -> Rear up on hind legs ("на дыбы") without jumping vertically.
+                if (m_horse_rear_timer <= 0.0f) {
+                    m_horse_rear_timer = m_horse_rear_duration;
+                    const bool is_draft = (m_active_mount_id == "draft");
+                    const std::string model_id = is_draft ? "horse_draft" : "horse_skeleton";
+                    const SkinnedModelAsset& ha = is_draft ? m_horse_draft_asset : m_horse_skeleton_asset;
+                    play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "rear", 1.0f, true);
+                    play_player_clip("mounted_idle", 0.90f, true);
+                }
+                m_player_vel.Y = 0.0f;
+                m_on_floor = true;
+            } else {
+                // Moving Space on horse -> real sweeping forward running leap!
+                m_horse_rear_timer = 0.0f;
+                const bool fast_leap = (pre_horiz_spd > 7.5f || key_down[keys.sprint] || key_down[irr::KEY_LSHIFT] || key_down[irr::KEY_RSHIFT]);
+                const float jump_v = fast_leap ? (JUMP_VELOCITY * 1.06f) : (JUMP_VELOCITY * 0.94f);
+                const float eff_grav = GRAVITY * 0.78f;
+                m_mounted_jump_flight_time = (2.0f * jump_v) / eff_grav;
+                m_player_vel.Y = jump_v;
+                m_on_floor = false;
+                mount_launched_forward_jump = true;
+                mount_launch_speed = std::max(pre_horiz_spd * 1.24f, fast_leap ? 14.2f : 9.2f);
+            }
+        } else {
+            const float jump_v = JUMP_VELOCITY;
+            m_player_vel.Y = jump_held ? jump_v : 0.0f;
+            if (jump_held) m_on_floor = false;
+        }
     } else {
-        m_player_vel.Y -= GRAVITY * delta;
+        const float eff_grav = is_mounted_now ? (GRAVITY * 0.78f) : GRAVITY;
+        m_player_vel.Y -= eff_grav * delta;
     }
 
     float fb_input = 0.0f;
@@ -2631,10 +2675,36 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         } else if (m_mouse_look || is_turning) {
             m_model_yaw = lerp_angle(m_model_yaw, m_cam_yaw, std::min(1.0f, delta * 14.0f));
         }
+    } else if (mount_launched_forward_jump) {
+        // Carry strong forward leap direction & burst momentum off the ground.
+        irr::core::vector3df launch_dir = (direction.getLengthSQ() > 0.001f)
+            ? direction
+            : irr::core::vector3df(std::sin(m_model_yaw), 0.0f, std::cos(m_model_yaw));
+        m_player_vel.X = launch_dir.X * mount_launch_speed;
+        m_player_vel.Z = launch_dir.Z * mount_launch_speed;
+        const float desired_yaw = std::atan2(launch_dir.X, launch_dir.Z);
+        m_model_yaw = lerp_angle(m_model_yaw, desired_yaw, std::min(1.0f, delta * 14.0f));
+    } else if (is_mounted_now && m_horse_rear_timer > 0.0f) {
+        // Keep horse planted on hind hooves during rear animation; cancel rear if player starts riding forward.
+        if (std::fabs(fb_input) > 0.1f) {
+            m_horse_rear_timer = 0.0f;
+            m_player_vel.X = direction.X * target_speed;
+            m_player_vel.Z = direction.Z * target_speed;
+            const float desired_yaw = std::atan2(direction.X, direction.Z);
+            m_model_yaw = lerp_angle(m_model_yaw, desired_yaw, std::min(1.0f, delta * 14.0f));
+        } else {
+            m_player_vel.X = move_toward_f(m_player_vel.X, 0.0f, 32.0f * delta);
+            m_player_vel.Z = move_toward_f(m_player_vel.Z, 0.0f, 32.0f * delta);
+        }
     } else if (direction.getLengthSQ() > 0.0f) {
         if (grounded_or_swim) {
             m_player_vel.X = direction.X * target_speed;
             m_player_vel.Z = direction.Z * target_speed;
+        } else if (is_mounted_now) {
+            // Preserve forward leap momentum while airborne on a horse (gentle steering only).
+            const float cur_air_spd = std::max(std::hypot(m_player_vel.X, m_player_vel.Z), target_speed);
+            m_player_vel.X = lerpf(m_player_vel.X, direction.X * cur_air_spd, std::min(1.0f, delta * 2.4f));
+            m_player_vel.Z = lerpf(m_player_vel.Z, direction.Z * cur_air_spd, std::min(1.0f, delta * 2.4f));
         } else {
             m_player_vel.X = lerpf(m_player_vel.X, direction.X * target_speed, std::min(1.0f, delta * 5.2f));
             m_player_vel.Z = lerpf(m_player_vel.Z, direction.Z * target_speed, std::min(1.0f, delta * 5.2f));
@@ -2645,6 +2715,10 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         if (grounded_or_swim) {
             m_player_vel.X = move_toward_f(m_player_vel.X, 0.0f, target_speed * 8.0f * delta);
             m_player_vel.Z = move_toward_f(m_player_vel.Z, 0.0f, target_speed * 8.0f * delta);
+        } else if (is_mounted_now) {
+            // Very low drag in air so horse leap keeps sailing smoothly forward.
+            m_player_vel.X = move_toward_f(m_player_vel.X, 0.0f, 0.6f * delta);
+            m_player_vel.Z = move_toward_f(m_player_vel.Z, 0.0f, 0.6f * delta);
         } else {
             m_player_vel.X = move_toward_f(m_player_vel.X, 0.0f, 2.2f * delta);
             m_player_vel.Z = move_toward_f(m_player_vel.Z, 0.0f, 2.2f * delta);
@@ -2877,6 +2951,8 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             target_sm.set(1.0f + sq * 0.06f, 1.0f - sq * 0.10f, 1.0f + sq * 0.06f);
         }
         float mount_seat_lift = 0.0f;
+        float mount_seat_back = 0.0f;
+        float rear_pitch_lean = 0.0f;
         if (!m_active_mount_id.empty()) {
             const bool is_draft_m = (m_active_mount_id == "draft");
             const ModelAdjustment hadj = get_model_adjustment(is_draft_m ? "horse_draft" : "horse_skeleton");
@@ -2895,9 +2971,27 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
                 lift_k = 1.0f - u * u * (3.0f - 2.0f * u);
             }
             mount_seat_lift = full_lift * lift_k;
+            if (m_mount_phase == MountPhase::Mounted && m_horse_rear_timer > 0.0f && m_horse_rear_duration > 0.01f) {
+                const float u = clampf(1.0f - (m_horse_rear_timer / m_horse_rear_duration), 0.0f, 1.0f);
+                float renv = 0.0f;
+                if (u < 0.28f) {
+                    const float s = u / 0.28f;
+                    renv = s * s * (3.0f - 2.0f * s);
+                } else if (u < 0.74f) {
+                    const float k = (u - 0.28f) / 0.46f;
+                    renv = 1.0f + 0.04f * std::sin(k * TAU_F);
+                } else {
+                    const float s = (u - 0.74f) / 0.26f;
+                    renv = 1.0f - s * s * (3.0f - 2.0f * s);
+                }
+                // Match exact FK SeatPoint offset from Rear clip (+0.225m Y, -0.322m glTF Z -> +0.322m LH Z).
+                mount_seat_lift += 0.225f * horse_sc * renv;
+                mount_seat_back = 0.322f * horse_sc * renv;
+                rear_pitch_lean = -16.0f * renv;
+            }
         }
-        m_player_anim->setRotation(compose_model_rotation(0.0f, m_necro_asset, p_adj, target_pitch, target_roll));
-        m_player_anim->setPosition(irr::core::vector3df(0.0f, m_player_base_y + target_y_off + mount_seat_lift, 0.0f));
+        m_player_anim->setRotation(compose_model_rotation(0.0f, m_necro_asset, p_adj, target_pitch + rear_pitch_lean, target_roll));
+        m_player_anim->setPosition(irr::core::vector3df(0.0f, m_player_base_y + target_y_off + mount_seat_lift, mount_seat_back));
         m_player_anim->setScale(target_sm * m_player_base_scale);
 
         const bool rider_owns_pose = (m_mount_phase == MountPhase::Mounted) ||
@@ -2905,7 +2999,17 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
                                      (m_mount_phase == MountPhase::Dismounting && !m_dismount_horse_anim_started);
         if (rider_owns_pose) {
             update_mount_state(delta, horiz_spd, airborne_now, is_sprinting, is_turning);
+            if (m_mount_phase == MountPhase::Mounted && m_mounted_cast_timer > 0.0f) {
+                const float norm_t = clampf(1.0f - (m_mounted_cast_timer / std::max(0.01f, m_mounted_cast_duration)), 0.0f, 1.0f);
+                apply_mounted_cast_pose(norm_t, m_mounted_cast_kind);
+                m_mounted_cast_joint_active = true;
+            } else if (m_mounted_cast_joint_active) {
+                clear_swim_bone_pose(m_player_anim, m_mounted_cast_joint_active);
+            }
         } else {
+            if (m_mounted_cast_joint_active) {
+                clear_swim_bone_pose(m_player_anim, m_mounted_cast_joint_active);
+            }
             if (m_mount_phase == MountPhase::Dismounting || m_dismiss_horse_timer > 0.0f) {
                 update_mount_state(delta, horiz_spd, airborne_now, is_sprinting, is_turning);
             }
@@ -2923,7 +3027,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
                 } else if (is_sprinting || (!m_walk_mode && horiz_spd > 4.5f)) {
                     play_player_clip("run", clampf(horiz_spd / 7.2f, 0.85f, 1.55f));
                 } else {
-                    play_player_clip("walk", clampf(horiz_spd / 4.2f, 0.85f, 1.65f));
+                    play_player_clip("walk", clampf(horiz_spd / 3.4f, 0.45f, 1.65f));
                 }
             }
             if (swimming_pose_active) {
@@ -3078,6 +3182,7 @@ void GameWorld::handle_world_left_click(int screen_x, int screen_y) {
     if (hit_kind == 0) {
         for (int i = 0; i < static_cast<int>(m_minions.size()); ++i) {
             const MinionUnit& u = m_minions[static_cast<size_t>(i)];
+            if (!is_minion_active(u)) continue;
             const float t = ray_sphere_t(ray, u.pos + irr::core::vector3df(0.0f, 0.72f, 0.0f), 0.75f);
             if (t >= 0.0f && t < best_t) {
                 best_t = t;
@@ -3194,13 +3299,14 @@ void GameWorld::command_minions_attack() {
     m_forced_target_enemy_idx = m_selected_enemy_idx;
     m_minion_command_mode = MinionCommandMode::FocusTarget;
     for (auto& u : m_minions) {
+        if (!is_minion_active(u)) continue;
         u.cached_target_idx = m_forced_target_enemy_idx;
         u.ai_timer = 0.0f;
         u.patrol_has_target = false;
         u.patrol_wait_timer = 0.0f;
     }
     spawn_pulse_ring(tgt.pos, color_f(0.98f, 0.28f, 0.22f), 1.45f);
-    push_toast("Миньоны атакуют: " + tgt.enemy_name);
+    push_toast((m_mount_phase == MountPhase::Mounted ? "Всадники атакуют: " : "Миньоны атакуют: ") + tgt.enemy_name);
 }
 
 void GameWorld::set_minion_command_mode(MinionCommandMode mode) {
@@ -3287,6 +3393,15 @@ void GameWorld::update_minions(float delta) {
 
     for (size_t i = 0; i < m_minions.size(); ++i) {
         MinionUnit& u = m_minions[i];
+        if (!is_minion_active(u)) {
+            if (u.root && u.root->isVisible()) u.root->setVisible(false);
+            u.cached_target_idx = -1;
+            u.pending_target_idx = -1;
+            u.windup_timer = 0.0f;
+            u.vel.set(0.0f, 0.0f, 0.0f);
+            continue;
+        }
+        if (u.root && !u.root->isVisible()) u.root->setVisible(true);
         const bool is_ranged = (u.unit_type == "mage" || u.unit_type == "crossbow");
         const float search_lim = is_ranged ? 17.5f : 14.5f;
         const float combat_leash_sq = 28.0f * 28.0f;
@@ -3380,6 +3495,7 @@ void GameWorld::update_minions(float delta) {
 
     for (size_t i = 0; i < m_minions.size(); ++i) {
         MinionUnit& u = m_minions[i];
+        if (!is_minion_active(u)) continue;
         if (u.hp <= 0.0f) continue;
 
         if (u.ring_node) {
@@ -3663,7 +3779,9 @@ void GameWorld::update_minions(float delta) {
 
     // Pairwise horizontal separation so minions never stack into a single overlapping model
     for (size_t a = 0; a < m_minions.size(); ++a) {
+        if (!is_minion_active(m_minions[a])) continue;
         for (size_t b = a + 1; b < m_minions.size(); ++b) {
+            if (!is_minion_active(m_minions[b])) continue;
             float sx = m_minions[a].pos.X - m_minions[b].pos.X;
             float sz = m_minions[a].pos.Z - m_minions[b].pos.Z;
             float d2 = sx * sx + sz * sz;
@@ -3764,7 +3882,7 @@ void GameWorld::update_minions(float delta) {
             ? clampf(1.0f - (u.attack_anim_timer / u.attack_anim_duration), 0.0f, 1.0f)
             : 0.0f;
         float attack_lunge_deg = 0.0f;
-        if (melee_swing_active) {
+        if (melee_swing_active && u.unit_type != "cavalry") {
             const float lunge_amp = (u.unit_type == "tank") ? 13.0f : 11.0f;
             if (melee_norm < 0.36f) {
                 attack_lunge_deg = -4.5f * (melee_norm / 0.36f);
@@ -4141,7 +4259,8 @@ void GameWorld::update_projectiles_and_vfx(float delta) {
             } else if (p.kind == 2) {
                 if (p.target_is_player) {
                     damage_player(p.damage, -1);
-                } else if (p.target_minion_idx >= 0 && p.target_minion_idx < static_cast<int>(m_minions.size())) {
+                } else if (p.target_minion_idx >= 0 && p.target_minion_idx < static_cast<int>(m_minions.size()) &&
+                           is_minion_active(m_minions[static_cast<size_t>(p.target_minion_idx)])) {
                     damage_minion(p.target_minion_idx, p.damage, -1);
                 }
             } else if (p.kind == 3) {
@@ -4330,9 +4449,15 @@ void GameWorld::cast_skull() {
     if (m_dead || m_skull_cd > 0.0f) return;
     const float cost = std::max(4.0f, 12.0f - static_cast<float>(m_skull_mastery_rank) * 1.5f);
     if (!spend_mana(cost)) return;
+    const bool mounted_cast = (m_mount_phase == MountPhase::Mounted);
     m_skull_cd = std::max(0.28f, 0.6f * m_cooldown_mult);
-    m_action_lock_timer = 0.42f;
-    play_player_clip("spell", 1.35f, true);
+    if (mounted_cast) {
+        m_mounted_cast_timer = m_mounted_cast_duration;
+        m_mounted_cast_kind = 0;
+    } else {
+        m_action_lock_timer = 0.42f;
+        play_player_clip("spell", 1.35f, true);
+    }
     if (m_audio) m_audio->play_skull_cast();
 
     int target_idx = -1;
@@ -4350,8 +4475,10 @@ void GameWorld::cast_skull() {
     irr::core::vector3df target_pos;
     if (target_idx >= 0) {
         target_pos = m_enemies[static_cast<size_t>(target_idx)].pos;
-        m_model_yaw = std::atan2(target_pos.X - m_player_pos.X, target_pos.Z - m_player_pos.Z);
-        if (m_player_visual) m_player_visual->setRotation(irr::core::vector3df(0.0f, m_model_yaw * (180.0f / PI_F) + 180.0f, 0.0f));
+        if (!mounted_cast || std::hypot(m_player_vel.X, m_player_vel.Z) < 0.8f) {
+            m_model_yaw = std::atan2(target_pos.X - m_player_pos.X, target_pos.Z - m_player_pos.Z);
+            if (m_player_visual) m_player_visual->setRotation(irr::core::vector3df(0.0f, m_model_yaw * (180.0f / PI_F) + 180.0f, 0.0f));
+        }
     } else {
         target_pos = m_player_pos + irr::core::vector3df(std::sin(m_model_yaw), 0.0f, std::cos(m_model_yaw)) * 16.0f;
     }
@@ -4370,9 +4497,15 @@ void GameWorld::cast_skull() {
 void GameWorld::cast_bone_blast() {
     if (m_dead || m_nova_cd > 0.0f) return;
     if (!spend_mana(26.0f)) return;
+    const bool mounted_cast = (m_mount_phase == MountPhase::Mounted);
     m_nova_cd = std::max(0.28f, 0.5f * m_cooldown_mult);
-    m_action_lock_timer = 0.42f;
-    play_player_clip("spell", 1.35f, true);
+    if (mounted_cast) {
+        m_mounted_cast_timer = m_mounted_cast_duration;
+        m_mounted_cast_kind = 1;
+    } else {
+        m_action_lock_timer = 0.42f;
+        play_player_clip("spell", 1.35f, true);
+    }
     if (m_audio) m_audio->play_bone_blast();
     const float blast_r = 7.8f + m_nova_radius_bonus;
     spawn_pulse_ring(m_player_pos, color_f(0.51f, 0.55f, 0.97f), blast_r);
@@ -4692,6 +4825,7 @@ void GameWorld::damage_player(float amount, int attacker_enemy_idx) {
 void GameWorld::damage_minion(int minion_idx, float amount, int attacker_enemy_idx) {
     if (minion_idx < 0 || minion_idx >= static_cast<int>(m_minions.size())) return;
     MinionUnit& u = m_minions[static_cast<size_t>(minion_idx)];
+    if (!is_minion_active(u)) return;
     if (u.pos.X * u.pos.X + u.pos.Z * u.pos.Z <= SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS) return;
     const float tank_dr = (u.unit_type == "tank") ? 0.85f : 1.0f;
     const float res_mult = std::max(0.55f, 1.0f - static_cast<float>(m_grave_resilience_rank) * 0.10f) * tank_dr;
@@ -4855,7 +4989,12 @@ void GameWorld::trigger_ability(const std::string& ability_id) {
     }
 
     if (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Mounting) {
-        if (ability_id != "auto_attack") force_dismount_instant();
+        const bool can_cast_mounted = (ability_id == "auto_attack" || ability_id == "blue_skull" || ability_id == "bone_blast");
+        if (!can_cast_mounted) {
+            force_dismount_instant();
+        } else if (m_mount_phase == MountPhase::Mounting && (ability_id == "blue_skull" || ability_id == "bone_blast")) {
+            return;
+        }
     }
 
     if (m_fishing_phase != FishingPhase::Idle && ability_id != "auto_attack") {
@@ -5229,6 +5368,7 @@ void GameWorld::summon_unit_type(const std::string& kind, bool consume_mana) {
                 u.ring_node->setPosition(irr::core::vector3df(0.0f, 0.06f, 0.0f));
                 u.ring_node->setScale(irr::core::vector3df(1.0f, 0.16f, 1.0f));
             }
+            if (u.root && !is_minion_active(u)) u.root->setVisible(false);
         }
         m_minions.push_back(u);
     }
@@ -5967,7 +6107,7 @@ std::vector<std::string> GameWorld::get_model_animation_actions(const std::strin
     if (!asset || !asset->valid) return actions;
     static const std::vector<std::string> order = {
         "idle", "walk", "walk_alt", "run",
-        "trot", "gallop", "jump", "summon", "dismiss",
+        "trot", "gallop", "jump", "rear", "summon", "dismiss",
         "mount", "dismount", "mounted_idle", "mounted_walk", "mounted_trot", "mounted_gallop", "mounted_jump",
         "spell", "attack", "attack2", "attack_ranged", "hit", "spawn", "death"
     };
@@ -6706,6 +6846,10 @@ void GameWorld::force_dismount_instant() {
     m_mount_phase_timer = 0.0f;
     m_mount_rider_anim_started = false;
     m_dismount_horse_anim_started = false;
+    m_horse_rear_timer = 0.0f;
+    m_mounted_cast_timer = 0.0f;
+    clear_swim_bone_pose(m_player_anim, m_mounted_cast_joint_active);
+    sync_mount_minion_visibility();
     if (m_player_anim && !m_dead) {
         play_player_clip("idle", 1.0f, true);
     }
@@ -6815,8 +6959,11 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
         if (m_mount_phase_timer >= 2.60f) {
             m_mount_phase = MountPhase::Mounted;
             m_mount_phase_timer = 0.0f;
+            m_horse_rear_timer = 0.0f;
             play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "idle", 1.0f, true);
             play_player_clip("mounted_idle", 1.0f, true);
+            sync_mount_minion_visibility();
+            push_toast("Верхом: активны только всадники (череп и взрыв — с руки)");
         } else if (!m_mount_rider_anim_started) {
             play_player_clip("idle", 0.90f);
         }
@@ -6849,11 +6996,19 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
                     m_dismiss_horse_timer = 2.20f;
                     m_mount_phase = MountPhase::None;
                     m_dismount_horse_anim_started = false;
+                    m_horse_rear_timer = 0.0f;
+                    m_mounted_cast_timer = 0.0f;
+                    clear_swim_bone_pose(m_player_anim, m_mounted_cast_joint_active);
+                    sync_mount_minion_visibility();
                     spawn_pulse_ring(m_player_pos + irr::core::vector3df(0.0f, 0.08f, 0.0f),
                                      is_draft ? color_f(0.88f, 0.66f, 0.24f, 0.72f) : color_f(0.28f, 0.86f, 1.0f, 0.72f), 2.5f);
                 } else {
                     m_mount_phase = MountPhase::None;
                     m_dismount_horse_anim_started = false;
+                    m_horse_rear_timer = 0.0f;
+                    m_mounted_cast_timer = 0.0f;
+                    clear_swim_bone_pose(m_player_anim, m_mounted_cast_joint_active);
+                    sync_mount_minion_visibility();
                 }
                 play_player_clip("idle", 1.0f, true);
             }
@@ -6863,8 +7018,12 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
 
     // MountPhase::Mounted — synchronized horse & rider animations
     if (airborne_now && !m_god_mode) {
-        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "jump", 1.88f);
-        play_player_clip("mounted_jump", 1.88f);
+        const float jump_speed = clampf(1.10f / std::max(0.42f, m_mounted_jump_flight_time), 1.05f, 1.90f);
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "jump", jump_speed);
+        play_player_clip("mounted_jump", jump_speed);
+    } else if (m_horse_rear_timer > 0.0f) {
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "rear", 1.0f);
+        play_player_clip("mounted_idle", 0.90f);
     } else if (horiz_spd <= 0.35f) {
         play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, is_turning ? "walk" : "idle", is_turning ? 0.85f : 1.0f);
         play_player_clip(is_turning ? "mounted_walk" : "mounted_idle", is_turning ? 0.85f : 1.0f);
@@ -6872,8 +7031,8 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
         play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "gallop", clampf(horiz_spd / 13.5f, 0.85f, 1.35f));
         play_player_clip("mounted_gallop", clampf(horiz_spd / 13.5f, 0.85f, 1.35f));
     } else if (m_walk_mode) {
-        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "walk", clampf(horiz_spd / 2.5f, 0.85f, 1.30f));
-        play_player_clip("mounted_walk", clampf(horiz_spd / 2.5f, 0.85f, 1.30f));
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "walk", clampf(horiz_spd / 2.2f, 0.65f, 1.30f));
+        play_player_clip("mounted_walk", clampf(horiz_spd / 2.2f, 0.65f, 1.30f));
     } else {
         play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "trot", clampf(horiz_spd / 8.0f, 0.85f, 1.30f));
         play_player_clip("mounted_trot", clampf(horiz_spd / 8.0f, 0.85f, 1.30f));
@@ -7156,7 +7315,26 @@ void GameWorld::spawn_blue_skull_proj(int target_enemy_idx, const irr::core::vec
     }
     flame->drop();
 
-    const irr::core::vector3df sp = m_player_pos + irr::core::vector3df(0.0f, 1.35f, 0.0f);
+    irr::core::vector3df sp = m_player_pos + irr::core::vector3df(0.0f, 1.35f, 0.0f);
+    if (m_mount_phase == MountPhase::Mounted) {
+        const irr::core::vector3df fwd(std::sin(m_model_yaw), 0.0f, std::cos(m_model_yaw));
+        const irr::core::vector3df right(std::cos(m_model_yaw), 0.0f, -std::sin(m_model_yaw));
+        // Spawn from the free casting LEFT hand (no staff!) while mounted.
+        sp = m_player_pos + fwd * 0.55f - right * 0.34f + irr::core::vector3df(0.0f, 2.58f, 0.0f);
+        if (m_player_anim) {
+            const bool had_ctrl = m_mounted_cast_joint_active;
+            if (!had_ctrl) m_player_anim->setJointMode(irr::scene::EJUOR_CONTROL);
+            m_player_anim->animateJoints(false);
+            if (m_player_root) m_player_root->updateAbsolutePosition();
+            if (m_player_visual) m_player_visual->updateAbsolutePosition();
+            m_player_anim->updateAbsolutePosition();
+            if (auto* root_j = m_player_anim->getJointNode("Root")) root_j->updateAbsolutePositionOfAllChildren();
+            irr::scene::IBoneSceneNode* hand_j = m_player_anim->getJointNode("Fist.L");
+            if (!hand_j) hand_j = m_player_anim->getJointNode("LowerArm.L");
+            if (hand_j) sp = hand_j->getAbsolutePosition() + fwd * 0.14f;
+            if (!had_ctrl) m_player_anim->setJointMode(irr::scene::EJUOR_NONE);
+        }
+    }
     const irr::core::vector3df ep = target_pos + irr::core::vector3df(0.0f, 1.0f, 0.0f);
     root->setPosition(sp);
     const irr::core::vector3df dir = ep - sp;
@@ -7372,6 +7550,105 @@ void GameWorld::clear_swim_bone_pose(irr::scene::IAnimatedMeshSceneNode* anim_no
         anim_node->setJointMode(irr::scene::EJUOR_NONE);
     }
     active_flag = false;
+}
+
+bool GameWorld::is_minion_active(const MinionUnit& u) const {
+    return !((m_mount_phase == MountPhase::Mounted) && u.unit_type != "cavalry");
+}
+
+void GameWorld::sync_mount_minion_visibility() {
+    const bool mounted = (m_mount_phase == MountPhase::Mounted);
+    const float p_yaw = m_model_yaw;
+    for (auto& u : m_minions) {
+        if (u.unit_type == "cavalry") {
+            if (u.root) u.root->setVisible(true);
+            continue;
+        }
+        if (mounted) {
+            if (u.root) u.root->setVisible(false);
+            u.cached_target_idx = -1;
+            u.pending_target_idx = -1;
+            u.windup_timer = 0.0f;
+            u.vel.set(0.0f, 0.0f, 0.0f);
+            if (m_selected_minion_id == u.id) m_selected_minion_id = -1;
+        } else {
+            const float sx = m_player_pos.X + std::sin(p_yaw) * u.form_local_z + std::cos(p_yaw) * u.form_local_x;
+            const float sz = m_player_pos.Z + std::cos(p_yaw) * u.form_local_z - std::sin(p_yaw) * u.form_local_x;
+            u.pos.set(sx, effective_ground_y(sx, sz), sz);
+            u.vel.set(0.0f, 0.0f, 0.0f);
+            u.model_yaw = p_yaw;
+            u.cached_target_idx = -1;
+            u.pending_target_idx = -1;
+            u.windup_timer = 0.0f;
+            if (u.root) {
+                u.root->setPosition(u.pos);
+                u.root->setVisible(true);
+            }
+            play_minion_clip(u, "idle", 1.0f, true);
+        }
+    }
+    if (mounted) {
+        for (auto& e : m_enemies) {
+            if (e.cached_target_kind == 2 && e.cached_target_minion >= 0 &&
+                e.cached_target_minion < static_cast<int>(m_minions.size()) &&
+                !is_minion_active(m_minions[static_cast<size_t>(e.cached_target_minion)])) {
+                e.cached_target_kind = 0;
+                e.cached_target_minion = -1;
+            }
+        }
+    }
+}
+
+void GameWorld::apply_mounted_cast_pose(float norm_t, int cast_kind) {
+    if (!m_player_anim) return;
+    // Animate ONLY the free LEFT arm (UpperArm.L/LowerArm.L/Fist.L) + subtle torso twist so the right-hand staff stays idle!
+    m_player_anim->setJointMode(irr::scene::EJUOR_CONTROL);
+    m_player_anim->animateJoints(false);
+    if (m_player_root) m_player_root->updateAbsolutePosition();
+    if (m_player_visual) m_player_visual->updateAbsolutePosition();
+    m_player_anim->updateAbsolutePosition();
+    if (auto* root_j = m_player_anim->getJointNode("Root")) root_j->updateAbsolutePositionOfAllChildren();
+
+    const irr::core::vector3df actor_right(std::cos(m_model_yaw), 0.0f, -std::sin(m_model_yaw));
+    const irr::core::vector3df actor_up(0.0f, 1.0f, 0.0f);
+
+    float env = 0.0f;
+    if (norm_t < 0.25f) {
+        const float k = norm_t / 0.25f;
+        env = k * k * (3.0f - 2.0f * k);
+    } else if (norm_t < 0.55f) {
+        env = 1.0f;
+    } else {
+        const float k = (norm_t - 0.55f) / 0.45f;
+        env = 1.0f - k * k * (3.0f - 2.0f * k);
+    }
+
+    if (auto* torso = m_player_anim->getJointNode("Torso")) {
+        const float twist = (cast_kind == 0) ? (12.0f * env) : (18.0f * env * std::sin(norm_t * PI_F));
+        rotate_bone_around_world_axis(torso, actor_up, twist);
+        torso->updateAbsolutePositionOfAllChildren();
+    }
+    if (auto* upper_l = m_player_anim->getJointNode("UpperArm.L")) {
+        if (cast_kind == 0) {
+            // Skull cast: raise left arm forward and thrust hand straight ahead.
+            rotate_bone_around_world_axis(upper_l, actor_right, -82.0f * env);
+            upper_l->updateAbsolutePositionOfAllChildren();
+            rotate_bone_around_world_axis(upper_l, actor_up, 12.0f * env);
+            upper_l->updateAbsolutePositionOfAllChildren();
+        } else {
+            // Bone blast: raise left arm high and sweep outward in an arcane burst.
+            const float sweep = (norm_t < 0.42f) ? -118.0f : lerpf(-118.0f, -42.0f, clampf((norm_t - 0.42f) / 0.30f, 0.0f, 1.0f));
+            rotate_bone_around_world_axis(upper_l, actor_right, sweep * env);
+            upper_l->updateAbsolutePositionOfAllChildren();
+            rotate_bone_around_world_axis(upper_l, actor_up, -38.0f * env);
+            upper_l->updateAbsolutePositionOfAllChildren();
+        }
+        if (auto* lower_l = m_player_anim->getJointNode("LowerArm.L")) {
+            const float elbow = (cast_kind == 0) ? (-14.0f * env) : (-28.0f * env);
+            rotate_bone_around_world_axis(lower_l, actor_right, elbow);
+            lower_l->updateAbsolutePositionOfAllChildren();
+        }
+    }
 }
 
 void GameWorld::apply_swim_bone_pose(irr::scene::ISceneNode* root_node,

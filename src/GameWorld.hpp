@@ -524,6 +524,9 @@ private:
                               bool is_necromancer);
     void apply_melee_attack_pose(MinionUnit& u, float norm_progress);
     void clear_swim_bone_pose(irr::scene::IAnimatedMeshSceneNode* anim_node, bool& active_flag);
+    bool is_minion_active(const MinionUnit& u) const;
+    void sync_mount_minion_visibility();
+    void apply_mounted_cast_pose(float norm_t, int cast_kind);
 
     void cast_skull();
     void cast_bone_blast();
@@ -796,6 +799,13 @@ private:
     std::string m_dismiss_horse_id;
     std::string m_dismiss_horse_clip;
     float m_dismiss_horse_timer = 0.0f;
+    float m_horse_rear_timer = 0.0f;
+    float m_horse_rear_duration = 1.35f;
+    float m_mounted_jump_flight_time = 0.72f;
+    float m_mounted_cast_timer = 0.0f;
+    float m_mounted_cast_duration = 0.55f;
+    int m_mounted_cast_kind = 0; // 0=skull, 1=blast
+    bool m_mounted_cast_joint_active = false;
 
     // Fishing Trainer, Raft & Fishing State
     bool m_learned_fishing = false;
