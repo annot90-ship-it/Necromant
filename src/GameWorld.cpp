@@ -2612,9 +2612,9 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         ? ((m_bone_shield_rank >= 3) ? 1.26f : ((m_bone_shield_rank >= 2) ? 1.22f : 1.18f))
         : 1.0f;
     const float water_mult = m_is_swimming ? 0.70f : (in_shallow ? 0.84f : 1.0f);
-    float base_speed = is_sprinting ? SPRINT_SPEED : (m_walk_mode ? WALK_SPEED : RUN_SPEED);
+    float base_speed = is_sprinting ? SPRINT_SPEED : (m_walk_mode ? (WALK_SPEED * 0.5f) : RUN_SPEED);
     if (m_mount_phase == MountPhase::Mounted) {
-        base_speed = is_sprinting ? (SPRINT_SPEED * 2.05f) : (m_walk_mode ? (WALK_SPEED * 1.45f) : (RUN_SPEED * 1.75f));
+        base_speed = is_sprinting ? (SPRINT_SPEED * 1.80f) : (m_walk_mode ? (WALK_SPEED * 0.5f) : (RUN_SPEED * 1.45f));
     }
     const float target_speed = m_on_raft
         ? (is_sprinting ? 13.4f : 10.2f)
@@ -3606,7 +3606,8 @@ void GameWorld::update_minions(float delta) {
                 u.pos.set(formation_pos.X, tp_y, formation_pos.Z);
                 u.vel.set(0, 0, 0);
             } else if (d_slot > start_thresh) {
-                want_run = (m_player_cur_clip == "run");
+                want_run = (m_player_cur_clip == "run") ||
+                           (m_mount_phase == MountPhase::Mounted && m_player_cur_clip == "mounted_gallop");
                 desired_move_speed = (player_horizontal_speed > 0.25f)
                     ? player_horizontal_speed
                     : clampf(d_slot * 2.1f, 2.2f, u.move_speed * move_speed_mult);
@@ -6862,8 +6863,8 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
 
     // MountPhase::Mounted — synchronized horse & rider animations
     if (airborne_now && !m_god_mode) {
-        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "jump", 1.0f);
-        play_player_clip("mounted_jump", 1.0f);
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "jump", 1.88f);
+        play_player_clip("mounted_jump", 1.88f);
     } else if (horiz_spd <= 0.35f) {
         play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, is_turning ? "walk" : "idle", is_turning ? 0.85f : 1.0f);
         play_player_clip(is_turning ? "mounted_walk" : "mounted_idle", is_turning ? 0.85f : 1.0f);
@@ -6871,11 +6872,11 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
         play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "gallop", clampf(horiz_spd / 13.5f, 0.85f, 1.35f));
         play_player_clip("mounted_gallop", clampf(horiz_spd / 13.5f, 0.85f, 1.35f));
     } else if (m_walk_mode) {
-        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "walk", clampf(horiz_spd / 5.0f, 0.85f, 1.30f));
-        play_player_clip("mounted_walk", clampf(horiz_spd / 5.0f, 0.85f, 1.30f));
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "walk", clampf(horiz_spd / 2.5f, 0.85f, 1.30f));
+        play_player_clip("mounted_walk", clampf(horiz_spd / 2.5f, 0.85f, 1.30f));
     } else {
-        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "trot", clampf(horiz_spd / 9.2f, 0.85f, 1.30f));
-        play_player_clip("mounted_trot", clampf(horiz_spd / 9.2f, 0.85f, 1.30f));
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "trot", clampf(horiz_spd / 8.0f, 0.85f, 1.30f));
+        play_player_clip("mounted_trot", clampf(horiz_spd / 8.0f, 0.85f, 1.30f));
     }
 }
 

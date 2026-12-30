@@ -5027,17 +5027,14 @@ void GameHUD::render_modal_settings(int sw, int sh) {
         const int mx = body.UpperLeftCorner.X + 16;
         const int my = body.UpperLeftCorner.Y + 18;
         draw_text(m_font_18, "Режим передвижения", make_rect(mx, my, 420, 28), color_f(0.96f, 0.82f, 0.42f));
-        draw_text(m_font_14, "Выберите скорость движения без Shift:", make_rect(mx, my + 46, 520, 24), color_f(0.86f, 0.90f, 0.96f));
         const bool walk_mode = m_world->is_walk_mode();
-        make_button(make_rect(mx, my + 86, 150, 38), "Шаг",
-                    walk_mode ? color_f(0.22f, 0.74f, 0.97f) : color_f(0.36f, 0.42f, 0.50f),
-                    [this]() { m_world->set_walk_mode(true); }, m_font_14);
-        make_button(make_rect(mx + 164, my + 86, 150, 38), "Бег",
-                    !walk_mode ? color_f(0.22f, 0.74f, 0.97f) : color_f(0.36f, 0.42f, 0.50f),
-                    [this]() { m_world->set_walk_mode(false); }, m_font_14);
-        draw_text(m_font_11, "Shift — быстрый бег независимо от выбранного режима.",
+        draw_text(m_font_14, "Клавиша " + key_short(m_keybinds.movement_mode) + " переключает шаг / бег.",
+                  make_rect(mx, my + 48, 620, 26), color_f(0.86f, 0.90f, 0.96f));
+        draw_text(m_font_18, walk_mode ? "Сейчас: ШАГ" : "Сейчас: БЕГ",
+                  make_rect(mx, my + 88, 360, 34), walk_mode ? color_f(0.32f, 0.90f, 0.62f) : color_f(0.96f, 0.76f, 0.32f));
+        draw_text(m_font_11, "По умолчанию выбран шаг. Shift включает быстрый бег / галоп.",
                   make_rect(mx, my + 148, 620, 22), color_f(0.72f, 0.82f, 0.92f));
-        draw_text(m_font_11, "Выбор сохраняется между запусками игры.",
+        draw_text(m_font_11, "Переключение выполняется клавишей в игре, без кнопок меню.",
                   make_rect(mx, my + 176, 620, 22), color_f(0.72f, 0.82f, 0.92f));
     } else if (m_settings_tab == 6) {
         struct SoundEntry { std::string id; std::string label; };
@@ -5882,7 +5879,8 @@ bool GameHUD::handle_key_press(irr::EKEY_CODE kc) {
             std::vector<irr::EKEY_CODE*> all_ptrs = {
                 &m_keybinds.char_win, &m_keybinds.bags_win, &m_keybinds.talents_win,
                 &m_keybinds.spellbook_win, &m_keybinds.quests_win, &m_keybinds.shop_win,
-                &m_keybinds.map_win, &m_keybinds.loot_key, &m_keybinds.target_cycle
+                &m_keybinds.map_win, &m_keybinds.loot_key, &m_keybinds.target_cycle,
+                &m_keybinds.movement_mode
             };
             for (auto& k : m_keybinds.bar_keys) all_ptrs.push_back(&k);
             for (irr::EKEY_CODE* p : all_ptrs) {
@@ -5919,6 +5917,14 @@ bool GameHUD::handle_key_press(irr::EKEY_CODE kc) {
 
     if (kc == m_keybinds.target_cycle) {
         if (m_world && !is_ui_blocking_world()) m_world->cycle_visible_target();
+        return true;
+    }
+    if (kc == m_keybinds.movement_mode) {
+        if (m_world && !is_ui_blocking_world()) {
+            m_world->set_walk_mode(!m_world->is_walk_mode());
+            m_toast_text = m_world->is_walk_mode() ? "Режим передвижения: шаг" : "Режим передвижения: бег";
+            m_toast_timer = 1.8f;
+        }
         return true;
     }
 

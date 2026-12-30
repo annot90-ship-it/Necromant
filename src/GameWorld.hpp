@@ -36,6 +36,7 @@ struct KeyBindings {
     irr::EKEY_CODE quests_win = irr::KEY_KEY_L;
     irr::EKEY_CODE loot_key = irr::KEY_KEY_G;
     irr::EKEY_CODE target_cycle = irr::KEY_TAB;
+    irr::EKEY_CODE movement_mode = irr::KEY_KEY_H;
     std::array<irr::EKEY_CODE, 22> bar_keys = {
         irr::KEY_KEY_Q, irr::KEY_KEY_E, irr::KEY_KEY_R, irr::KEY_KEY_F, irr::KEY_KEY_5,
         irr::KEY_KEY_6, irr::KEY_KEY_7, irr::KEY_KEY_8, irr::KEY_KEY_9, irr::KEY_KEY_0,
@@ -644,7 +645,7 @@ private:
     float m_player_swim_pitch_deg = 0.0f;
     float m_player_swim_phase = 0.0f;
     bool m_god_mode = false;
-    bool m_walk_mode = false;
+    bool m_walk_mode = true;
     float m_fly_speed = 2.0f;
     bool m_was_airborne = false;
     float m_landing_squash = 0.0f;

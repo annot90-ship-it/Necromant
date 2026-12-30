@@ -557,6 +557,7 @@ SkinnedModelAsset ModelLoader::load_skinned_gltf(const std::string& path, const 
             const cgltf_accessor* acc_pos = nullptr;
             const cgltf_accessor* acc_norm = nullptr;
             const cgltf_accessor* acc_uv = nullptr;
+            const cgltf_accessor* acc_color = nullptr;
             const cgltf_accessor* acc_joints = nullptr;
             const cgltf_accessor* acc_weights = nullptr;
 
@@ -565,6 +566,7 @@ SkinnedModelAsset ModelLoader::load_skinned_gltf(const std::string& path, const 
                 if (attr.type == cgltf_attribute_type_position) acc_pos = attr.data;
                 else if (attr.type == cgltf_attribute_type_normal) acc_norm = attr.data;
                 else if (attr.type == cgltf_attribute_type_texcoord && attr.index == 0) acc_uv = attr.data;
+                else if (attr.type == cgltf_attribute_type_color && attr.index == 0) acc_color = attr.data;
                 else if (attr.type == cgltf_attribute_type_joints && attr.index == 0) acc_joints = attr.data;
                 else if (attr.type == cgltf_attribute_type_weights && attr.index == 0) acc_weights = attr.data;
             }
@@ -600,9 +602,12 @@ SkinnedModelAsset ModelLoader::load_skinned_gltf(const std::string& path, const 
                 cgltf_float p[3] = {0, 0, 0};
                 cgltf_float n[3] = {0, 1, 0};
                 cgltf_float uv[2] = {0, 0};
+                cgltf_float vertex_color[4] = {1, 1, 1, 1};
                 cgltf_accessor_read_float(acc_pos, v, p, 3);
                 if (acc_norm) cgltf_accessor_read_float(acc_norm, v, n, 3);
                 if (acc_uv) cgltf_accessor_read_float(acc_uv, v, uv, 2);
+                if (acc_color) cgltf_accessor_read_float(acc_color, v, vertex_color,
+                    acc_color->type == cgltf_type_vec4 ? 4 : 3);
 
                 irr::core::vector3df pos(p[0], p[1], -p[2]);
                 irr::core::vector3df nrm(n[0], n[1], -n[2]);
@@ -612,7 +617,13 @@ SkinnedModelAsset ModelLoader::load_skinned_gltf(const std::string& path, const 
                 }
                 nrm.normalize();
 
-                irr::video::S3DVertex vert(pos, nrm, diff_col, irr::core::vector2df(uv[0], uv[1]));
+                const irr::video::SColor vertex_col = acc_color
+                    ? color_f((diff_col.getRed() / 255.0f) * vertex_color[0],
+                              (diff_col.getGreen() / 255.0f) * vertex_color[1],
+                              (diff_col.getBlue() / 255.0f) * vertex_color[2],
+                              (diff_col.getAlpha() / 255.0f) * vertex_color[3])
+                    : diff_col;
+                irr::video::S3DVertex vert(pos, nrm, vertex_col, irr::core::vector2df(uv[0], uv[1]));
                 sb->Vertices_Standard.push_back(vert);
 
                 if (is_skinned && acc_joints && acc_weights) {
