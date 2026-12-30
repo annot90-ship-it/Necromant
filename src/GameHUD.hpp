@@ -97,6 +97,10 @@ private:
     irr::video::ITexture* get_talent_icon(const std::string& talent_id, irr::video::SColor branch_col);
 
     // 2D drawing primitives (Cartoon Fantasy Style)
+    irr::video::ITexture* get_skin_texture(const std::string& name);
+    void draw_nine_slice(irr::video::ITexture* tex, const irr::core::recti& r, int slice, irr::u32 alpha);
+    void draw_window(const irr::core::recti& r, irr::u32 alpha);
+    void draw_title_banner(const irr::core::recti& win, const std::string& title);
     void draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::video::SColor border, int border_w = 2, bool keep_colors = false);
     void draw_bar(const irr::core::recti& r, float frac, irr::video::SColor fill, irr::video::SColor bg, irr::video::SColor border,
                   const std::string& label, irr::gui::IGUIFont* font);

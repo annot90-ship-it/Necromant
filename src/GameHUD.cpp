@@ -891,6 +891,11 @@ irr::video::ITexture* GameHUD::get_ability_icon(const std::string& ability_id, i
     auto it = m_tex_cache.find(key);
     if (it != m_tex_cache.end()) return it->second;
 
+    if (irr::video::ITexture* skin = get_skin_texture("ic_" + ability_id)) {
+        m_tex_cache[key] = skin;
+        return skin;
+    }
+
     CartoonCanvas cv(64, 64);
     if (ability_id == "curse_debuff_world") {
         cv.draw_cartoon_medallion_bg(color_f(0.64f, 0.96f, 0.28f), color_f(0.16f, 0.06f, 0.24f));
@@ -1278,6 +1283,82 @@ irr::video::ITexture* GameHUD::get_talent_icon(const std::string& talent_id, irr
     return tex;
 }
 
+irr::video::ITexture* GameHUD::get_skin_texture(const std::string& name) {
+    const std::string key = "skin_" + name;
+    auto it = m_tex_cache.find(key);
+    if (it != m_tex_cache.end()) return it->second;
+    irr::video::ITexture* tex = nullptr;
+    const std::string path = "assets/ui/skin/" + name + ".png";
+    if (m_driver && m_device->getFileSystem()->existFile(path.c_str())) {
+        const bool prev_mips = m_driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
+        m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, false);
+        tex = m_driver->getTexture(path.c_str());
+        m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, prev_mips);
+    }
+    m_tex_cache[key] = tex;
+    return tex;
+}
+
+void GameHUD::draw_nine_slice(irr::video::ITexture* tex, const irr::core::recti& r, int slice, irr::u32 alpha) {
+    if (!m_driver || !tex) return;
+    const irr::core::dimension2du tsz = tex->getOriginalSize();
+    const int tw = static_cast<int>(tsz.Width), th = static_cast<int>(tsz.Height);
+    const int dx = std::min(slice, r.getWidth() / 2), dy = std::min(slice, r.getHeight() / 2);
+    const int sx[4] = {0, slice, tw - slice, tw};
+    const int sy[4] = {0, slice, th - slice, th};
+    const int px[4] = {r.UpperLeftCorner.X, r.UpperLeftCorner.X + dx, r.LowerRightCorner.X - dx, r.LowerRightCorner.X};
+    const int py[4] = {r.UpperLeftCorner.Y, r.UpperLeftCorner.Y + dy, r.LowerRightCorner.Y - dy, r.LowerRightCorner.Y};
+    const irr::video::SColor c(alpha, 255, 255, 255);
+    const irr::video::SColor cols[4] = {c, c, c, c};
+    for (int iy = 0; iy < 3; ++iy) {
+        for (int ix = 0; ix < 3; ++ix) {
+            if (px[ix + 1] <= px[ix] || py[iy + 1] <= py[iy]) continue;
+            m_driver->draw2DImage(tex, irr::core::recti(px[ix], py[iy], px[ix + 1], py[iy + 1]),
+                                  irr::core::recti(sx[ix], sy[iy], sx[ix + 1], sy[iy + 1]), nullptr, cols, true);
+        }
+    }
+}
+
+// Фон большого окна: металлическая рама и черепа по углам.
+void GameHUD::draw_window(const irr::core::recti& r, irr::u32 alpha) {
+    irr::video::ITexture* frame = get_skin_texture("window");
+    if (!frame) {
+        draw_panel(r, irr::video::SColor(alpha, 13, 20, 34), color_f(0.76f, 0.60f, 0.24f), 2);
+        return;
+    }
+    draw_nine_slice(frame, r, 16, alpha);
+    irr::video::ITexture* corner = get_skin_texture("corner");
+    if (!corner) return;
+    const int x0 = r.UpperLeftCorner.X, y0 = r.UpperLeftCorner.Y;
+    const int x1 = r.LowerRightCorner.X, y1 = r.LowerRightCorner.Y;
+    for (const irr::core::position2di& p : {irr::core::position2di(x0, y0), irr::core::position2di(x1, y0),
+                                            irr::core::position2di(x0, y1), irr::core::position2di(x1, y1)}) {
+        draw_icon(corner, make_rect(p.X - 17, p.Y - 17, 34, 34));
+    }
+}
+
+// Синяя лента с названием окна.
+void GameHUD::draw_title_banner(const irr::core::recti& win, const std::string& title) {
+    int text_w = 260;
+    if (m_font_18) text_w = static_cast<int>(m_font_18->getDimension(to_irr_wstr(title).c_str()).Width);
+    const int bw = text_w + 100;
+    const int cx = (win.UpperLeftCorner.X + win.LowerRightCorner.X) / 2;
+    const irr::core::recti r(cx - bw / 2, win.UpperLeftCorner.Y - 8, cx - bw / 2 + bw, win.UpperLeftCorner.Y + 40);
+    if (irr::video::ITexture* tex = get_skin_texture("banner")) {
+        const irr::video::SColor c(255, 255, 255, 255);
+        const irr::video::SColor cols[4] = {c, c, c, c};
+        const int cap = 30, src_cap = 40;
+        const int y0 = r.UpperLeftCorner.Y, y1 = r.LowerRightCorner.Y;
+        const int x0 = r.UpperLeftCorner.X, x1 = r.LowerRightCorner.X;
+        m_driver->draw2DImage(tex, irr::core::recti(x0, y0, x0 + cap, y1), irr::core::recti(0, 0, src_cap, 64), nullptr, cols, true);
+        m_driver->draw2DImage(tex, irr::core::recti(x0 + cap, y0, x1 - cap, y1), irr::core::recti(src_cap, 0, 256 - src_cap, 64), nullptr, cols, true);
+        m_driver->draw2DImage(tex, irr::core::recti(x1 - cap, y0, x1, y1), irr::core::recti(256 - src_cap, 0, 256, 64), nullptr, cols, true);
+    } else {
+        draw_panel(r, color_f(0.12f, 0.18f, 0.36f), color_f(0.72f, 0.74f, 0.80f), 2);
+    }
+    draw_text(m_font_18, title, r, color_f(0.94f, 0.89f, 0.77f), true, true);
+}
+
 void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::video::SColor border, int border_w, bool keep_colors) {
     if (!m_driver || r.getWidth() <= 0 || r.getHeight() <= 0) return;
     const int w = r.getWidth();
@@ -1286,6 +1367,21 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
     const int y0 = r.UpperLeftCorner.Y;
     const int x1 = r.LowerRightCorner.X;
     const int y1 = r.LowerRightCorner.Y;
+
+    // Оформление по утверждённому макету: ячейки и панели из assets/ui/skin.
+    if (!keep_colors && w >= 14 && h >= 14 && bg.getAlpha() > 0 && border_w > 0) {
+        const bool is_slot = w >= 28 && w <= 66 && h >= 28 && h <= 66 && std::abs(w - h) <= 6;
+        if (irr::video::ITexture* skin = get_skin_texture(is_slot ? "slot" : "panel")) {
+            draw_nine_slice(skin, r, 8, std::min<irr::u32>(255, bg.getAlpha() + 10));
+            // Цвет исходной рамки несёт состояние (выбор, наведение, тип) — сохраняем тонким кантом.
+            if (is_slot || (border_w >= 2 && h <= 80)) {
+                irr::video::SColor state = border;
+                state.setAlpha(std::min<irr::u32>(150, border.getAlpha()));
+                m_driver->draw2DRectangleOutline(irr::core::recti(x0 + 3, y0 + 3, x1 - 4, y1 - 4), state);
+            }
+            return;
+        }
+    }
 
     // Claude reference palette: deep navy surfaces with a consistent antique-gold frame.
     // Exact-color swatches, rarity accents and status badges remain untouched.
@@ -1392,6 +1488,10 @@ void GameHUD::draw_slider(const irr::core::recti& r, float frac, irr::video::SCo
     draw_bar(r, cl, fill, color_f(0.05f, 0.07f, 0.11f, 0.96f), color_f(0.42f, 0.48f, 0.60f), "", nullptr);
     const int kx = r.UpperLeftCorner.X + static_cast<int>(std::lround(static_cast<float>(r.getWidth()) * cl));
     const int ky = (r.UpperLeftCorner.Y + r.LowerRightCorner.Y) / 2;
+    if (irr::video::ITexture* knob = get_skin_texture("knob")) {
+        draw_icon(knob, make_rect(kx - 12, ky - 12, 24, 24));
+        return;
+    }
     draw_circle_filled(kx, ky, 9, irr::video::SColor(255, 14, 16, 26));
     draw_circle_filled(kx, ky, 7, lighten_col(fill, 0.25f));
     draw_circle_filled(kx - 2, ky - 2, 2, irr::video::SColor(220, 255, 255, 255));
@@ -1488,12 +1588,38 @@ bool GameHUD::make_button(const irr::core::recti& r, const std::string& text, ir
         bg = lighten_col(bg, 0.16f);
         bd = lighten_col(accent, 0.28f);
     }
-    draw_panel(r, bg, bd, 2);
+    const bool is_close_square = (text == "X");
+    const bool is_close = is_close_square || text.rfind("Закрыть", 0) == 0;
+    const bool selected = bg_override.getAlpha() > 0 &&
+        (bg_override.getRed() + bg_override.getGreen() + bg_override.getBlue()) > 90;
+    irr::video::ITexture* skin = get_skin_texture(is_close_square ? "close" :
+        (disabled ? "btn_off" : (is_close ? "btn_red" : (selected ? "btn_on" : "btn"))));
+    if (skin) {
+        if (is_close_square) {
+            const int side = std::min(r.getWidth(), r.getHeight());
+            draw_icon(skin, make_rect(r.UpperLeftCorner.X + (r.getWidth() - side) / 2,
+                                      r.UpperLeftCorner.Y + (r.getHeight() - side) / 2, side, side));
+        } else {
+            draw_nine_slice(skin, r, 8, 255);
+            const int spread = static_cast<int>(std::max({accent.getRed(), accent.getGreen(), accent.getBlue()})) -
+                               static_cast<int>(std::min({accent.getRed(), accent.getGreen(), accent.getBlue()}));
+            if (!disabled && !is_close && spread > 90) {
+                m_driver->draw2DRectangle(accent, irr::core::recti(r.UpperLeftCorner.X + 6, r.LowerRightCorner.Y - 4,
+                                                                   r.LowerRightCorner.X - 6, r.LowerRightCorner.Y - 2));
+            }
+        }
+        if (hovered) m_driver->draw2DRectangle(irr::video::SColor(34, 255, 255, 255),
+            irr::core::recti(r.UpperLeftCorner.X + 4, r.UpperLeftCorner.Y + 4, r.LowerRightCorner.X - 4, r.LowerRightCorner.Y - 4));
+    } else {
+        draw_panel(r, bg, bd, 2);
+    }
 
     irr::gui::IGUIFont* f = font ? font : m_font_11;
     const irr::video::SColor tc = disabled ? color_f(0.46f, 0.50f, 0.56f, 1.0f) : color_f(0.98f, 0.95f, 0.84f, 1.0f);
     auto lines = split_lines(text);
-    if (lines.size() <= 1) {
+    if (is_close_square && skin) {
+        // крестик уже нарисован на текстуре
+    } else if (lines.size() <= 1) {
         draw_text(f, text, r, tc, true, true, true);
     } else {
         const int row_h = r.getHeight() / static_cast<int>(lines.size());
@@ -1817,7 +1943,7 @@ void GameHUD::render_world_nameplates(int sw, int sh) {
 }
 
 void GameHUD::render_player_and_target_frames(int, int sh) {
-    auto R = [](int x, int y, int w, int h) { return make_rect(static_cast<int>(std::lround(x * 0.7f)), static_cast<int>(std::lround(y * 0.7f)), static_cast<int>(std::lround(w * 0.7f)), static_cast<int>(std::lround(h * 0.7f))); };
+    auto R = [](int x, int y, int w, int h) { return make_rect(static_cast<int>(std::lround(x * 0.9f)), static_cast<int>(std::lround(y * 0.9f)), static_cast<int>(std::lround(w * 0.9f)), static_cast<int>(std::lround(h * 0.9f))); };
     // Player Unit Frame (top-left)
     const irr::core::recti pf = R(14, 14, 276, 78);
     draw_panel(pf, color_f(0.06f, 0.07f, 0.11f, 0.92f), color_f(0.68f, 0.54f, 0.24f), 2);
@@ -1828,6 +1954,7 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
     if (!player_portrait) player_portrait = get_portrait_texture("necro");
     draw_icon(player_portrait, R(24, 24, 54, 54), irr::video::SColor(255, 255, 255, 255), nullptr, false);
 
+    if (irr::video::ITexture* corner = get_skin_texture("corner")) draw_icon(corner, R(8, 8, 30, 30));
     const irr::core::recti lvl_box = R(18, 60, 24, 24);
     draw_panel(lvl_box, color_f(0.09f, 0.08f, 0.11f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
     draw_text(m_font_11, std::to_string(m_world->get_level()), lvl_box, color_f(0.99f, 0.88f, 0.42f), true, true);
@@ -1909,14 +2036,20 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
     const auto& minions = m_world->get_minions();
     if (!minions.empty()) {
         const int sel_minion_id = m_world->get_selected_minion_id();
-        const int card_w = 114;
-        const int card_h = 26;
+        const int card_w = 140;
+        const int card_h = 36;
         const int gap_x = 4;
         const int gap_y = 3;
         const int start_x = pf.UpperLeftCorner.X;
-        const int start_y = pf.LowerRightCorner.Y + 6;
+        const int start_y = pf.LowerRightCorner.Y + 30;
         const int max_bottom = sh - 134;
         const int max_rows = std::max(1, (max_bottom - start_y) / (card_h + gap_y));
+
+        const irr::core::recti army_hdr = make_rect(start_x, start_y - 25, card_w * 2 + gap_x, 22);
+        draw_panel(army_hdr, color_f(0.05f, 0.07f, 0.11f, 0.90f), color_f(0.47f, 0.48f, 0.54f), 1);
+        draw_text(m_font_14, "Армия нежити · " + std::to_string(minions.size()), army_hdr,
+                  color_f(0.94f, 0.89f, 0.77f), true, true);
+        m_blocking_rects.push_back(army_hdr);
 
         for (size_t i = 0; i < minions.size(); ++i) {
             const int idx = static_cast<int>(i);
@@ -1953,7 +2086,7 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
             } else if (u.unit_type == "cavalry") {
                 ab_id = "summon_cavalry";
                 short_lbl = "Всадн.";
-                accent = color_f(0.95f, 0.36f, 0.42f);
+                accent = color_f(0.69f, 0.55f, 1.0f);
             }
 
             const irr::video::SColor border_c = is_sel ? color_f(0.99f, 0.86f, 0.30f) : darken_col(accent, 0.25f);
@@ -1961,18 +2094,18 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
             draw_panel(cr, bg_c, border_c, is_sel ? 2 : 1);
             m_blocking_rects.push_back(cr);
 
-            draw_icon(get_ability_icon(ab_id, accent), make_rect(cx + 3, cy + 3, 20, 20));
+            draw_icon(get_ability_icon(ab_id, accent), make_rect(cx + 4, cy + 4, 28, 28));
 
             char title_buf[32];
             snprintf(title_buf, sizeof(title_buf), "%s #%d", short_lbl.c_str(), idx + 1);
-            draw_text(m_font_11, title_buf, make_rect(cx + 26, cy + 1, card_w - 29, 12),
+            draw_text(m_font_11, title_buf, make_rect(cx + 36, cy + 4, card_w - 41, 14),
                       is_sel ? color_f(0.99f, 0.90f, 0.45f) : color_f(0.90f, 0.93f, 0.97f), false, true);
 
             char mhp_buf[32];
             snprintf(mhp_buf, sizeof(mhp_buf), "%d/%d",
                      static_cast<int>(std::lround(std::max(0.0f, u.hp))),
                      static_cast<int>(std::lround(std::max(1.0f, u.max_hp))));
-            draw_bar(make_rect(cx + 26, cy + 14, card_w - 29, 10),
+            draw_bar(make_rect(cx + 36, cy + 20, card_w - 42, 11),
                      std::max(0.0f, u.hp) / std::max(1.0f, u.max_hp),
                      color_f(0.14f, 0.72f, 0.26f), color_f(0.04f, 0.06f, 0.09f, 0.94f),
                      color_f(0.28f, 0.42f, 0.34f), mhp_buf, m_font_11);
@@ -2066,7 +2199,8 @@ void GameHUD::render_minimap(int sw, int) {
     const int rrad = radar_sz / 2;
     draw_circle_filled(rcx, rcy, rrad + 4, color_f(0.04f, 0.05f, 0.09f, 0.94f));
     render_radar_contents(radar_box, false, m_minimap_zoom);
-    draw_icon(get_minimap_bezel_texture(), make_rect(radar_x - 6, radar_y - 6, radar_sz + 12, radar_sz + 12));
+    irr::video::ITexture* bezel = get_skin_texture("bezel");
+    draw_icon(bezel ? bezel : get_minimap_bezel_texture(), make_rect(radar_x - 6, radar_y - 6, radar_sz + 12, radar_sz + 12));
     m_blocking_rects.push_back(make_rect(radar_x - 6, radar_y - 6, radar_sz + 12, radar_sz + 12));
 
     // Rotating cardinal compass badges inside the circular frame (player-up orientation)
@@ -2771,8 +2905,13 @@ void GameHUD::render_action_bar(int sw, int sh) {
     const int bar_x = cx - total_w / 2;
 
     // Cartoon Gargoyle Endcaps framing the 2-row action bar
-    draw_icon(get_endcap_texture(false), make_rect(bar_x - 38, sh - 128, 40, 104));
-    draw_icon(get_endcap_texture(true), make_rect(bar_x + total_w - 2, sh - 128, 40, 104));
+    if (irr::video::ITexture* cap = get_skin_texture("endcap")) {
+        draw_icon(cap, make_rect(bar_x - 66, sh - 116, 90, 90));
+        draw_icon(cap, make_rect(bar_x + total_w - 24, sh - 116, 90, 90));
+    } else {
+        draw_icon(get_endcap_texture(false), make_rect(bar_x - 38, sh - 128, 40, 104));
+        draw_icon(get_endcap_texture(true), make_rect(bar_x + total_w - 2, sh - 128, 40, 104));
+    }
 
     const irr::core::recti bar_panel(bar_x, sh - 127, bar_x + total_w, sh - 25);
     draw_panel(bar_panel, color_f(0.055f, 0.068f, 0.105f, 0.96f), color_f(0.68f, 0.56f, 0.30f), 2);
@@ -2888,14 +3027,14 @@ void GameHUD::render_action_bar(int sw, int sh) {
 void GameHUD::render_micro_menu(int sw, int sh) {
     char gbuf[48];
     snprintf(gbuf, sizeof(gbuf), "%d зол.", m_world->get_gold());
-    const irr::core::recti gpill(sw - 122, sh - 60, sw - 14, sh - 42);
+    const irr::core::recti gpill(sw - 122, sh - 73, sw - 14, sh - 54);
     draw_panel(gpill, color_f(0.05f, 0.06f, 0.09f, 0.92f), color_f(0.76f, 0.60f, 0.24f), 1);
     draw_text(m_font_11, gbuf, gpill, color_f(0.99f, 0.86f, 0.34f), true, true);
 
-    const int bw = 34, bh = 25, gap = 2;
+    const int bw = 34, bh = 36, gap = 2;
     const int bar_w = bw * 9 + gap * 8 + 8;
     const int x0 = sw - 12 - bar_w;
-    const int y0 = sh - 41;
+    const int y0 = sh - 52;
     const irr::core::recti mp(x0, y0, sw - 12, sh - 10);
     draw_panel(mp, color_f(0.055f, 0.065f, 0.095f, 0.95f), color_f(0.56f, 0.46f, 0.28f), 2);
     m_blocking_rects.push_back(mp);
@@ -2909,28 +3048,43 @@ void GameHUD::render_micro_menu(int sw, int sh) {
     }
 
     int x = x0 + 4;
+    auto micro_button = [this](const irr::core::recti& br, const char* icon, const std::string& label,
+                               irr::video::SColor accent, std::function<void()> on_click, bool disabled = false) {
+        irr::video::ITexture* tex = get_skin_texture(std::string("mm_") + icon);
+        if (!tex) {
+            make_button(br, label, accent, std::move(on_click), m_font_11, disabled);
+            return;
+        }
+        make_button(br, "", accent, std::move(on_click), m_font_11, disabled);
+        draw_icon(tex, make_rect(br.UpperLeftCorner.X + 5, br.UpperLeftCorner.Y + 2, 24, 24),
+                  disabled ? irr::video::SColor(110, 255, 255, 255) : irr::video::SColor(255, 255, 255, 255));
+        const size_t open = label.find('[');
+        const std::string key = open == std::string::npos ? std::string() : label.substr(open + 1, label.size() - open - 2);
+        draw_text(m_font_11, key, make_rect(br.UpperLeftCorner.X, br.LowerRightCorner.Y - 14, br.getWidth() - 3, 13),
+                  color_f(1.0f, 1.0f, 1.0f), true, true);
+    };
     const int y = y0 + 3;
-    make_button(make_rect(x, y, bw, bh), "Герой\n[" + key_short(m_keybinds.char_win) + "]", color_f(0.84f, 0.66f, 0.26f),
-                [this]() { toggle_modal(HudModal::Inventory); }, m_font_11); x += bw + gap;
-    make_button(make_rect(x, y, bw, bh), "Тал.\n[" + key_short(m_keybinds.talents_win) + "]", color_f(0.96f, 0.62f, 0.06f),
-                [this]() { toggle_modal(HudModal::Talents); }, m_font_11); x += bw + gap;
-    make_button(make_rect(x, y, bw, bh), "Книга\n[" + key_short(m_keybinds.spellbook_win) + "]", color_f(0.68f, 0.46f, 0.96f),
-                [this]() { toggle_modal(HudModal::Spellbook); }, m_font_11); x += bw + gap;
+    micro_button(make_rect(x, y, bw, bh), "hero", "Герой\n[" + key_short(m_keybinds.char_win) + "]", color_f(0.84f, 0.66f, 0.26f),
+                [this]() { toggle_modal(HudModal::Inventory); }); x += bw + gap;
+    micro_button(make_rect(x, y, bw, bh), "talents", "Тал.\n[" + key_short(m_keybinds.talents_win) + "]", color_f(0.96f, 0.62f, 0.06f),
+                [this]() { toggle_modal(HudModal::Talents); }); x += bw + gap;
+    micro_button(make_rect(x, y, bw, bh), "book", "Книга\n[" + key_short(m_keybinds.spellbook_win) + "]", color_f(0.68f, 0.46f, 0.96f),
+                [this]() { toggle_modal(HudModal::Spellbook); }); x += bw + gap;
     const bool has_active_quests = m_world && !m_world->get_active_quests().empty();
-    make_button(make_rect(x, y, bw, bh), "Квест\n[" + key_short(m_keybinds.quests_win) + "]",
+    micro_button(make_rect(x, y, bw, bh), "quest", "Квест\n[" + key_short(m_keybinds.quests_win) + "]",
                 !has_active_quests ? color_f(0.40f, 0.44f, 0.52f)
                                    : (any_quest_ready ? color_f(0.32f, 0.94f, 0.48f) : color_f(0.24f, 0.86f, 0.82f)),
-                [this]() { toggle_modal(HudModal::QuestLog); }, m_font_11, !has_active_quests); x += bw + gap;
-    make_button(make_rect(x, y, bw, bh), "Сум.\n[" + key_short(m_keybinds.bags_win) + "]", color_f(0.76f, 0.56f, 0.30f),
-                [this]() { toggle_modal(HudModal::Inventory); }, m_font_11); x += bw + gap;
-    make_button(make_rect(x, y, bw, bh), "Лав.\n[" + key_short(m_keybinds.shop_win) + "]", color_f(0.98f, 0.78f, 0.24f),
-                [this]() { toggle_modal(HudModal::Shop); }, m_font_11); x += bw + gap;
-    make_button(make_rect(x, y, bw, bh), "Сбор\n[" + key_short(m_keybinds.loot_key) + "]", color_f(0.28f, 0.84f, 0.50f),
-                [this]() { m_world->collect_nearby_loot(); }, m_font_11); x += bw + gap;
-    make_button(make_rect(x, y, bw, bh), "Карта\n[" + key_short(m_keybinds.map_win) + "]", color_f(0.18f, 0.83f, 0.75f),
-                [this]() { toggle_modal(HudModal::WorldMap); }, m_font_11); x += bw + gap;
-    make_button(make_rect(x, y, bw, bh), "Опц.\n[Esc]", color_f(0.58f, 0.66f, 0.80f),
-                [this]() { toggle_modal(HudModal::Settings); }, m_font_11);
+                [this]() { toggle_modal(HudModal::QuestLog); }, !has_active_quests); x += bw + gap;
+    micro_button(make_rect(x, y, bw, bh), "bags", "Сум.\n[" + key_short(m_keybinds.bags_win) + "]", color_f(0.76f, 0.56f, 0.30f),
+                [this]() { toggle_modal(HudModal::Inventory); }); x += bw + gap;
+    micro_button(make_rect(x, y, bw, bh), "shop", "Лав.\n[" + key_short(m_keybinds.shop_win) + "]", color_f(0.98f, 0.78f, 0.24f),
+                [this]() { toggle_modal(HudModal::Shop); }); x += bw + gap;
+    micro_button(make_rect(x, y, bw, bh), "loot", "Сбор\n[" + key_short(m_keybinds.loot_key) + "]", color_f(0.28f, 0.84f, 0.50f),
+                [this]() { m_world->collect_nearby_loot(); }); x += bw + gap;
+    micro_button(make_rect(x, y, bw, bh), "map", "Карта\n[" + key_short(m_keybinds.map_win) + "]", color_f(0.18f, 0.83f, 0.75f),
+                [this]() { toggle_modal(HudModal::WorldMap); }); x += bw + gap;
+    micro_button(make_rect(x, y, bw, bh), "opts", "Опц.\n[Esc]", color_f(0.58f, 0.66f, 0.80f),
+                [this]() { toggle_modal(HudModal::Settings); });
 }
 
 void GameHUD::render_toast(int sw, int sh) {
@@ -2987,16 +3141,15 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = (sh - h) / 2;
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    draw_panel(win, color_f(0.055f, 0.068f, 0.105f, 0.68f), color_f(0.76f, 0.60f, 0.24f), 2);
+    draw_window(win, 232);
+    draw_title_banner(win, "Персонаж и инвентарь");
     m_blocking_rects.push_back(win);
 
     // Header
-    draw_panel(make_rect(x0 + 12, y0 + 10, 44, 44), color_f(0.04f, 0.05f, 0.08f), color_f(0.86f, 0.68f, 0.26f), 2);
+    draw_panel(make_rect(x0 + 24, y0 + 10, 44, 44), color_f(0.04f, 0.05f, 0.08f), color_f(0.86f, 0.68f, 0.26f), 2);
     irr::video::ITexture* inventory_portrait = m_world->get_player_portrait_tex();
     if (!inventory_portrait) inventory_portrait = get_portrait_texture("necro");
-    draw_icon(inventory_portrait, make_rect(x0 + 15, y0 + 13, 38, 38));
-    draw_panel(make_rect(x0 + 64, y0 + 14, w - 120, 36), color_f(0.09f, 0.11f, 0.16f, 0.96f), color_f(0.55f, 0.44f, 0.22f), 1);
-    draw_text(m_font_18, "Персонаж и Инвентарь", make_rect(x0 + 64, y0 + 14, w - 120, 36), color_f(0.98f, 0.84f, 0.42f), true, true);
+    draw_icon(inventory_portrait, make_rect(x0 + 27, y0 + 13, 38, 38));
     make_button(make_rect(x0 + w - 62, y0 + 10, 48, 44), "X", color_f(0.98f, 0.16f, 0.16f),
                 [this]() { m_modal = HudModal::None; }, m_font_18);
 
@@ -3273,8 +3426,7 @@ void GameHUD::render_modal_talents(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    draw_panel(win, color_f(0.048f, 0.060f, 0.098f, 0.98f), color_f(0.80f, 0.64f, 0.26f), 2);
-    draw_panel(make_rect(x0 + 3, y0 + 3, w - 6, h - 6), color_f(0.0f, 0.0f, 0.0f, 0.0f), color_f(0.24f, 0.22f, 0.16f), 1);
+    draw_window(win, 250);
     m_blocking_rects.push_back(win);
 
     const char* branch_keys[3] = {"army", "magic", "blood"};
@@ -3285,17 +3437,12 @@ void GameHUD::render_modal_talents(int sw, int sh) {
     const irr::video::SColor active_bcol = branch_cols[m_talent_tab];
 
     // Header with portrait, branch accent, Spellbook quick link & close
-    draw_panel(make_rect(x0 + 12, y0 + 8, 42, 42), color_f(0.04f, 0.05f, 0.08f), color_f(0.88f, 0.70f, 0.28f), 2);
+    draw_panel(make_rect(x0 + 24, y0 + 8, 42, 42), color_f(0.04f, 0.05f, 0.08f), color_f(0.88f, 0.70f, 0.28f), 2);
     irr::video::ITexture* hdr_portrait = m_world->get_player_portrait_tex();
     if (!hdr_portrait) hdr_portrait = get_portrait_texture("lich");
-    draw_icon(hdr_portrait, make_rect(x0 + 14, y0 + 10, 38, 38));
+    draw_icon(hdr_portrait, make_rect(x0 + 26, y0 + 10, 38, 38));
 
-    const irr::core::recti hdr_banner(x0 + 62, y0 + 11, x0 + w - 134, y0 + 47);
-    draw_panel(hdr_banner, color_f(0.08f, 0.10f, 0.16f, 0.98f), active_bcol, 1);
-    draw_panel(make_rect(hdr_banner.UpperLeftCorner.X + 2, hdr_banner.UpperLeftCorner.Y + 2, 4, hdr_banner.getHeight() - 4),
-               active_bcol, active_bcol, 0);
-    draw_text(m_font_18, std::string("Таланты — ") + branch_titles[m_talent_tab], hdr_banner,
-              color_f(0.99f, 0.87f, 0.44f), true, true);
+    draw_title_banner(win, std::string("Таланты — ") + branch_titles[m_talent_tab]);
     make_button(make_rect(x0 + w - 126, y0 + 12, 74, 34), "Книга [" + key_short(m_keybinds.spellbook_win) + "]",
                 color_f(0.68f, 0.46f, 0.96f), [this]() { m_modal = HudModal::Spellbook; }, m_font_11);
     make_button(make_rect(x0 + w - 46, y0 + 12, 34, 34), "X", color_f(0.86f, 0.24f, 0.24f),
@@ -3552,14 +3699,12 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = std::max(8, (sh - 134 - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    draw_panel(win, color_f(0.048f, 0.060f, 0.098f, 0.97f), color_f(0.56f, 0.66f, 0.82f), 2);
+    draw_window(win, 250);
+    draw_title_banner(win, "Книга умений");
     m_blocking_rects.push_back(win);
 
-    const irr::core::recti hdr_bar(x0 + 12, y0 + 8, x0 + w - 136, y0 + 42);
-    draw_panel(hdr_bar, color_f(0.07f, 0.10f, 0.16f, 0.96f), color_f(0.36f, 0.52f, 0.70f), 1);
-    draw_text(m_font_18, "Книга умений", make_rect(x0 + 22, y0 + 11, 200, 28), color_f(0.98f, 0.86f, 0.46f), false, true);
     draw_text(m_font_11, "ЛКМ: перетащить на панель · ПКМ: применить",
-              make_rect(x0 + 228, y0 + 14, 444, 22), color_f(0.72f, 0.80f, 0.90f), true, true);
+              make_rect(x0 + 16, y0 + h - 28, w - 32, 16), color_f(0.72f, 0.80f, 0.90f), true, true);
     make_button(make_rect(x0 + w - 128, y0 + 10, 116, 30), "Закрыть [" + key_short(m_keybinds.spellbook_win) + "]",
                 color_f(0.86f, 0.30f, 0.30f), [this]() { m_modal = HudModal::None; });
 
@@ -3582,7 +3727,7 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
                     selected ? color_f(0.16f, 0.23f, 0.34f, 0.98f) : color_f(0.05f, 0.07f, 0.12f, 0.96f));
     }
 
-    const irr::core::recti section = make_rect(x0 + 14, y0 + 94, w - 28, h - 106);
+    const irr::core::recti section = make_rect(x0 + 14, y0 + 94, w - 28, h - 124);
     draw_panel(section, color_f(0.032f, 0.044f, 0.076f, 0.97f), color_f(0.48f, 0.40f, 0.24f), 2);
     const int category = clamp_i(m_spellbook_category, 0, 3);
     draw_text(m_font_11, category_descriptions[static_cast<size_t>(category)],
@@ -3753,12 +3898,10 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    draw_panel(win, color_f(0.055f, 0.072f, 0.115f, 0.96f), color_f(0.24f, 0.86f, 0.82f), 2);
+    draw_window(win, 250);
+    draw_title_banner(win, "Журнал квестов");
     m_blocking_rects.push_back(win);
 
-    draw_panel(make_rect(x0 + 12, y0 + 10, w - 144, 36), color_f(0.08f, 0.11f, 0.17f, 0.96f), color_f(0.22f, 0.72f, 0.76f), 1);
-    draw_text(m_font_18, "Папка квестов · Текущие задания", make_rect(x0 + 22, y0 + 10, w - 164, 36),
-              color_f(0.32f, 0.94f, 0.88f), false, true);
     make_button(make_rect(x0 + w - 126, y0 + 10, 114, 36), "Закрыть [" + key_short(m_keybinds.quests_win) + "]",
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; }, m_font_11);
 
@@ -4007,12 +4150,10 @@ void GameHUD::render_modal_quest_giver(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    draw_panel(win, color_f(0.055f, 0.072f, 0.115f, 0.97f), color_f(0.92f, 0.74f, 0.28f), 2);
+    draw_window(win, 250);
+    draw_title_banner(win, "Хранитель Заветов");
     m_blocking_rects.push_back(win);
 
-    draw_panel(make_rect(x0 + 12, y0 + 10, w - 138, 36), color_f(0.08f, 0.11f, 0.16f, 0.96f), color_f(0.76f, 0.60f, 0.26f), 1);
-    draw_text(m_font_18, "Хранитель Заветов — Задание для уровня " + std::to_string(m_world->get_level()),
-              make_rect(x0 + 22, y0 + 10, w - 158, 36), color_f(0.99f, 0.88f, 0.46f), false, true);
     make_button(make_rect(x0 + w - 120, y0 + 10, 108, 36), "Закрыть [Esc]",
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; }, m_font_11);
 
@@ -4135,10 +4276,10 @@ void GameHUD::render_modal_world_map(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    draw_panel(win, color_f(0.06f, 0.08f, 0.13f, 0.96f), color_f(0.18f, 0.83f, 0.75f), 2);
+    draw_window(win, 250);
+    draw_title_banner(win, "Карта острова");
     m_blocking_rects.push_back(win);
 
-    draw_text(m_font_18, "Карта острова (7 биомов и Святилище)", make_rect(x0 + 16, y0 + 12, 580, 28), color_f(0.18f, 0.83f, 0.75f));
     make_button(make_rect(x0 + w - 132, y0 + 12, 116, 30), "Закрыть [" + key_short(m_keybinds.map_win) + "]",
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; });
 
@@ -4172,14 +4313,14 @@ void GameHUD::render_modal_shop(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = (sh - h) / 2;
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    draw_panel(win, color_f(0.05f, 0.07f, 0.12f, 0.97f), color_f(0.96f, 0.74f, 0.22f), 2);
+    draw_window(win, 250);
+    draw_title_banner(win, "Лавка Интенданта Моргрейна");
     m_blocking_rects.push_back(win);
 
-    draw_text(m_font_18, "Лавка Интенданта Моргрейна", make_rect(x0 + 16, y0 + 12, 460, 28), color_f(0.99f, 0.85f, 0.42f));
     const int gold = m_world->get_gold();
     char gb[48];
     snprintf(gb, sizeof(gb), "Золото: %d", gold);
-    draw_text(m_font_14, gb, make_rect(x0 + w - 280, y0 + 14, 140, 24), color_f(0.99f, 0.86f, 0.30f), true, true);
+    draw_text(m_font_14, gb, make_rect(x0 + 24, y0 + 14, 140, 24), color_f(0.99f, 0.86f, 0.30f), true, true);
     make_button(make_rect(x0 + w - 124, y0 + 12, 108, 30), "Закрыть [" + key_short(m_keybinds.shop_win) + "]",
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; });
 
@@ -4377,17 +4518,15 @@ void GameHUD::render_modal_fishing_trainer(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    draw_panel(win, color_f(0.05f, 0.08f, 0.14f, 0.97f), color_f(0.28f, 0.82f, 0.96f), 2);
+    draw_window(win, 250);
+    draw_title_banner(win, "Старый Рыболов");
     m_blocking_rects.push_back(win);
 
-    draw_panel(make_rect(x0 + 12, y0 + 10, w - 134, 36), color_f(0.08f, 0.12f, 0.19f, 0.96f), color_f(0.26f, 0.70f, 0.90f), 1);
-    draw_text(m_font_18, "Старый Рыболов — Обучение",
-              make_rect(x0 + 22, y0 + 10, w - 260, 36), color_f(0.42f, 0.92f, 1.0f), false, true);
 
     const int gold = m_world->get_gold();
     char gb[48];
     snprintf(gb, sizeof(gb), "Золото: %d", gold);
-    draw_text(m_font_14, gb, make_rect(x0 + w - 246, y0 + 12, 118, 32), color_f(0.99f, 0.86f, 0.34f), true, true);
+    draw_text(m_font_14, gb, make_rect(x0 + 24, y0 + 12, 118, 32), color_f(0.99f, 0.86f, 0.34f), true, true);
     make_button(make_rect(x0 + w - 118, y0 + 10, 106, 36), "Закрыть [Esc]",
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; }, m_font_11);
 
@@ -4482,17 +4621,15 @@ void GameHUD::render_modal_stable_master(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    draw_panel(win, color_f(0.08f, 0.06f, 0.04f, 0.97f), color_f(0.92f, 0.72f, 0.30f), 2);
+    draw_window(win, 250);
+    draw_title_banner(win, "Конюх");
     m_blocking_rects.push_back(win);
 
-    draw_panel(make_rect(x0 + 12, y0 + 10, w - 134, 36), color_f(0.14f, 0.10f, 0.06f, 0.96f), color_f(0.86f, 0.66f, 0.26f), 1);
-    draw_text(m_font_18, "Конюх — Покупка скакунов",
-              make_rect(x0 + 22, y0 + 10, w - 260, 36), color_f(0.99f, 0.86f, 0.36f), false, true);
 
     const int gold = m_world->get_gold();
     char gb[48];
     snprintf(gb, sizeof(gb), "Золото: %d", gold);
-    draw_text(m_font_14, gb, make_rect(x0 + w - 246, y0 + 12, 118, 32), color_f(0.99f, 0.86f, 0.34f), true, true);
+    draw_text(m_font_14, gb, make_rect(x0 + 24, y0 + 12, 118, 32), color_f(0.99f, 0.86f, 0.34f), true, true);
     make_button(make_rect(x0 + w - 118, y0 + 10, 106, 36), "Закрыть [Esc]",
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; }, m_font_11);
 
@@ -4662,10 +4799,10 @@ void GameHUD::render_modal_settings(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    draw_panel(win, color_f(0.05f, 0.07f, 0.12f, 0.97f), color_f(0.55f, 0.64f, 0.78f), 2);
+    draw_window(win, 250);
+    draw_title_banner(win, "Настройки игры");
     m_blocking_rects.push_back(win);
 
-    draw_text(m_font_18, "Настройки игры", make_rect(x0 + 16, y0 + 12, 300, 28), color_f(0.95f, 0.90f, 0.72f));
     make_button(make_rect(x0 + w - 134, y0 + 12, 118, 30), "Закрыть [Esc]", color_f(0.94f, 0.27f, 0.27f),
                 [this]() { m_rebinding_action.clear(); m_modal = HudModal::None; });
 
