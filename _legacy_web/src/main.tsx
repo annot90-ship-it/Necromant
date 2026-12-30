@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { HorsePreview } from './HorsePreview';
 import './index.css';
 
 interface ErrorBoundaryState {
@@ -23,7 +24,7 @@ class AppErrorBoundary extends React.Component<
         <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#0b0d12] p-6 text-center text-stone-100">
           <div className="max-w-md rounded-2xl border-2 border-red-500/70 bg-[#141824] p-6 shadow-2xl">
             <h1 className="font-display text-xl font-bold text-red-400">
-              Ошибка запуска игры
+              Ошибка запуска
             </h1>
             <p className="mt-2 text-xs text-stone-300 break-words">
               {this.state.error.message}
@@ -43,8 +44,16 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
+const RootView: React.FC = () => {
+  const [showGame, setShowGame] = useState(false);
+  if (showGame) {
+    return <App />;
+  }
+  return <HorsePreview onOpenGame={() => setShowGame(true)} />;
+};
+
 createRoot(document.getElementById('root')!).render(
   <AppErrorBoundary>
-    <App />
+    <RootView />
   </AppErrorBoundary>
 );
