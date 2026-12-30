@@ -6164,53 +6164,12 @@ std::vector<std::string> GameWorld::get_model_animation_clips(const std::string&
     if (!asset || !asset->valid) return {};
     if (model_id == "horse_draft" || model_id == "horse_skeleton" || model_id == "skeleton_cavalry") return asset->animation_names;
 
-    auto contains_any = [](const std::string& name, const std::vector<std::string>& keys) {
-        std::string lower = name;
-        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        for (const auto& key : keys) if (lower.find(key) != std::string::npos) return true;
-        return false;
-    };
-    std::vector<std::string> keys;
-    if (action == "idle") keys = {"idle", "stand", "breath", "ready"};
-    else if (action == "walk") keys = {"walking", "walk", "locomotion", "movementbasic"};
-    else if (action == "walk_alt") keys = {"walking_b", "walk_b", "walk_alt", "walking alternate"};
-    else if (action == "run") keys = {"running", "run"};
-    else if (action == "attack") keys = {"attack", "melee", "slash", "strike", "swing", "bite", "punch"};
-    else if (action == "attack2") keys = {"thrust", "attack2", "attack_2", "second attack"};
-    else if (action == "attack_ranged") keys = {"ranged", "shoot", "bow", "projectile", "shot"};
-    else if (action == "spell") keys = {"spell", "cast", "magic"};
-    else if (action == "hit") keys = {"hit", "hurt", "damage"};
-    else if (action == "spawn") keys = {"spawn", "summon", "appear"};
-    else if (action == "death") keys = {"death", "die", "dead"};
-    else if (action == "jump" || action == "mounted_jump") keys = {"jump"};
-    else if (action == "rear") keys = {"rear", "rearing"};
-    else if (action == "summon") keys = {"summon", "spawn"};
-    else if (action == "dismiss") keys = {"dismiss", "despawn"};
-    else if (action == "mount") keys = {"mount", "riding"};
-    else if (action == "dismount") keys = {"dismount", "unmount"};
-    else if (action == "trot" || action == "mounted_trot") keys = {"trot"};
-    else if (action == "gallop" || action == "mounted_gallop") keys = {"gallop"};
-    else if (action == "mounted_idle") keys = {"mounted_idle", "rider_idle"};
-    else if (action == "mounted_walk") keys = {"mounted_walk", "rider_walk"};
-    else return asset->animation_names;
-
+    (void)action;
     std::vector<std::string> result;
     for (const auto& name : asset->animation_names) {
-        if (!contains_any(name, keys)) continue;
         const auto raw_clip = asset->clips.find("@" + name);
         if (raw_clip == asset->clips.end() || !raw_clip->second.valid) continue;
-        if (action == "walk" && contains_any(name, {"running", "run", "_b", "alt"})) continue;
-        if (action == "attack" && contains_any(name, {"ranged", "shoot", "bow", "thrust", "attack2"})) continue;
-        if (action == "attack2" && contains_any(name, {"ranged", "shoot", "bow"})) continue;
-        if (action == "idle" && contains_any(name, {"attack", "walk", "run", "death", "spawn", "jump"})) continue;
         result.push_back(name);
-    }
-    if (result.empty()) {
-        const auto source = asset->clip_source_names.find(action);
-        if (source != asset->clip_source_names.end()) {
-            const auto raw_clip = asset->clips.find("@" + source->second);
-            if (raw_clip != asset->clips.end() && raw_clip->second.valid) result.push_back(source->second);
-        }
     }
     return result;
 }
