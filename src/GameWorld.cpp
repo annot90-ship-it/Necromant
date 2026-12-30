@@ -4382,11 +4382,12 @@ void GameWorld::refresh_minimap_blips() {
 void GameWorld::play_player_clip(const std::string& clip, float speed_scale, bool force) {
     if (!m_player_anim || !m_necro_asset.valid) return;
     std::string requested_action = clip;
+    std::string resolved_clip = clip;
     if (!get_model_animation_enabled("necromancer", requested_action)) {
         if (requested_action == "idle" || !get_model_animation_enabled("necromancer", "idle")) return;
-        clip = "idle";
+        resolved_clip = "idle";
     }
-    auto it = m_necro_asset.clips.find(clip);
+    auto it = m_necro_asset.clips.find(resolved_clip);
     if (it == m_necro_asset.clips.end()) it = m_necro_asset.clips.find("idle");
     if (it == m_necro_asset.clips.end()) return;
     AnimClipRange selected_range = it->second;
@@ -4395,8 +4396,8 @@ void GameWorld::play_player_clip(const std::string& clip, float speed_scale, boo
         const auto raw = m_necro_asset.clips.find("@" + selection->second);
         if (raw != m_necro_asset.clips.end()) { selected_range = raw->second; selected_range.loop = it->second.loop; }
     }
-    if (force || m_player_cur_clip != clip) {
-        m_player_cur_clip = clip;
+    if (force || m_player_cur_clip != resolved_clip) {
+        m_player_cur_clip = resolved_clip;
         m_player_anim->setFrameLoop(static_cast<irr::s32>(selected_range.start_frame), static_cast<irr::s32>(selected_range.end_frame));
         m_player_anim->setLoopMode(selected_range.loop);
         m_player_anim->setCurrentFrame(selected_range.start_frame);
@@ -4409,22 +4410,23 @@ void GameWorld::play_minion_clip(MinionUnit& u, const std::string& clip, float s
     auto it_ma = m_minion_assets.find(u.unit_type);
     if (it_ma == m_minion_assets.end() || !it_ma->second.valid) return;
     std::string requested_action = clip;
+    std::string resolved_clip = clip;
     const std::string model_id = "skeleton_" + u.unit_type;
     if (!get_model_animation_enabled(model_id, requested_action)) {
         if (requested_action == "idle" || !get_model_animation_enabled(model_id, "idle")) return;
-        clip = "idle";
+        resolved_clip = "idle";
     }
-    auto it = it_ma->second.clips.find(clip);
+    auto it = it_ma->second.clips.find(resolved_clip);
     if (it == it_ma->second.clips.end()) it = it_ma->second.clips.find("idle");
     if (it == it_ma->second.clips.end()) return;
     AnimClipRange selected_range = it->second;
-    const auto selection = m_model_animation_selections.find(model_id + "\n" + clip);
+    const auto selection = m_model_animation_selections.find(model_id + "\n" + resolved_clip);
     if (selection != m_model_animation_selections.end()) {
         const auto raw = it_ma->second.clips.find("@" + selection->second);
         if (raw != it_ma->second.clips.end()) { selected_range = raw->second; selected_range.loop = it->second.loop; }
     }
-    if (force || u.cur_clip != clip) {
-        u.cur_clip = clip;
+    if (force || u.cur_clip != resolved_clip) {
+        u.cur_clip = resolved_clip;
         u.anim_node->setFrameLoop(static_cast<irr::s32>(selected_range.start_frame), static_cast<irr::s32>(selected_range.end_frame));
         u.anim_node->setLoopMode(selected_range.loop);
         u.anim_node->setCurrentFrame(selected_range.start_frame);
@@ -4437,22 +4439,23 @@ void GameWorld::play_enemy_clip(EnemyUnit& e, const std::string& clip, float spe
     auto it_ma = m_monster_assets.find(e.variant_id);
     if (it_ma == m_monster_assets.end() || !it_ma->second.valid) return;
     std::string requested_action = clip;
+    std::string resolved_clip = clip;
     const std::string model_id = (e.is_boss ? "boss_" : "") + e.variant_id;
     if (!get_model_animation_enabled(model_id, requested_action)) {
         if (requested_action == "idle" || !get_model_animation_enabled(model_id, "idle")) return;
-        clip = "idle";
+        resolved_clip = "idle";
     }
-    auto it = it_ma->second.clips.find(clip);
+    auto it = it_ma->second.clips.find(resolved_clip);
     if (it == it_ma->second.clips.end()) it = it_ma->second.clips.find("idle");
     if (it == it_ma->second.clips.end()) return;
     AnimClipRange selected_range = it->second;
-    const auto selection = m_model_animation_selections.find(model_id + "\n" + clip);
+    const auto selection = m_model_animation_selections.find(model_id + "\n" + resolved_clip);
     if (selection != m_model_animation_selections.end()) {
         const auto raw = it_ma->second.clips.find("@" + selection->second);
         if (raw != it_ma->second.clips.end()) { selected_range = raw->second; selected_range.loop = it->second.loop; }
     }
-    if (force || e.cur_clip != clip) {
-        e.cur_clip = clip;
+    if (force || e.cur_clip != resolved_clip) {
+        e.cur_clip = resolved_clip;
         e.anim_node->setFrameLoop(static_cast<irr::s32>(selected_range.start_frame), static_cast<irr::s32>(selected_range.end_frame));
         e.anim_node->setLoopMode(selected_range.loop);
         e.anim_node->setCurrentFrame(selected_range.start_frame);
