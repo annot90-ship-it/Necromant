@@ -1,3 +1,14 @@
+## Актуальный этап v1.0.52 — индивидуальные действия анимации (2026-12-31)
+
+- Эталон: исходный HEAD b0b751e887e753519d5d0cf37a7fbb8e08607435 / VERSION 1.0.51; backup/reference-v1.0.51-before-animation-controls-20261231.
+- Реализовано: action-specific picker в src/GameWorld.cpp + src/GameHUD.cpp; рядом с каждым действием кнопка Вкл/Выкл; Сброс очищает custom clip и включает действие; текущие defaults не менялись.
+- Disabled состояния хранятся в model_animation_enabled.ini по model ID + action. Если действие выключено, player/minion/enemy playback заменяет его на idle (если idle включён), а отключённый idle пропускает.
+- Исключены из новых toggles horse_draft, horse_skeleton, skeleton_cavalry. Модели лошадей и всадника, horse clips/mapping/resources не менялись. Для них action overload отдаёт старый полный список клипов.
+- Version 1.0.52; README/PROMPT/HISTORY/NEXT_AI обновлены.
+- GitHub Actions Windows x64 run #100, URL https://github.com/annot90-ship-it/Necromant/actions/runs/52842478453, на момент обновления был in_progress. ZIP не подтверждён до завершения workflow. In-game test не выполнен.
+- Осталось: проверить CI/artifact; проверить, что фильтры соответствуют реально имеющимся именам клипов на всех типах моделей, особенно атаке/ходьбе; проверить выключение и сброс, сохранение после перезапуска и что отключение не приводит к неожиданному idle в бою. Статические NPC (quest/angler/stable) и кавалерия/лошади не должны получить новое управление toggle; horse/cavalry исключены. При найденных проблемах исправлять минимально.
+- Точный следующий шаг: получить результат run #100 и провести пользовательский тест в Windows игре. Не заявлять игровую проверку выполненной до запуска на ПК.
+
 ## Эталон и новый этап — индивидуальные настройки анимаций (2026-12-31)
 
 - Базовый репозиторий: annot90-ship-it/Necromant, ветка main, исходный HEAD b0b751e887e753519d5d0cf37a7fbb8e08607435, VERSION 1.0.51.
