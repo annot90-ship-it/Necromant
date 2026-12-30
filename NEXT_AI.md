@@ -6,6 +6,9 @@
 - Disabled состояния хранятся в model_animation_enabled.ini по model ID + action. Если действие выключено, player/minion/enemy playback заменяет его на idle (если idle включён), а отключённый idle пропускает.
 - Исключены из новых toggles horse_draft, horse_skeleton, skeleton_cavalry. Модели лошадей и всадника, horse clips/mapping/resources не менялись. Для них action overload отдаёт старый полный список клипов.
 - Version 1.0.52; README/PROMPT/HISTORY/NEXT_AI обновлены.
+- Последняя компиляция run #100 упала с C2678 из-за присваивания const clip; исправлено в a00ccabaa4b17077d0314406de1d7658a5eda7e8 через mutable resolved_clip, и player selection lookup поправлен commit 464eed57cd6cc9e01a94c8e721bfa3ffc10a7a3c.
+- Текущий кодовый HEAD: 464eed57cd6cc9e01a94c8e721bfa3ffc10a7a3c. Actions #101 (52842752470) и #102 (52842771952) пока ожидают завершения; artifact отсутствует до успешной сборки.
+
 - GitHub Actions Windows x64 run #100, URL https://github.com/annot90-ship-it/Necromant/actions/runs/52842478453, на момент обновления был in_progress. ZIP не подтверждён до завершения workflow. In-game test не выполнен.
 - Осталось: проверить CI/artifact; проверить, что фильтры соответствуют реально имеющимся именам клипов на всех типах моделей, особенно атаке/ходьбе; проверить выключение и сброс, сохранение после перезапуска и что отключение не приводит к неожиданному idle в бою. Статические NPC (quest/angler/stable) и кавалерия/лошади не должны получить новое управление toggle; horse/cavalry исключены. При найденных проблемах исправлять минимально.
 - Точный следующий шаг: получить результат run #100 и провести пользовательский тест в Windows игре. Не заявлять игровую проверку выполненной до запуска на ПК.
