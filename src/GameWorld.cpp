@@ -4418,7 +4418,6 @@ void GameWorld::play_minion_clip(MinionUnit& u, const std::string& clip, float s
     if (it == it_ma->second.clips.end()) it = it_ma->second.clips.find("idle");
     if (it == it_ma->second.clips.end()) return;
     AnimClipRange selected_range = it->second;
-    const std::string model_id = "skeleton_" + u.unit_type;
     const auto selection = m_model_animation_selections.find(model_id + "\n" + clip);
     if (selection != m_model_animation_selections.end()) {
         const auto raw = it_ma->second.clips.find("@" + selection->second);
@@ -4447,7 +4446,6 @@ void GameWorld::play_enemy_clip(EnemyUnit& e, const std::string& clip, float spe
     if (it == it_ma->second.clips.end()) it = it_ma->second.clips.find("idle");
     if (it == it_ma->second.clips.end()) return;
     AnimClipRange selected_range = it->second;
-    const std::string model_id = (e.is_boss ? "boss_" : "") + e.variant_id;
     const auto selection = m_model_animation_selections.find(model_id + "\n" + clip);
     if (selection != m_model_animation_selections.end()) {
         const auto raw = it_ma->second.clips.find("@" + selection->second);
