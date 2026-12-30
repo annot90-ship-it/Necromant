@@ -5,7 +5,7 @@
 - Изменён src/GameWorld.cpp: список/сохранение custom clip проверяют существование валидного raw диапазона @clip; playback player/minion/enemy сравнивает фактический диапазон узла с выбранным и применяет новый диапазон даже если action key не изменился.
 - Default mapping не менялся: skeleton run по умолчанию MovementBasic_Running_B. Пользовательский выбор A/B сохраняется отдельно по model ID + action. Другие системы, модели, horse/cavalry и GLB не менялись.
 - Версия 1.0.53. Изменены src/GameWorld.cpp, VERSION, README.md, PROMPT.md, HISTORY.md, NEXT_AI.md.
-- Кодовый commit v1.0.53: b237dfe4ec3b5ea09fddc509e0953479c766ac48. Windows x64 Actions для этого commit: ожидать завершения; не считать артефакт готовым до проверки. In-game test не выполнен.
+- Кодовый commit v1.0.53: b237dfe4ec3b5ea09fddc509e0953479c766ac48. Windows x64 Actions run #103 (52846470164) завершился success; artifact `Некромант-v1.0.53-Portable` создан и доступен. In-game test не выполнен.
 - Следующий шаг: пользовательский тест в Windows игре — проверить танк default B → custom A → обратно B и сохранение выбранного клипа после перезапуска. CI и artifact v1.0.53 уже проверены.
 
 
