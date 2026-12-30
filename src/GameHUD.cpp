@@ -2268,12 +2268,16 @@ void GameHUD::render_minion_command_panel(int sw, int sh) {
     if (!m_world || !m_driver) return;
 
     // Five command buttons are aligned directly above the hotbar.
-    const irr::core::recti f1_slot = get_action_slot_rect(18, sw, sh);
+    const irr::core::recti f1_slot = get_action_slot_rect(ACTION_BAR_COLS - 5, sw, sh);
     const int cell_w = 42;
     const int cell_h = 42;
     const int gap = 4;
     const int x = f1_slot.UpperLeftCorner.X;
-    const int y = sh - 174;
+    const int y = sh - 171;
+    // Дополнительная панелька, пристыкованная сверху к правой части панели действий.
+    const irr::core::recti dock(x - 8, sh - 177, x + 5 * cell_w + 4 * gap + 8, sh - 125);
+    draw_panel(dock, color_f(0.055f, 0.068f, 0.105f, 0.96f), color_f(0.68f, 0.56f, 0.30f), 2);
+    m_blocking_rects.push_back(dock);
     const MinionCommandMode active_mode = m_world->get_minion_command_mode();
 
     struct ModeButton {
@@ -2897,25 +2901,17 @@ irr::core::recti GameHUD::get_action_slot_rect(int slot_idx, int sw, int sh) con
 }
 
 void GameHUD::render_action_bar(int sw, int sh) {
-    render_minion_command_panel(sw, sh);
     const int slot_w = 42, slot_h = 42, gap_x = 4;
     const int bar_inner_w = ACTION_BAR_COLS * slot_w + (ACTION_BAR_COLS - 1) * gap_x;
     const int total_w = bar_inner_w + 16;
     const int cx = sw / 2;
     const int bar_x = cx - total_w / 2;
 
-    // Cartoon Gargoyle Endcaps framing the 2-row action bar
-    if (irr::video::ITexture* cap = get_skin_texture("endcap")) {
-        draw_icon(cap, make_rect(bar_x - 66, sh - 116, 90, 90));
-        draw_icon(cap, make_rect(bar_x + total_w - 24, sh - 116, 90, 90));
-    } else {
-        draw_icon(get_endcap_texture(false), make_rect(bar_x - 38, sh - 128, 40, 104));
-        draw_icon(get_endcap_texture(true), make_rect(bar_x + total_w - 2, sh - 128, 40, 104));
-    }
-
     const irr::core::recti bar_panel(bar_x, sh - 127, bar_x + total_w, sh - 25);
     draw_panel(bar_panel, color_f(0.055f, 0.068f, 0.105f, 0.96f), color_f(0.68f, 0.56f, 0.30f), 2);
     m_blocking_rects.push_back(bar_panel);
+
+    render_minion_command_panel(sw, sh);
 
     const auto& defs = action_defs();
 
