@@ -1,3 +1,25 @@
+## Актуальный этап — восстановление эталонных моделей лошадей (2026-12-30)
+
+- Репозиторий: `annot90-ship-it/Necromant`, ветка `main`.
+- Commit восстановления: `3eaf11c6a884d6ee0c050bad34b44b98d19bb04d`.
+- Предыдущий HEAD: `7c0451b4177f661439f56fe3888c0a84e8de156a`.
+- Резервная ветка: `backup/before-horse-restore-2026-12-30`.
+- Версия в `VERSION`: `1.0.47` (не менялась).
+- Новые эталонные источники в `Эталон коней/`: `Black_Draft_Horse.glb` (3,828,340 байт) и `Skeleton_Horse.glb` (4,058,588 байт).
+- Восстановлены все 8 путей:
+  - `Black_Draft_Horse.glb`
+  - `Skeleton_Horse.glb`
+  - `assets/models/Black_Draft_Horse.glb`
+  - `assets/models/Skeleton_Horse.glb`
+  - `_legacy_web/public/models/Black_Draft_Horse.glb`
+  - `_legacy_web/public/models/Black_Draft_Horse_orig.glb`
+  - `_legacy_web/public/models/Skeleton_Horse.glb`
+  - `_legacy_web/public/models/Skeleton_Horse_orig.glb`
+- Все копии каждого типа используют один и тот же blob SHA эталонного GLB. Ссылки в `src/GameWorld.cpp` не менялись.
+- Игровой код, HorsePreview, анимации и параметры моделей не менялись.
+- Compare подтверждает 8 добавленных бинарных файлов. Сборка и игровой визуальный тест ещё не запускались.
+- Точный следующий шаг: проверить Windows x64 GitHub Actions после восстановления, затем проверить обоих коней в игре. Не менять модели или код до результатов этого теста.
+
 ## Актуальный этап v1.0.47 — категории книги умений и 3D-портрет игрока
 - Репозиторий: `annot90-ship-it/Necromant`, ветка `main`; базовый commit: `263a84d3c67594dcbf41934561daf702e2870061`.
 - Резервная точка: `backup/v1.0.46-before-ui-overhaul-20261230`.
