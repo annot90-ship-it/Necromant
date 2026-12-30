@@ -4391,7 +4391,7 @@ void GameWorld::play_player_clip(const std::string& clip, float speed_scale, boo
     if (it == m_necro_asset.clips.end()) it = m_necro_asset.clips.find("idle");
     if (it == m_necro_asset.clips.end()) return;
     AnimClipRange selected_range = it->second;
-    const auto selection = m_model_animation_selections.find("necromancer\n" + clip);
+    const auto selection = m_model_animation_selections.find("necromancer\n" + resolved_clip);
     if (selection != m_model_animation_selections.end()) {
         const auto raw = m_necro_asset.clips.find("@" + selection->second);
         if (raw != m_necro_asset.clips.end()) { selected_range = raw->second; selected_range.loop = it->second.loop; }
