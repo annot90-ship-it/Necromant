@@ -6171,6 +6171,13 @@ std::vector<std::string> GameWorld::get_model_animation_clips(const std::string&
         if (raw_clip == asset->clips.end() || !raw_clip->second.valid) continue;
         result.push_back(name);
     }
+    if (result.empty()) {
+        const auto source = asset->clip_source_names.find(action);
+        if (source != asset->clip_source_names.end()) {
+            const auto raw_clip = asset->clips.find("@" + source->second);
+            if (raw_clip != asset->clips.end() && raw_clip->second.valid) result.push_back(source->second);
+        }
+    }
     return result;
 }
 
