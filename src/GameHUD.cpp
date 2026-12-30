@@ -1588,7 +1588,7 @@ bool GameHUD::make_button(const irr::core::recti& r, const std::string& text, ir
         bg = lighten_col(bg, 0.16f);
         bd = lighten_col(accent, 0.28f);
     }
-    const bool is_close_square = (text == "X");
+    const bool is_close_square = (text == "X" && accent.getRed() > 200 && accent.getGreen() < 100);
     const bool is_close = is_close_square || text.rfind("Закрыть", 0) == 0;
     const bool selected = bg_override.getAlpha() > 0 &&
         (bg_override.getRed() + bg_override.getGreen() + bg_override.getBlue()) > 90;
@@ -4911,15 +4911,16 @@ void GameHUD::render_modal_settings(int sw, int sh) {
         for (size_t i = 0; i < rows.size(); ++i) {
             const int col = static_cast<int>(i / 11);
             const int row = static_cast<int>(i % 11);
-            const int rx = body.UpperLeftCorner.X + 10 + col * 256;
+            const int col_w = (body.getWidth() - 12) / 3;
+            const int rx = body.UpperLeftCorner.X + 10 + col * col_w;
             const int ry = body.UpperLeftCorner.Y + 10 + row * 31;
-            const irr::core::recti lr = make_rect(rx, ry + 3, 160, 22);
+            const irr::core::recti lr = make_rect(rx, ry + 3, col_w - 88, 22);
             draw_text(m_font_11, truncate_utf8_px(m_font_11, rows[i].lbl, lr.getWidth()),
                       lr, color_f(0.88f, 0.92f, 0.96f), false, true, true, &lr);
             const std::string act = rows[i].act;
             const bool is_reb = (m_rebinding_action == act);
             const std::string cap = is_reb ? "Нажмите..." : key_name(*rows[i].ptr);
-            make_button(make_rect(rx + 164, ry + 1, 82, 25), cap,
+            make_button(make_rect(rx + col_w - 84, ry + 1, 74, 25), cap,
                         is_reb ? color_f(0.98f, 0.80f, 0.24f) : color_f(0.22f, 0.74f, 0.97f),
                         [this, act]() { m_rebinding_action = act; });
         }
