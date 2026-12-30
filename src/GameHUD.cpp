@@ -5011,7 +5011,9 @@ void GameHUD::render_modal_settings(int sw, int sh) {
         if (m_model_settings_subtab == 1) {
             draw_text(m_font_14, "Анимации модели: " + selected.second, make_rect(control_x, by + 40, control_w, 22), color_f(0.96f, 0.86f, 0.48f));
             const auto actions = m_world->get_model_animation_actions(selected.first);
-            const auto animation_names = m_world->get_model_animation_clips(selected.first);
+            const auto all_animation_names = m_world->get_model_animation_clips(selected.first);
+            const bool animation_toggle_supported = selected.first != "horse_draft" &&
+                selected.first != "horse_skeleton" && selected.first != "skeleton_cavalry";
             m_model_animation_dropdown_rect = make_rect(0, 0, 0, 0);
             m_model_animation_dropdown_option_count = 0;
             m_model_animation_actions_rect = make_rect(0, 0, 0, 0);
@@ -5043,7 +5045,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                 if (action == "death") return "Смерть";
                 return action;
             };
-            if (actions.empty() || animation_names.empty()) {
+            if (actions.empty() || all_animation_names.empty()) {
                 draw_text(m_font_11, "Для этой модели не найдено доступных анимаций.", make_rect(control_x, by + 82, control_w, 28), color_f(0.80f, 0.84f, 0.90f));
             } else {
                 const int label_w = 148;
@@ -5066,16 +5068,27 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                     const std::string action = actions[static_cast<size_t>(i)];
                     const int ry = row_y + r * row_h;
                     draw_text(m_font_11, action_label(action), make_rect(control_x, ry, label_w, 26), color_f(0.86f, 0.90f, 0.96f), false, true);
-                    const irr::core::recti select_rect = make_rect(control_x + label_w + 6, ry, control_w - label_w - 64, 26);
+                    const int clip_width = control_w - label_w - (animation_toggle_supported ? 116 : 64);
+                    const irr::core::recti select_rect = make_rect(control_x + label_w + 6, ry, clip_width, 26);
                     const std::string current_clip = m_world->get_model_animation_selection(selected.first, action);
                     make_button(select_rect, current_clip.empty() ? "Не выбрано" : current_clip, color_f(0.22f, 0.52f, 0.68f),
                                 [this, action]() {
                                     if (m_model_animation_dropdown_action == action) m_model_animation_dropdown_action.clear();
                                     else { m_model_animation_dropdown_action = action; m_model_animation_dropdown_scroll_row = 0; }
                                 }, m_font_11);
+                    if (animation_toggle_supported) {
+                        const bool enabled = m_world->get_model_animation_enabled(selected.first, action);
+                        make_button(make_rect(control_x + control_w - 108, ry, 52, 26), enabled ? "Вкл" : "Выкл",
+                                    enabled ? color_f(0.24f, 0.55f, 0.40f) : color_f(0.52f, 0.34f, 0.34f),
+                                    [this, id = selected.first, action, enabled]() {
+                                        m_world->set_model_animation_enabled(id, action, !enabled);
+                                        m_model_animation_dropdown_action.clear();
+                                    }, m_font_11);
+                    }
                     make_button(make_rect(control_x + control_w - 52, ry, 52, 26), "Сброс", color_f(0.44f, 0.50f, 0.58f),
                                 [this, id = selected.first, action]() {
                                     m_world->set_model_animation_selection(id, action, "");
+                                    m_world->set_model_animation_enabled(id, action, true);
                                     m_model_animation_dropdown_action.clear();
                                 }, m_font_11);
                     if (m_model_animation_dropdown_action == action) dropdown_anchor = select_rect;
@@ -5101,6 +5114,10 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                                 }, m_font_11, m_model_animation_actions_scroll_row >= max_sc);
                 }
                 if (!m_model_animation_dropdown_action.empty() && dropdown_anchor.getWidth() > 0) {
+                    const auto animation_names = m_world->get_model_animation_clips(selected.first, m_model_animation_dropdown_action);
+                    if (animation_names.empty()) {
+                        draw_text(m_font_11, "Нет клипов для этого действия.", make_rect(dropdown_anchor.UpperLeftCorner.X, dropdown_anchor.LowerRightCorner.Y + 4, dropdown_anchor.getWidth(), 24), color_f(0.80f, 0.84f, 0.90f));
+                    } else {
                     size_t longest = 0;
                     for (const auto& name : animation_names) longest = std::max(longest, name.size());
                     const auto screen_size = m_driver->getScreenSize();
@@ -5126,6 +5143,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                             m_world->set_model_animation_selection(id, action, clip_name);
                             m_model_animation_dropdown_action.clear();
                         }, nullptr, nullptr});
+                    }
                     }
                 }
             }
