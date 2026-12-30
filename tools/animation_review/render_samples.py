@@ -1,3 +1,6 @@
+import sys
+sys.path.insert(0, "/opt/blender-python")
+
 import bpy
 import math
 import os
