@@ -480,7 +480,11 @@ const std::unordered_map<std::string, ActionAbilityDef>& GameHUD::action_defs() 
         {"auto_fishing", {"auto_fishing", "Рыб.А", "Автоматическая рыбалка", "0", "", color_f(0.24f, 0.90f, 0.74f),
             "Переключает непрерывную авторыбалку: автоматический заброс, ожидание поклёвки, подсечка и повторный заброс. Движение или другое заклинание останавливает цикл."}},
         {"summon_raft", {"summon_raft", "Плот", "Брёвенчатый плот", "0", "", color_f(0.30f, 0.72f, 0.94f),
-            "Призывает или убирает брёвенчатый плот на воде для быстрого плавания и рыбалки с глубины. (Обучение у Старого Рыболова)"}}
+            "Призывает или убирает брёвенчатый плот на воде для быстрого плавания и рыбалки с глубины. (Обучение у Старого Рыболова)"}},
+        {"mount_draft_horse", {"mount_draft_horse", "Вороной", "Вороной тяжеловоз", "0", "", color_f(0.92f, 0.70f, 0.30f),
+            "Призывает вороного тяжеловоза, садит некроманта в седло и ускоряет шаг, рысь и галоп. Нажмите снова, чтобы спешиться и отозвать скакуна. (Покупка у Конюха)"}},
+        {"mount_skeleton_horse", {"mount_skeleton_horse", "Кост.конь", "Костяной конь", "0", "", color_f(0.36f, 0.88f, 0.96f),
+            "Призывает костяного коня некроманта с посадочной и походной анимацией. Нажмите снова, чтобы спешиться и отозвать скакуна. (Покупка у Конюха)"}}
     };
     return defs;
 }
@@ -491,7 +495,8 @@ const std::vector<std::string>& GameHUD::spellbook_order() {
         "auto_attack", "attack_target", "recall_sanctuary", "summon_squad",
         "summon_minion", "summon_tank", "summon_mage", "summon_crossbow",
         "curse_weakness", "corpse_explosion", "death_grip", "blood_frenzy",
-        "fishing_rod", "auto_fishing", "summon_raft"
+        "fishing_rod", "auto_fishing", "summon_raft",
+        "mount_draft_horse", "mount_skeleton_horse"
     };
     return order;
 }
@@ -1040,6 +1045,31 @@ irr::video::ITexture* GameHUD::get_ability_icon(const std::string& ability_id, i
         cv.ink_rounded_rect(40.0f, 20.0f, 5.0f, 27.0f, 2.0f, color_f(0.86f, 0.68f, 0.32f), 1.4f);
         cv.ink_circle(47.0f, 18.0f, 4.8f, color_f(0.99f, 0.78f, 0.26f), 1.6f);
         cv.fill_circle_aa(47.0f, 18.0f, 2.3f, color_f(1.0f, 0.96f, 0.74f));
+    } else if (ability_id == "mount_draft_horse") {
+        // Dark armored draft horse silhouette with warm golden bridle & saddle accent
+        cv.ink_tri(24.0f, 12.0f, 20.0f, 23.0f, 30.0f, 20.0f, color_f(0.22f, 0.19f, 0.18f), 1.6f);
+        cv.ink_tri(33.0f, 10.0f, 31.0f, 22.0f, 40.0f, 20.0f, color_f(0.26f, 0.22f, 0.20f), 1.6f);
+        cv.ink_capsule(18.0f, 52.0f, 26.0f, 26.0f, 10.5f, color_f(0.20f, 0.18f, 0.17f), 2.0f);
+        cv.ink_capsule(29.0f, 23.0f, 48.0f, 31.0f, 7.6f, color_f(0.24f, 0.21f, 0.20f), 2.0f);
+        cv.ink_capsule(14.0f, 48.0f, 18.0f, 24.0f, 3.2f, color_f(0.11f, 0.10f, 0.12f), 1.6f);
+        cv.ink_capsule(38.0f, 24.0f, 44.0f, 36.0f, 1.8f, color_f(0.94f, 0.72f, 0.28f), 1.2f);
+        cv.ink_capsule(21.0f, 40.0f, 45.0f, 34.0f, 1.9f, color_f(0.90f, 0.68f, 0.24f), 1.2f);
+        cv.fill_circle_aa(35.0f, 24.5f, 2.3f, color_f(1.0f, 0.84f, 0.34f));
+        cv.fill_circle_aa(47.0f, 32.0f, 1.5f, color_f(0.10f, 0.08f, 0.09f));
+    } else if (ability_id == "mount_skeleton_horse") {
+        // Spectral bone steed skull with glowing cyan eye & dark steel bridle
+        cv.fill_circle_aa(34.0f, 26.0f, 18.0f, irr::video::SColor(95, 48, 210, 245));
+        cv.ink_tri(24.0f, 12.0f, 20.0f, 23.0f, 30.0f, 20.0f, color_f(0.84f, 0.88f, 0.92f), 1.6f);
+        cv.ink_tri(33.0f, 10.0f, 31.0f, 22.0f, 40.0f, 20.0f, color_f(0.88f, 0.92f, 0.96f), 1.6f);
+        cv.ink_capsule(18.0f, 52.0f, 26.0f, 28.0f, 7.6f, color_f(0.76f, 0.82f, 0.88f), 1.8f);
+        for (float vy : {33.0f, 40.0f, 47.0f}) {
+            cv.fill_capsule_aa(15.0f, vy, 26.0f, vy - 2.0f, 1.8f, color_f(0.22f, 0.30f, 0.42f));
+        }
+        cv.ink_capsule(29.0f, 23.0f, 48.0f, 31.0f, 7.2f, color_f(0.92f, 0.95f, 0.98f), 2.0f);
+        cv.ink_capsule(22.0f, 42.0f, 45.0f, 34.0f, 1.8f, color_f(0.26f, 0.80f, 0.96f), 1.2f);
+        cv.fill_circle_aa(35.0f, 24.5f, 3.0f, color_f(0.06f, 0.16f, 0.28f));
+        cv.fill_circle_aa(35.0f, 24.5f, 1.9f, color_f(0.38f, 0.96f, 1.0f));
+        cv.fill_circle_aa(47.0f, 32.0f, 1.6f, color_f(0.10f, 0.18f, 0.28f));
     } else {
         cv.ink_circle(32.0f, 32.0f, 14.0f, accent, 2.2f);
     }
@@ -1479,10 +1509,17 @@ void GameHUD::update(float delta) {
             release_mouse_look();
             m_modal = HudModal::FishingTrainer;
         }
+        if (m_world->pop_stable_open_request()) {
+            release_mouse_look();
+            m_modal = HudModal::StableMaster;
+        }
         if (m_modal == HudModal::QuestGiver && !m_world->is_near_quest_npc()) {
             m_modal = HudModal::None;
         }
         if (m_modal == HudModal::FishingTrainer && !m_world->is_near_angler_npc()) {
+            m_modal = HudModal::None;
+        }
+        if (m_modal == HudModal::StableMaster && !m_world->is_near_stable_npc()) {
             m_modal = HudModal::None;
         }
         for (const std::string& ab_id : m_world->consume_pending_auto_slots()) {
@@ -1538,6 +1575,7 @@ void GameHUD::render() {
         case HudModal::WorldMap:       render_modal_world_map(sw, sh); break;
         case HudModal::Shop:           render_modal_shop(sw, sh); break;
         case HudModal::FishingTrainer: render_modal_fishing_trainer(sw, sh); break;
+        case HudModal::StableMaster:   render_modal_stable_master(sw, sh); break;
         case HudModal::Settings:       render_modal_settings(sw, sh); break;
         case HudModal::None: break;
     }
@@ -1642,6 +1680,31 @@ void GameHUD::render_world_nameplates(int sw, int sh) {
                     }
                     draw_text(m_font_14, "Старый Рыболов", make_rect(sp.X - 120, sp.Y - 30, 240, 16), color_f(0.38f, 0.88f, 0.99f), true, true, true);
                     draw_text(m_font_11, "<Рыбалка и Плот · ЛКМ>", make_rect(sp.X - 120, sp.Y - 14, 240, 14), color_f(0.99f, 0.86f, 0.42f), true, true, true);
+                }
+            }
+        }
+    }
+
+    // Stable Master NPC nameplate + floating horse icon badge
+    {
+        const irr::core::vector3df spos = m_world->get_stable_npc_pos();
+        const float d_sq = (spos - ppos).getLengthSQ();
+        if (d_sq < 32.0f * 32.0f) {
+            const irr::core::vector3df np_pos = spos + irr::core::vector3df(0.0f, 2.55f, 0.0f);
+            if ((np_pos - cam_pos).dotProduct(cam_fwd) > 0.4f) {
+                const irr::core::position2di sp = coll->getScreenCoordinatesFrom3DPosition(np_pos, cam);
+                if (sp.X > -140 && sp.X < sw + 140 && sp.Y > 24 && sp.Y < sh - 20) {
+                    const float bob = std::sin(m_ui_time * 3.0f + 1.4f) * 3.0f;
+                    const int my = sp.Y - 56 + static_cast<int>(std::lround(bob));
+                    const bool both_bought = m_world->has_learned_draft_horse() && m_world->has_learned_skeleton_horse();
+                    if (!both_bought) {
+                        draw_circle_filled(sp.X, my + 12, 13, color_f(0.28f, 0.18f, 0.06f, 0.95f));
+                        draw_circle_outline(sp.X, my + 12, 13, color_f(0.96f, 0.76f, 0.30f), 20);
+                        draw_icon(get_ability_icon("mount_draft_horse", color_f(0.92f, 0.70f, 0.30f)),
+                                  make_rect(sp.X - 9, my + 3, 18, 18));
+                    }
+                    draw_text(m_font_14, "Конюх", make_rect(sp.X - 120, sp.Y - 30, 240, 16), color_f(0.98f, 0.80f, 0.34f), true, true, true);
+                    draw_text(m_font_11, "<Скакуны · 10 зол. · ЛКМ>", make_rect(sp.X - 120, sp.Y - 14, 240, 14), color_f(0.99f, 0.90f, 0.56f), true, true, true);
                 }
             }
         }
@@ -2542,6 +2605,9 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
         } else if (b.kind == 6) {
             col = color_f(0.34f, 0.86f, 0.99f);
             br = is_world_map ? 5 : 4;
+        } else if (b.kind == 7) {
+            col = color_f(0.96f, 0.68f, 0.22f);
+            br = is_world_map ? 5 : 4;
         } else if (b.kind == 3) {
             col = color_f(0.99f, 0.78f, 0.16f);
             br = 4;
@@ -2553,7 +2619,7 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
         } else if (b.tier == "heavy") {
             col = color_f(0.24f, 0.76f, 0.98f);
         }
-        if (b.kind == 0 || b.kind == 3 || b.kind == 2 || b.kind == 4 || b.kind == 5 || b.kind == 6 || !is_world_map) {
+        if (b.kind == 0 || b.kind == 3 || b.kind == 2 || b.kind == 4 || b.kind == 5 || b.kind == 6 || b.kind == 7 || !is_world_map) {
             draw_circle_filled(bx, by, br + 1, color_f(0.03f, 0.04f, 0.06f, 0.85f), &box);
         }
         draw_circle_filled(bx, by, br, col, &box);
@@ -3464,9 +3530,9 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
 
     const auto& defs = action_defs();
     const auto& order = spellbook_order();
-    const int gap_x = 8, gap_y = 4;
+    const int gap_x = 8, gap_y = 3;
     const int cw = (body.getWidth() - 16 - gap_x) / 2;
-    const int ch = 46;
+    const int ch = 42;
 
     for (size_t i = 0; i < order.size(); ++i) {
         const std::string& ab_id = order[i];
@@ -3482,6 +3548,7 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
 
         const bool unlocked = m_world->is_ability_unlocked(ab_id);
         const bool is_fish_skill = (ab_id == "fishing_rod" || ab_id == "auto_fishing" || ab_id == "summon_raft");
+        const bool is_horse_skill = (ab_id == "mount_draft_horse" || ab_id == "mount_skeleton_horse");
         const bool hov = pt_in_rect(m_mouse_x, m_mouse_y, card);
         const irr::video::SColor bd = unlocked ? (hov ? lighten_col(def.color, 0.25f) : def.color) : color_f(0.28f, 0.32f, 0.40f);
         const irr::video::SColor bg = unlocked ? (hov ? color_f(0.09f, 0.13f, 0.21f, 0.98f) : color_f(0.06f, 0.09f, 0.15f, 0.96f))
@@ -3489,19 +3556,19 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
         draw_panel(card, bg, bd, hov ? 2 : 1, hov && unlocked);
 
         // Crisp framed ability icon (inspired by clean two-column spellbook mockup)
-        const irr::core::recti icon_box(cx + 6, cy + 5, cx + 42, cy + 41);
+        const irr::core::recti icon_box(cx + 6, cy + 4, cx + 40, cy + 38);
         draw_panel(icon_box, color_f(0.03f, 0.04f, 0.07f, 0.95f), unlocked ? def.color : color_f(0.28f, 0.30f, 0.36f), 1, unlocked);
         const irr::video::SColor icon_tint = unlocked ? irr::video::SColor(255, 255, 255, 255) : irr::video::SColor(170, 105, 110, 125);
-        draw_icon(get_ability_icon(ab_id, def.color), make_rect(cx + 8, cy + 7, 32, 32), icon_tint);
+        draw_icon(get_ability_icon(ab_id, def.color), make_rect(cx + 8, cy + 6, 30, 30), icon_tint);
 
-        const irr::core::recti title_r(cx + 49, cy + 4, cx + cw - 110, cy + 22);
+        const irr::core::recti title_r(cx + 47, cy + 3, cx + cw - 110, cy + 20);
         draw_text(m_font_14, truncate_utf8_px(m_font_14, def.full_name, title_r.getWidth()),
                   title_r, unlocked ? lighten_col(def.color, 0.28f) : color_f(0.60f, 0.64f, 0.72f), false, true, true, &title_r);
 
         std::string badge;
         irr::video::SColor bcol = color_f(0.38f, 0.82f, 1.0f);
         if (!unlocked) {
-            badge = is_fish_skill ? "У Рыболова" : "В талантах";
+            badge = is_horse_skill ? "У Конюха" : (is_fish_skill ? "У Рыболова" : "В талантах");
             bcol = color_f(0.92f, 0.44f, 0.44f);
         } else if (ab_id == "auto_attack") {
             badge = m_world->is_auto_attack_enabled() ? "АВТО: ВКЛ" : "АВТО: ВЫКЛ";
@@ -3509,6 +3576,12 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
         } else if (ab_id == "summon_raft") {
             badge = m_world->is_on_raft() ? "НА ПЛОТУ" : "Готово";
             bcol = m_world->is_on_raft() ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.34f, 0.90f, 0.62f);
+        } else if (is_horse_skill) {
+            const std::string want_id = (ab_id == "mount_skeleton_horse") ? "skeleton" : "draft";
+            const bool riding_this = (m_world->is_mounted() || m_world->is_mount_transition()) &&
+                                     m_world->get_active_mount_id() == want_id;
+            badge = riding_this ? "ВЕРХОМ" : "Готово";
+            bcol = riding_this ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.96f, 0.82f, 0.36f);
         } else if (ab_id == "fishing_rod") {
             badge = m_world->is_fishing_active() ? "В ПРОЦЕССЕ" : "Готово";
             bcol = m_world->is_fishing_active() ? color_f(0.99f, 0.86f, 0.24f) : color_f(0.34f, 0.90f, 0.62f);
@@ -3521,11 +3594,11 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
             badge = "Доступно";
             bcol = color_f(0.34f, 0.90f, 0.62f);
         }
-        const irr::core::recti badge_r(cx + cw - 106, cy + 5, cx + cw - 8, cy + 21);
+        const irr::core::recti badge_r(cx + cw - 106, cy + 4, cx + cw - 8, cy + 20);
         draw_panel(badge_r, color_f(0.03f, 0.05f, 0.09f, 0.85f), color_f(bcol.getRed() / 255.0f, bcol.getGreen() / 255.0f, bcol.getBlue() / 255.0f, 0.55f), 1, true);
         draw_text(m_font_11, badge, badge_r, bcol, true, true, true, &badge_r);
 
-        const irr::core::recti desc_r(cx + 49, cy + 24, cx + cw - 8, cy + 41);
+        const irr::core::recti desc_r(cx + 47, cy + 22, cx + cw - 8, cy + 38);
         draw_text(m_font_11, truncate_utf8_px(m_font_11, def.desc, desc_r.getWidth()),
                   desc_r, unlocked ? color_f(0.80f, 0.86f, 0.93f) : color_f(0.54f, 0.58f, 0.66f), false, true, true, &desc_r);
 
@@ -3541,13 +3614,15 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
             [this, ab_id]() {
                 if (m_world) m_world->trigger_ability(ab_id);
             },
-            [this, def, unlocked, is_fish_skill]() {
+            [this, def, unlocked, is_fish_skill, is_horse_skill]() {
                 set_ability_tooltip(def);
                 m_tooltip.hint = unlocked
                     ? "Перетащите ЛКМ на слот панели действий · ПКМ — применить"
-                    : (is_fish_skill
-                        ? "Изучите у Старого Рыболова в Святилище · можно вынести на панель заранее"
-                        : "Откройте умение в окне Талантов [N] · можно вынести на панель заранее");
+                    : (is_horse_skill
+                        ? "Купите у Конюха в Святилище (10 зол.) · можно вынести на панель заранее"
+                        : (is_fish_skill
+                            ? "Изучите у Старого Рыболова в Святилище · можно вынести на панель заранее"
+                            : "Откройте умение в окне Талантов [N] · можно вынести на панель заранее"));
             }
         });
     }
@@ -4302,6 +4377,110 @@ void GameHUD::render_modal_fishing_trainer(int sw, int sh) {
               make_rect(x0 + 16, y0 + h - 34, w - 32, 22), color_f(0.72f, 0.84f, 0.94f), true, true);
 }
 
+void GameHUD::render_modal_stable_master(int sw, int sh) {
+    if (!m_world->is_near_stable_npc()) {
+        m_modal = HudModal::None;
+        return;
+    }
+
+    const int w = 660, h = 396;
+    const int x0 = (sw - w) / 2;
+    const int y0 = std::max(8, (sh - h) / 2);
+    const irr::core::recti win(x0, y0, x0 + w, y0 + h);
+    draw_panel(win, color_f(0.08f, 0.06f, 0.04f, 0.97f), color_f(0.92f, 0.72f, 0.30f), 2);
+    m_blocking_rects.push_back(win);
+
+    draw_panel(make_rect(x0 + 12, y0 + 10, w - 134, 36), color_f(0.14f, 0.10f, 0.06f, 0.96f), color_f(0.86f, 0.66f, 0.26f), 1);
+    draw_text(m_font_18, "Конюх — Покупка скакунов",
+              make_rect(x0 + 22, y0 + 10, w - 260, 36), color_f(0.99f, 0.86f, 0.36f), false, true);
+
+    const int gold = m_world->get_gold();
+    char gb[48];
+    snprintf(gb, sizeof(gb), "Золото: %d", gold);
+    draw_text(m_font_14, gb, make_rect(x0 + w - 246, y0 + 12, 118, 32), color_f(0.99f, 0.86f, 0.34f), true, true);
+    make_button(make_rect(x0 + w - 118, y0 + 10, 106, 36), "Закрыть [Esc]",
+                color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; }, m_font_11);
+
+    draw_text(m_font_11,
+              "Позади меня стоят оба скакуна. Выберите подходящего — он сразу появится в Книге умений и на панели быстрого доступа.",
+              make_rect(x0 + 16, y0 + 54, w - 32, 22), color_f(0.92f, 0.88f, 0.80f), false, true);
+
+    const irr::core::recti body(x0 + 14, y0 + 82, x0 + w - 14, y0 + h - 46);
+    draw_panel(body, color_f(0.055f, 0.045f, 0.035f, 0.94f), color_f(0.56f, 0.44f, 0.26f), 1);
+
+    struct MountOffer {
+        std::string ability_id;
+        std::string title;
+        std::string desc;
+        int cost;
+        bool owned;
+        irr::video::SColor accent;
+        std::function<void()> on_buy;
+    };
+
+    const int cost = m_world->get_horse_skill_cost();
+    const MountOffer offers[2] = {
+        {
+            "mount_draft_horse",
+            "Вороной тяжеловоз",
+            "Могучий боевой конь с золочёной уздой. Полный набор анимаций: призыв, посадка, шаг, рысь, галоп, прыжок, сход и отзыв.",
+            cost,
+            m_world->has_learned_draft_horse(),
+            color_f(0.92f, 0.70f, 0.30f),
+            [this]() { m_world->buy_draft_horse_skill(); }
+        },
+        {
+            "mount_skeleton_horse",
+            "Костяной конь",
+            "Призрачный скакун некроманта с пылающим взором. Полный набор анимаций: призыв, посадка, шаг, рысь, галоп, прыжок, сход и отзыв.",
+            cost,
+            m_world->has_learned_skeleton_horse(),
+            color_f(0.36f, 0.88f, 0.96f),
+            [this]() { m_world->buy_skeleton_horse_skill(); }
+        }
+    };
+
+    for (int i = 0; i < 2; ++i) {
+        const MountOffer& of = offers[i];
+        const int cy = body.UpperLeftCorner.Y + 12 + i * 124;
+        const irr::core::recti card(body.UpperLeftCorner.X + 12, cy, body.LowerRightCorner.X - 12, cy + 114);
+        draw_panel(card, color_f(0.09f, 0.07f, 0.055f, 0.96f),
+                   of.owned ? color_f(0.32f, 0.92f, 0.54f) : of.accent, 2);
+
+        draw_icon(get_ability_icon(of.ability_id, of.accent), make_rect(card.UpperLeftCorner.X + 12, cy + 25, 64, 64));
+
+        const int tx = card.UpperLeftCorner.X + 90;
+        const int tw = card.getWidth() - 270;
+        draw_text(m_font_18, of.title, make_rect(tx, cy + 10, tw, 24),
+                  of.owned ? color_f(0.42f, 0.96f, 0.62f) : lighten_col(of.accent, 0.24f), false, true);
+
+        const std::vector<std::string> dlines = wrap_utf8_lines(m_font_11, of.desc, {tw, tw, tw});
+        for (size_t li = 0; li < dlines.size() && li < 3; ++li) {
+            draw_text(m_font_11, dlines[li], make_rect(tx, cy + 40 + static_cast<int>(li) * 18, tw, 18),
+                      color_f(0.90f, 0.88f, 0.84f), false, true);
+        }
+
+        const int bx = card.LowerRightCorner.X - 168;
+        if (of.owned) {
+            const irr::core::recti badge(bx, cy + 38, bx + 154, cy + 76);
+            draw_panel(badge, color_f(0.08f, 0.22f, 0.14f, 0.96f), color_f(0.34f, 0.94f, 0.54f), 2);
+            draw_text(m_font_14, "Куплено", badge, color_f(0.56f, 1.0f, 0.70f), true, true);
+        } else {
+            char pbuf[48];
+            snprintf(pbuf, sizeof(pbuf), "Стоимость: %d зол.", of.cost);
+            draw_text(m_font_11, pbuf, make_rect(bx, cy + 18, 154, 18),
+                      (gold >= of.cost) ? color_f(0.99f, 0.86f, 0.36f) : color_f(0.94f, 0.42f, 0.42f), true, true);
+            make_button(make_rect(bx, cy + 42, 154, 40),
+                        "Купить (" + std::to_string(of.cost) + " з.)",
+                        of.accent, of.on_buy, m_font_14, gold < of.cost);
+        }
+    }
+
+    draw_text(m_font_11,
+              "Купленные скакуны автоматически добавятся на свободную ячейку панели и всегда доступны в Книге умений [" + key_short(m_keybinds.spellbook_win) + "].",
+              make_rect(x0 + 16, y0 + h - 34, w - 32, 22), color_f(0.88f, 0.82f, 0.68f), true, true);
+}
+
 
 void GameHUD::apply_display_mode(int width, int height, bool fullscreen) {
     if (!m_device || !m_driver || width < 800 || height < 600 || width > 7680 || height > 4320) return;
@@ -4533,6 +4712,9 @@ void GameHUD::render_modal_settings(int sw, int sh) {
             {"skeleton_crossbow", "Скелет-арбалетчик"},
             {"quest_npc", "NPC · Хранитель квестов"},
             {"angler_npc", "NPC · Старый Рыболов"},
+            {"stable_npc", "NPC · Конюх"},
+            {"horse_draft", "Конь · Вороной тяжеловоз"},
+            {"horse_skeleton", "Конь · Костяной конь"},
             {"bunny", "Зона 1 · Кролик"}, {"frog", "Зоны 1–2 · Лягушка"},
             {"birb", "Зона 1 · Птица"}, {"mushroom_king", "Зона 1 · Король грибов"},
             {"cactoro", "Зона 2 · Какторо"}, {"tribal", "Зоны 2–3 · Племенной воин"},
@@ -4567,15 +4749,23 @@ void GameHUD::render_modal_settings(int sw, int sh) {
             if (selected_row) draw_panel(rr, color_f(0.18f, 0.34f, 0.48f), color_f(0.22f, 0.74f, 0.97f), 1);
             draw_text(m_font_11, entry.second, make_rect(rr.UpperLeftCorner.X + 5, rr.UpperLeftCorner.Y, rr.getWidth() - 10, rr.getHeight()),
                       selected_row ? color_f(0.99f, 0.90f, 0.56f) : color_f(0.82f, 0.88f, 0.94f), false, true);
-            m_click_zones.push_back(ClickZone{rr, [this, idx]() { m_model_setting_index = idx; m_model_animation_dropdown_action.clear(); }, nullptr, nullptr});
+            m_click_zones.push_back(ClickZone{rr, [this, idx]() {
+                if (m_model_setting_index != idx) m_model_animation_actions_scroll_row = 0;
+                m_model_setting_index = idx;
+                m_model_animation_dropdown_action.clear();
+            }, nullptr, nullptr});
         }
         make_button(make_rect(list_x, list_y + visible_rows * row_h + 6, 102, 26), "Вверх", color_f(0.40f, 0.50f, 0.62f),
                     [this]() {
                         m_model_setting_index = clamp_i(m_model_setting_index - 1, 0, m_model_entry_count - 1);
+                        m_model_animation_actions_scroll_row = 0;
+                        m_model_animation_dropdown_action.clear();
                     }, m_font_11);
         make_button(make_rect(list_x + 110, list_y + visible_rows * row_h + 6, 102, 26), "Вниз", color_f(0.40f, 0.50f, 0.62f),
                     [this]() {
                         m_model_setting_index = clamp_i(m_model_setting_index + 1, 0, m_model_entry_count - 1);
+                        m_model_animation_actions_scroll_row = 0;
+                        m_model_animation_dropdown_action.clear();
                     }, m_font_11);
 
         const int control_x = body.UpperLeftCorner.X + 238;
@@ -4587,18 +4777,32 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                     [this]() { m_model_settings_subtab = 0; m_model_animation_dropdown_action.clear(); }, m_font_11);
         make_button(make_rect(control_x + 140, by + 6, 132, 28), "Анимации",
                     m_model_settings_subtab == 1 ? color_f(0.22f, 0.74f, 0.97f) : color_f(0.36f, 0.42f, 0.50f),
-                    [this]() { m_model_settings_subtab = 1; m_model_animation_dropdown_action.clear(); }, m_font_11);
+                    [this]() { m_model_settings_subtab = 1; m_model_animation_dropdown_action.clear(); m_model_animation_actions_scroll_row = 0; }, m_font_11);
         if (m_model_settings_subtab == 1) {
             draw_text(m_font_14, "Анимации модели: " + selected.second, make_rect(control_x, by + 40, control_w, 22), color_f(0.96f, 0.86f, 0.48f));
             const auto actions = m_world->get_model_animation_actions(selected.first);
             const auto animation_names = m_world->get_model_animation_clips(selected.first);
             m_model_animation_dropdown_rect = make_rect(0, 0, 0, 0);
             m_model_animation_dropdown_option_count = 0;
+            m_model_animation_actions_rect = make_rect(0, 0, 0, 0);
+            m_model_animation_actions_count = static_cast<int>(actions.size());
             auto action_label = [](const std::string& action) -> std::string {
                 if (action == "idle") return "Стойка";
                 if (action == "walk") return "Ходьба";
                 if (action == "walk_alt") return "Доп. ходьба";
                 if (action == "run") return "Бег";
+                if (action == "trot") return "Рысь (трусцой)";
+                if (action == "gallop") return "Галоп";
+                if (action == "jump") return "Прыжок";
+                if (action == "summon") return "Призыв";
+                if (action == "dismiss") return "Отзыв";
+                if (action == "mount") return "Посадка на лошадь";
+                if (action == "dismount") return "Сход с лошади";
+                if (action == "mounted_idle") return "На лошади · стойка";
+                if (action == "mounted_walk") return "На лошади · шаг";
+                if (action == "mounted_trot") return "На лошади · трусцой";
+                if (action == "mounted_gallop") return "На лошади · галоп";
+                if (action == "mounted_jump") return "На лошади · прыжок";
                 if (action == "spell") return "Заклинание";
                 if (action == "attack") return "Атака";
                 if (action == "attack2") return "Вторая атака";
@@ -4611,27 +4815,59 @@ void GameHUD::render_modal_settings(int sw, int sh) {
             if (actions.empty() || animation_names.empty()) {
                 draw_text(m_font_11, "Для этой модели не найдено доступных анимаций.", make_rect(control_x, by + 82, control_w, 28), color_f(0.80f, 0.84f, 0.90f));
             } else {
-                draw_text(m_font_11, "Действие", make_rect(control_x, by + 68, 126, 20), color_f(0.72f, 0.82f, 0.92f));
-                draw_text(m_font_11, "Выбранный клип (нажмите для выбора)", make_rect(control_x + 132, by + 68, control_w - 184, 20), color_f(0.72f, 0.82f, 0.92f));
+                const int label_w = 148;
+                draw_text(m_font_11, "Действие", make_rect(control_x, by + 68, label_w, 20), color_f(0.72f, 0.82f, 0.92f));
+                draw_text(m_font_11, "Выбранный клип (нажмите для выбора)", make_rect(control_x + label_w + 6, by + 68, control_w - label_w - 64, 20), color_f(0.72f, 0.82f, 0.92f));
                 irr::core::recti dropdown_anchor;
-                const int row_y = by + 90, row_h = 31;
-                for (size_t i = 0; i < actions.size(); ++i) {
-                    const std::string action = actions[i];
-                    const int ry = row_y + static_cast<int>(i) * row_h;
-                    draw_text(m_font_11, action_label(action), make_rect(control_x, ry, 126, 27), color_f(0.86f, 0.90f, 0.96f), false, true);
-                    const irr::core::recti select_rect = make_rect(control_x + 132, ry, control_w - 190, 27);
+                const int row_y = by + 90, row_h = 30;
+                const int footer_reserve = (static_cast<int>(actions.size()) > 9) ? 30 : 8;
+                const int max_list_h = std::max(row_h, body.LowerRightCorner.Y - row_y - footer_reserve);
+                const int visible_actions = std::max(1, max_list_h / row_h);
+                m_model_animation_actions_visible = visible_actions;
+                m_model_animation_actions_scroll_row = clamp_i(
+                    m_model_animation_actions_scroll_row, 0,
+                    std::max(0, m_model_animation_actions_count - visible_actions));
+                const int shown_rows = std::min(visible_actions, m_model_animation_actions_count);
+                m_model_animation_actions_rect = make_rect(control_x, row_y, control_w, shown_rows * row_h);
+                for (int r = 0; r < shown_rows; ++r) {
+                    const int i = m_model_animation_actions_scroll_row + r;
+                    if (i >= m_model_animation_actions_count) break;
+                    const std::string action = actions[static_cast<size_t>(i)];
+                    const int ry = row_y + r * row_h;
+                    draw_text(m_font_11, action_label(action), make_rect(control_x, ry, label_w, 26), color_f(0.86f, 0.90f, 0.96f), false, true);
+                    const irr::core::recti select_rect = make_rect(control_x + label_w + 6, ry, control_w - label_w - 64, 26);
                     const std::string current_clip = m_world->get_model_animation_selection(selected.first, action);
                     make_button(select_rect, current_clip.empty() ? "Не выбрано" : current_clip, color_f(0.22f, 0.52f, 0.68f),
                                 [this, action]() {
                                     if (m_model_animation_dropdown_action == action) m_model_animation_dropdown_action.clear();
                                     else { m_model_animation_dropdown_action = action; m_model_animation_dropdown_scroll_row = 0; }
                                 }, m_font_11);
-                    make_button(make_rect(control_x + control_w - 52, ry, 52, 27), "Сброс", color_f(0.44f, 0.50f, 0.58f),
+                    make_button(make_rect(control_x + control_w - 52, ry, 52, 26), "Сброс", color_f(0.44f, 0.50f, 0.58f),
                                 [this, id = selected.first, action]() {
                                     m_world->set_model_animation_selection(id, action, "");
                                     m_model_animation_dropdown_action.clear();
                                 }, m_font_11);
                     if (m_model_animation_dropdown_action == action) dropdown_anchor = select_rect;
+                }
+                if (m_model_animation_actions_count > visible_actions) {
+                    const int fy = body.LowerRightCorner.Y - 28;
+                    const int max_sc = std::max(0, m_model_animation_actions_count - visible_actions);
+                    char sc_buf[64];
+                    snprintf(sc_buf, sizeof(sc_buf), "Строки %d–%d из %d (колесо мыши)",
+                             m_model_animation_actions_scroll_row + 1,
+                             std::min(m_model_animation_actions_count, m_model_animation_actions_scroll_row + visible_actions),
+                             m_model_animation_actions_count);
+                    draw_text(m_font_11, sc_buf, make_rect(control_x, fy, control_w - 156, 22), color_f(0.68f, 0.78f, 0.90f), false, true);
+                    make_button(make_rect(control_x + control_w - 150, fy, 72, 22), "Вверх", color_f(0.40f, 0.50f, 0.62f),
+                                [this]() {
+                                    m_model_animation_actions_scroll_row = std::max(0, m_model_animation_actions_scroll_row - 1);
+                                    m_model_animation_dropdown_action.clear();
+                                }, m_font_11, m_model_animation_actions_scroll_row <= 0);
+                    make_button(make_rect(control_x + control_w - 72, fy, 72, 22), "Вниз", color_f(0.40f, 0.50f, 0.62f),
+                                [this, max_sc]() {
+                                    m_model_animation_actions_scroll_row = std::min(max_sc, m_model_animation_actions_scroll_row + 1);
+                                    m_model_animation_dropdown_action.clear();
+                                }, m_font_11, m_model_animation_actions_scroll_row >= max_sc);
                 }
                 if (!m_model_animation_dropdown_action.empty() && dropdown_anchor.getWidth() > 0) {
                     size_t longest = 0;
@@ -5216,10 +5452,18 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
                        pt_in_rect(m_mouse_x, m_mouse_y, m_model_animation_dropdown_rect)) {
                 m_model_animation_dropdown_scroll_row = clamp_i(m_model_animation_dropdown_scroll_row + (m.Wheel < 0.0f ? 1 : -1),
                                                                  0, std::max(0, m_model_animation_dropdown_option_count - 8));
+            } else if (m_modal == HudModal::Settings && m_settings_tab == 3 && m_model_settings_subtab == 1 &&
+                       pt_in_rect(m_mouse_x, m_mouse_y, m_model_animation_actions_rect)) {
+                m_model_animation_actions_scroll_row = clamp_i(
+                    m_model_animation_actions_scroll_row + (m.Wheel < 0.0f ? 1 : -1),
+                    0, std::max(0, m_model_animation_actions_count - std::max(1, m_model_animation_actions_visible)));
+                m_model_animation_dropdown_action.clear();
             } else if (m_modal == HudModal::Settings && m_settings_tab == 3 && pt_in_rect(m_mouse_x, m_mouse_y, m_model_list_rect)) {
                 const int count = std::max(1, m_model_entry_count);
                 m_model_scroll_row = clamp_i(m_model_scroll_row + (m.Wheel < 0.0f ? 1 : -1), 0, std::max(0, count - 10));
-                m_model_setting_index = clamp_i(m_model_setting_index + (m.Wheel < 0.0f ? 1 : -1), 0, count - 1);
+                const int next_idx = clamp_i(m_model_setting_index + (m.Wheel < 0.0f ? 1 : -1), 0, count - 1);
+                if (next_idx != m_model_setting_index) m_model_animation_actions_scroll_row = 0;
+                m_model_setting_index = next_idx;
             } else if (m_modal == HudModal::Settings && m_settings_tab == 6 && pt_in_rect(m_mouse_x, m_mouse_y, m_admin_sound_list_rect)) {
                 m_admin_sound_scroll_row = std::max(0, m_admin_sound_scroll_row + (m.Wheel < 0.0f ? 1 : -1));
                 m_admin_sound_index = clamp_i(m_admin_sound_scroll_row, 0, 61);

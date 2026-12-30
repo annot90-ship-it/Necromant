@@ -1210,6 +1210,70 @@ void GameWorld::create_sanctuary() {
         arn->setScale(irr::core::vector3df(1.0f, 0.18f, 1.0f));
     }
     aring->drop();
+
+    // Stable Master NPC ("stable_npc", using Orc.gltf) near the North Sanctuary gate,
+    // with both purchasable horse models standing behind him so players see what they buy.
+    m_stable_npc_asset = m_loader.load_skinned_gltf("assets/models/monsters/Orc.gltf", ModelLoader::monster_clips());
+    m_horse_draft_asset = m_loader.load_skinned_gltf("assets/models/Black_Draft_Horse.glb", ModelLoader::horse_clips(), true);
+    m_horse_skeleton_asset = m_loader.load_skinned_gltf("assets/models/Skeleton_Horse.glb", ModelLoader::horse_clips(), true);
+    m_stable_npc_pos.Y = effective_ground_y(m_stable_npc_pos.X, m_stable_npc_pos.Z);
+    m_showcase_draft_pos.Y = effective_ground_y(m_showcase_draft_pos.X, m_showcase_draft_pos.Z);
+    m_showcase_skel_pos.Y = effective_ground_y(m_showcase_skel_pos.X, m_showcase_skel_pos.Z);
+    const float stable_yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 27.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
+    if (m_stable_npc_asset.valid) {
+        m_stable_npc_node = m_smgr->addAnimatedMeshSceneNode(m_stable_npc_asset.mesh);
+        if (m_stable_npc_node) {
+            const ModelAdjustment sadj = get_model_adjustment("stable_npc");
+            const float sc = (2.00f / std::max(0.1f, m_stable_npc_asset.height)) * sadj.scale;
+            const float gy = model_ground_offset(m_stable_npc_asset, sc, sadj) + sadj.ground_offset;
+            m_stable_npc_node->setPosition(irr::core::vector3df(m_stable_npc_pos.X, m_stable_npc_pos.Y + gy, m_stable_npc_pos.Z));
+            m_stable_npc_node->setRotation(compose_model_rotation(stable_yaw_deg, m_stable_npc_asset, sadj));
+            m_stable_npc_node->setScale(irr::core::vector3df(sc, sc, sc));
+            auto it_clip = m_stable_npc_asset.clips.find("idle");
+            if (it_clip != m_stable_npc_asset.clips.end()) {
+                const irr::f32 f = it_clip->second.start_frame;
+                m_stable_npc_node->setFrameLoop(static_cast<irr::s32>(f), static_cast<irr::s32>(it_clip->second.end_frame));
+                m_stable_npc_node->setAnimationSpeed(it_clip->second.fps * 0.85f);
+                m_stable_npc_node->setLoopMode(true);
+                m_stable_npc_node->setCurrentFrame(f);
+            }
+        }
+    }
+    irr::scene::IMesh* sring = create_torus_mesh(0.76f, 0.88f, 16, 5, color_f(0.95f, 0.68f, 0.24f, 0.90f), true);
+    if (auto* srn = m_smgr->addMeshSceneNode(sring)) {
+        srn->setPosition(irr::core::vector3df(m_stable_npc_pos.X, m_stable_npc_pos.Y + 0.055f, m_stable_npc_pos.Z));
+        srn->setScale(irr::core::vector3df(1.0f, 0.18f, 1.0f));
+    }
+    sring->drop();
+
+    auto setup_showcase_horse = [&](const SkinnedModelAsset& asset,
+                                    const std::string& model_id,
+                                    const irr::core::vector3df& hpos,
+                                    irr::scene::IAnimatedMeshSceneNode*& out_node,
+                                    std::string& out_clip,
+                                    irr::video::SColor ring_col) {
+        if (asset.valid) {
+            out_node = m_smgr->addAnimatedMeshSceneNode(asset.mesh);
+            if (out_node) {
+                const ModelAdjustment hadj = get_model_adjustment(model_id);
+                const float sc = (2.50f / 2.46f) * hadj.scale;
+                out_node->setPosition(irr::core::vector3df(hpos.X, hpos.Y + hadj.ground_offset, hpos.Z));
+                out_node->setRotation(compose_model_rotation(stable_yaw_deg, asset, hadj));
+                out_node->setScale(irr::core::vector3df(sc, sc, sc));
+                play_horse_clip(out_node, asset, model_id, out_clip, "idle", 1.0f, true);
+            }
+        }
+        irr::scene::IMesh* hring = create_torus_mesh(1.18f, 1.32f, 18, 5, ring_col, true);
+        if (auto* hrn = m_smgr->addMeshSceneNode(hring)) {
+            hrn->setPosition(irr::core::vector3df(hpos.X, hpos.Y + 0.05f, hpos.Z));
+            hrn->setScale(irr::core::vector3df(1.0f, 0.16f, 1.0f));
+        }
+        hring->drop();
+    };
+    setup_showcase_horse(m_horse_draft_asset, "horse_draft", m_showcase_draft_pos,
+                         m_showcase_draft_node, m_showcase_draft_clip, color_f(0.86f, 0.68f, 0.28f, 0.65f));
+    setup_showcase_horse(m_horse_skeleton_asset, "horse_skeleton", m_showcase_skel_pos,
+                         m_showcase_skel_node, m_showcase_skel_clip, color_f(0.28f, 0.84f, 0.98f, 0.72f));
 }
 
 void GameWorld::create_zone_boundary_rings() {
@@ -2457,8 +2521,14 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
     const float swim_depth_thresh = m_is_swimming ? 0.72f : 0.92f;
     const bool was_swimming = m_is_swimming;
     m_is_swimming = (!m_on_raft && water_y > -500.0f && water_depth > swim_depth_thresh && m_player_pos.Y <= water_y + 0.25f);
+    if (m_is_swimming && (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Mounting)) {
+        force_dismount_instant();
+        push_toast("В глубокой воде скакун отозван");
+    }
 
-    const bool jump_held = !ui_blocks_world && key_down[keys.jump] && m_portal_cast_remaining <= 0.0f;
+    const bool mount_locked = (m_mount_phase == MountPhase::Mounting) ||
+                              (m_mount_phase == MountPhase::Dismounting && !m_dismount_horse_anim_started);
+    const bool jump_held = !ui_blocks_world && !mount_locked && key_down[keys.jump] && m_portal_cast_remaining <= 0.0f;
     float god_vertical_input = 0.0f;
     if (m_god_mode) {
         god_vertical_input = !ui_blocks_world ? ((key_down[keys.jump] ? 1.0f : 0.0f) -
@@ -2490,7 +2560,8 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             m_player_vel.Y = clampf((target_swim_y - m_player_pos.Y) * 10.5f, -6.0f, 6.0f);
         }
     } else if (m_on_floor) {
-        m_player_vel.Y = jump_held ? JUMP_VELOCITY : 0.0f;
+        const float jump_v = (m_mount_phase == MountPhase::Mounted) ? (JUMP_VELOCITY * 1.15f) : JUMP_VELOCITY;
+        m_player_vel.Y = jump_held ? jump_v : 0.0f;
         if (jump_held) m_on_floor = false;
     } else {
         m_player_vel.Y -= GRAVITY * delta;
@@ -2498,7 +2569,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
 
     float fb_input = 0.0f;
     float lr_input = 0.0f;
-    if (!ui_blocks_world && m_portal_cast_remaining <= 0.0f) {
+    if (!ui_blocks_world && !mount_locked && m_portal_cast_remaining <= 0.0f) {
         if (key_down[keys.move_forward]) fb_input += 1.0f;
         if (key_down[keys.move_back]) fb_input -= 1.0f;
         if (key_down[keys.move_right]) lr_input += 1.0f;
@@ -2534,9 +2605,13 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         ? ((m_bone_shield_rank >= 3) ? 1.26f : ((m_bone_shield_rank >= 2) ? 1.22f : 1.18f))
         : 1.0f;
     const float water_mult = m_is_swimming ? 0.70f : (in_shallow ? 0.84f : 1.0f);
+    float base_speed = is_sprinting ? SPRINT_SPEED : (m_walk_mode ? WALK_SPEED : RUN_SPEED);
+    if (m_mount_phase == MountPhase::Mounted) {
+        base_speed = is_sprinting ? (SPRINT_SPEED * 2.05f) : (m_walk_mode ? (WALK_SPEED * 1.45f) : (RUN_SPEED * 1.75f));
+    }
     const float target_speed = m_on_raft
         ? (is_sprinting ? 13.4f : 10.2f)
-        : ((is_sprinting ? SPRINT_SPEED : (m_walk_mode ? WALK_SPEED : RUN_SPEED)) * shield_boost * water_mult * (m_god_mode ? m_fly_speed : 1.0f));
+        : (base_speed * shield_boost * water_mult * (m_god_mode ? m_fly_speed : 1.0f));
     const bool grounded_or_swim = m_on_floor || m_is_swimming || m_on_raft;
 
     if (m_god_mode) {
@@ -2694,6 +2769,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
 
     // Automatic staff melee / necrotic bolt combat when auto-attack is enabled (or low mana)
     if (m_auto_attack_enabled && !in_safe && m_fishing_phase == FishingPhase::Idle &&
+        m_mount_phase == MountPhase::None &&
         m_staff_swing_cd <= 0.0f && m_action_lock_timer <= 0.0f && m_portal_cast_remaining <= 0.0f) {
         float frenzy_mult = 1.0f;
         if (m_blood_frenzy_timer > 0.0f) {
@@ -2793,40 +2869,70 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             const float sq = m_landing_squash / 0.16f;
             target_sm.set(1.0f + sq * 0.06f, 1.0f - sq * 0.10f, 1.0f + sq * 0.06f);
         }
+        float mount_seat_lift = 0.0f;
+        if (!m_active_mount_id.empty()) {
+            const bool is_draft_m = (m_active_mount_id == "draft");
+            const ModelAdjustment hadj = get_model_adjustment(is_draft_m ? "horse_draft" : "horse_skeleton");
+            const float horse_sc = (2.50f / 2.46f) * hadj.scale;
+            const float full_lift = (horse_sc - (2.00f / 2.46f)) * 1.8408f + hadj.ground_offset;
+            float lift_k = 0.0f;
+            if (m_mount_phase == MountPhase::Mounted) {
+                lift_k = 1.0f;
+            } else if (m_mount_phase == MountPhase::Mounting && m_mount_rider_anim_started) {
+                const float frac = clampf((m_mount_phase_timer - 1.20f) / 1.40f, 0.0f, 1.0f);
+                const float u = clampf(frac / 0.50f, 0.0f, 1.0f);
+                lift_k = u * u * (3.0f - 2.0f * u);
+            } else if (m_mount_phase == MountPhase::Dismounting && !m_dismount_horse_anim_started) {
+                const float frac = clampf(m_mount_phase_timer / 1.40f, 0.0f, 1.0f);
+                const float u = clampf((frac - 0.15f) / 0.50f, 0.0f, 1.0f);
+                lift_k = 1.0f - u * u * (3.0f - 2.0f * u);
+            }
+            mount_seat_lift = full_lift * lift_k;
+        }
         m_player_anim->setRotation(compose_model_rotation(0.0f, m_necro_asset, p_adj, target_pitch, target_roll));
-        m_player_anim->setPosition(irr::core::vector3df(0.0f, m_player_base_y + target_y_off, 0.0f));
+        m_player_anim->setPosition(irr::core::vector3df(0.0f, m_player_base_y + target_y_off + mount_seat_lift, 0.0f));
         m_player_anim->setScale(target_sm * m_player_base_scale);
 
-        if (m_fishing_phase != FishingPhase::Idle) {
-            play_player_clip("idle", 0.85f);
-        } else if (m_action_lock_timer <= 0.0f) {
-            if (m_on_raft) {
-                play_player_clip("idle", 0.90f);
-            } else if (airborne_now && !m_god_mode) {
-                play_player_clip((horiz_spd > 1.4f) ? "run" : "idle", (horiz_spd > 1.4f) ? 0.50f : 0.65f);
-            } else if (swimming_active) {
-                play_player_clip("idle", 0.85f);
-            } else if (horiz_spd <= 0.35f) {
-                play_player_clip(is_turning ? "walk" : "idle", is_turning ? 0.9f : 1.0f);
-            } else if (is_sprinting || (!m_walk_mode && horiz_spd > 4.5f)) {
-                play_player_clip("run", clampf(horiz_spd / 7.2f, 0.85f, 1.55f));
-            } else {
-                play_player_clip("walk", clampf(horiz_spd / 4.2f, 0.85f, 1.65f));
+        const bool rider_owns_pose = (m_mount_phase == MountPhase::Mounted) ||
+                                     (m_mount_phase == MountPhase::Mounting) ||
+                                     (m_mount_phase == MountPhase::Dismounting && !m_dismount_horse_anim_started);
+        if (rider_owns_pose) {
+            update_mount_state(delta, horiz_spd, airborne_now, is_sprinting, is_turning);
+        } else {
+            if (m_mount_phase == MountPhase::Dismounting || m_dismiss_horse_timer > 0.0f) {
+                update_mount_state(delta, horiz_spd, airborne_now, is_sprinting, is_turning);
             }
-        }
-        if (swimming_pose_active) {
-            apply_swim_bone_pose(m_player_root, m_player_visual, m_player_anim, m_model_yaw, m_player_swim_phase, horiz_spd, true);
-            m_player_swim_joint_active = true;
-        } else if (m_player_swim_joint_active) {
-            clear_swim_bone_pose(m_player_anim, m_player_swim_joint_active);
-        }
-        const bool missing_idle = m_necro_asset.clips.count("idle") == 0;
-        const bool missing_walk = m_necro_asset.clips.count("walk") == 0 && m_necro_asset.clips.count("run") == 0;
-        if (!m_on_raft && !swimming_active && (missing_idle || (horiz_spd > 0.35f && missing_walk))) {
-            m_player_anim_phase = std::fmod(m_player_anim_phase + delta * (horiz_spd > 0.35f ? 7.0f : 1.8f), TAU_F);
-            const float bob = horiz_spd > 0.35f ? std::fabs(std::sin(m_player_anim_phase)) * 0.025f : std::sin(m_player_anim_phase) * 0.012f;
-            m_player_anim->setPosition(irr::core::vector3df(0.0f, m_player_base_y + target_y_off + bob, 0.0f));
-            m_player_anim->setRotation(compose_model_rotation(0.0f, m_necro_asset, p_adj, target_pitch, std::sin(m_player_anim_phase) * 1.8f));
+            if (m_fishing_phase != FishingPhase::Idle) {
+                play_player_clip("idle", 0.85f);
+            } else if (m_action_lock_timer <= 0.0f) {
+                if (m_on_raft) {
+                    play_player_clip("idle", 0.90f);
+                } else if (airborne_now && !m_god_mode) {
+                    play_player_clip((horiz_spd > 1.4f) ? "run" : "idle", (horiz_spd > 1.4f) ? 0.50f : 0.65f);
+                } else if (swimming_active) {
+                    play_player_clip("idle", 0.85f);
+                } else if (horiz_spd <= 0.35f) {
+                    play_player_clip(is_turning ? "walk" : "idle", is_turning ? 0.9f : 1.0f);
+                } else if (is_sprinting || (!m_walk_mode && horiz_spd > 4.5f)) {
+                    play_player_clip("run", clampf(horiz_spd / 7.2f, 0.85f, 1.55f));
+                } else {
+                    play_player_clip("walk", clampf(horiz_spd / 4.2f, 0.85f, 1.65f));
+                }
+            }
+            if (swimming_pose_active) {
+                apply_swim_bone_pose(m_player_root, m_player_visual, m_player_anim, m_model_yaw, m_player_swim_phase, horiz_spd, true);
+                m_player_swim_joint_active = true;
+            } else if (m_player_swim_joint_active) {
+                clear_swim_bone_pose(m_player_anim, m_player_swim_joint_active);
+            }
+            const bool missing_idle = m_necro_asset.clips.count("idle") == 0;
+            const bool missing_walk = m_necro_asset.clips.count("walk") == 0 && m_necro_asset.clips.count("run") == 0;
+            if (!m_on_raft && !swimming_active && (missing_idle || (horiz_spd > 0.35f && missing_walk))) {
+                m_player_anim_phase = std::fmod(m_player_anim_phase + delta * (horiz_spd > 0.35f ? 7.0f : 1.8f), TAU_F);
+                const float bob = horiz_spd > 0.35f ? std::fabs(std::sin(m_player_anim_phase)) * 0.025f : std::sin(m_player_anim_phase) * 0.012f;
+                m_player_anim->setPosition(irr::core::vector3df(0.0f, m_player_base_y + target_y_off + bob, 0.0f));
+                m_player_anim->setRotation(compose_model_rotation(0.0f, m_necro_asset, p_adj, target_pitch, std::sin(m_player_anim_phase) * 1.8f));
+            }
         }
     }
 }
@@ -2925,6 +3031,15 @@ void GameWorld::handle_world_left_click(int screen_x, int screen_y) {
         }
     }
 
+    // 1d. Stable Master NPC (horse vendor)
+    {
+        const float t = ray_sphere_t(ray, m_stable_npc_pos + irr::core::vector3df(0.0f, 1.15f, 0.0f), 1.50f);
+        if (t >= 0.0f && t < best_t) {
+            best_t = t;
+            hit_kind = 7;
+        }
+    }
+
     // 2. Loot pickups
     for (int i = 0; i < static_cast<int>(m_pickups.size()); ++i) {
         const auto& pk = m_pickups[static_cast<size_t>(i)];
@@ -2978,6 +3093,12 @@ void GameWorld::handle_world_left_click(int screen_x, int screen_y) {
             push_toast("Подойдите ближе к Старому Рыболову!");
         } else {
             m_angler_open_req = true;
+        }
+    } else if (hit_kind == 7) {
+        if (!is_near_stable_npc()) {
+            push_toast("Подойдите ближе к Конюху!");
+        } else {
+            m_stable_open_req = true;
         }
     } else if (hit_kind == 2 && hit_idx >= 0) {
         if (m_pickups[static_cast<size_t>(hit_idx)].pos.getDistanceFromSQ(m_player_pos) > 256.0f) {
@@ -4095,6 +4216,7 @@ void GameWorld::refresh_minimap_blips() {
     }
     m_minimap_blips.push_back({4, "quest_npc", m_quest_npc_pos.X, m_quest_npc_pos.Z});
     m_minimap_blips.push_back({6, "angler_npc", m_angler_npc_pos.X, m_angler_npc_pos.Z});
+    m_minimap_blips.push_back({7, "stable_npc", m_stable_npc_pos.X, m_stable_npc_pos.Z});
     for (const auto& aq : m_active_quests) {
         if (aq.ready_to_turn_in) continue;
         if (const QuestDef* def = find_quest_def(aq.quest_id)) {
@@ -4487,6 +4609,8 @@ bool GameWorld::is_ability_unlocked(const std::string& id) const {
     if (id == "summon_crossbow") return compute_squad_caps().crossbow > 0;
     if (id == "fishing_rod" || id == "auto_fishing") return m_learned_fishing;
     if (id == "summon_raft") return m_learned_raft;
+    if (id == "mount_draft_horse") return m_learned_draft_horse;
+    if (id == "mount_skeleton_horse") return m_learned_skeleton_horse;
     return true;
 }
 
@@ -4537,6 +4661,7 @@ void GameWorld::damage_player(float amount, int attacker_enemy_idx) {
 
     if (m_hp <= 0.0f) {
         cancel_fishing(false);
+        force_dismount_instant();
         m_on_raft = false;
         if (m_raft_node) m_raft_node->setVisible(false);
         set_minions_raft_state(false);
@@ -4703,8 +4828,21 @@ void GameWorld::trigger_ability(const std::string& ability_id) {
         return;
     }
     if (ability_id == "summon_raft") {
+        force_dismount_instant();
         toggle_raft();
         return;
+    }
+    if (ability_id == "mount_draft_horse") {
+        toggle_mount("draft");
+        return;
+    }
+    if (ability_id == "mount_skeleton_horse") {
+        toggle_mount("skeleton");
+        return;
+    }
+
+    if (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Mounting) {
+        if (ability_id != "auto_attack") force_dismount_instant();
     }
 
     if (m_fishing_phase != FishingPhase::Idle && ability_id != "auto_attack") {
@@ -5775,6 +5913,9 @@ const SkinnedModelAsset* GameWorld::find_model_asset(const std::string& model_id
     if (model_id == "necromancer") return &m_necro_asset;
     if (model_id == "quest_npc") return &m_quest_npc_asset;
     if (model_id == "angler_npc") return &m_angler_npc_asset;
+    if (model_id == "stable_npc") return &m_stable_npc_asset;
+    if (model_id == "horse_draft") return &m_horse_draft_asset;
+    if (model_id == "horse_skeleton") return &m_horse_skeleton_asset;
     if (model_id.rfind("skeleton_", 0) == 0) {
         const auto it = m_minion_assets.find(model_id.substr(9));
         return it != m_minion_assets.end() ? &it->second : nullptr;
@@ -5789,7 +5930,10 @@ std::vector<std::string> GameWorld::get_model_animation_actions(const std::strin
     const SkinnedModelAsset* asset = find_model_asset(model_id);
     if (!asset || !asset->valid) return actions;
     static const std::vector<std::string> order = {
-        "idle", "walk", "walk_alt", "run", "spell", "attack", "attack2", "attack_ranged", "hit", "spawn", "death"
+        "idle", "walk", "walk_alt", "run",
+        "trot", "gallop", "jump", "summon", "dismiss",
+        "mount", "dismount", "mounted_idle", "mounted_walk", "mounted_trot", "mounted_gallop", "mounted_jump",
+        "spell", "attack", "attack2", "attack_ranged", "hit", "spawn", "death"
     };
     for (const auto& action : order) {
         const auto it = asset->clips.find(action);
@@ -5858,6 +6002,21 @@ void GameWorld::set_model_animation_selection(const std::string& model_id, const
         apply_static_clip(m_quest_npc_node, m_quest_npc_asset);
     } else if (model_id == "angler_npc" && action == "idle") {
         apply_static_clip(m_angler_npc_node, m_angler_npc_asset);
+    } else if (model_id == "stable_npc" && action == "idle") {
+        apply_static_clip(m_stable_npc_node, m_stable_npc_asset);
+    } else if (model_id == "horse_draft" || model_id == "horse_skeleton") {
+        const bool is_draft = (model_id == "horse_draft");
+        const SkinnedModelAsset& ha = is_draft ? m_horse_draft_asset : m_horse_skeleton_asset;
+        if (action == "idle") {
+            play_horse_clip(is_draft ? m_showcase_draft_node : m_showcase_skel_node, ha, model_id,
+                            is_draft ? m_showcase_draft_clip : m_showcase_skel_clip, "idle", 1.0f, true);
+        }
+        if (m_active_mount_node && m_active_mount_id == (is_draft ? "draft" : "skeleton") && m_active_mount_clip == action) {
+            play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, action, 1.0f, true);
+        }
+        if (m_dismiss_horse_node && m_dismiss_horse_id == (is_draft ? "draft" : "skeleton") && m_dismiss_horse_clip == action) {
+            play_horse_clip(m_dismiss_horse_node, ha, model_id, m_dismiss_horse_clip, action, 1.0f, true);
+        }
     } else {
         const bool boss_only = model_id.rfind("boss_", 0) == 0;
         const std::string variant_id = boss_only ? model_id.substr(5) : model_id;
@@ -5949,7 +6108,7 @@ void GameWorld::set_model_adjustment(const std::string& model_id, const ModelAdj
 
     if (model_id == "necromancer" && m_necro_asset.valid) {
         m_player_portrait_dirty = true;
-        m_player_base_scale = (2.05f / std::max(0.1f, m_necro_asset.height)) * adj.scale;
+        m_player_base_scale = (1.70f / std::max(0.1f, m_necro_asset.height)) * adj.scale;
         m_player_base_y = model_ground_offset(m_necro_asset, m_player_base_scale, adj) + adj.ground_offset;
         if (m_player_anim) {
             m_player_anim->setScale(irr::core::vector3df(m_player_base_scale));
@@ -5984,6 +6143,37 @@ void GameWorld::set_model_adjustment(const std::string& model_id, const ModelAdj
         m_angler_npc_node->setScale(irr::core::vector3df(sc));
         m_angler_npc_node->setPosition(irr::core::vector3df(m_angler_npc_pos.X, m_angler_npc_pos.Y + gy, m_angler_npc_pos.Z));
         m_angler_npc_node->setRotation(compose_model_rotation(yaw_deg, m_angler_npc_asset, adj));
+        return;
+    }
+
+    if (model_id == "stable_npc") {
+        if (!m_stable_npc_asset.valid || !m_stable_npc_node) return;
+        const float yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 27.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
+        const float sc = (2.00f / std::max(0.1f, m_stable_npc_asset.height)) * adj.scale;
+        const float gy = model_ground_offset(m_stable_npc_asset, sc, adj) + adj.ground_offset;
+        m_stable_npc_node->setScale(irr::core::vector3df(sc));
+        m_stable_npc_node->setPosition(irr::core::vector3df(m_stable_npc_pos.X, m_stable_npc_pos.Y + gy, m_stable_npc_pos.Z));
+        m_stable_npc_node->setRotation(compose_model_rotation(yaw_deg, m_stable_npc_asset, adj));
+        return;
+    }
+
+    if (model_id == "horse_draft" || model_id == "horse_skeleton") {
+        const bool is_draft = (model_id == "horse_draft");
+        const SkinnedModelAsset& ha = is_draft ? m_horse_draft_asset : m_horse_skeleton_asset;
+        if (!ha.valid) return;
+        const float stable_yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 27.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
+        const float sc = (2.50f / 2.46f) * adj.scale;
+        if (auto* sn = is_draft ? m_showcase_draft_node : m_showcase_skel_node) {
+            const irr::core::vector3df& sp = is_draft ? m_showcase_draft_pos : m_showcase_skel_pos;
+            sn->setScale(irr::core::vector3df(sc));
+            sn->setPosition(irr::core::vector3df(sp.X, sp.Y + adj.ground_offset, sp.Z));
+            sn->setRotation(compose_model_rotation(stable_yaw_deg, ha, adj));
+        }
+        if (m_active_mount_node && m_active_mount_id == (is_draft ? "draft" : "skeleton")) {
+            m_active_mount_node->setScale(irr::core::vector3df(sc));
+            m_active_mount_node->setPosition(irr::core::vector3df(0.0f, adj.ground_offset, 0.0f));
+            m_active_mount_node->setRotation(compose_model_rotation(0.0f, ha, adj));
+        }
         return;
     }
 
@@ -6053,7 +6243,7 @@ bool GameWorld::replace_model_file(const std::string& model_id, const std::strin
         if (m_player_anim) m_player_anim->setMesh(m_necro_asset.mesh);
         if (m_rtt_necro) m_rtt_necro->setMesh(m_necro_asset.mesh);
         const ModelAdjustment adj = get_model_adjustment("necromancer");
-        m_player_base_scale = (2.05f / std::max(0.1f, m_necro_asset.height)) * adj.scale;
+        m_player_base_scale = (1.70f / std::max(0.1f, m_necro_asset.height)) * adj.scale;
         m_player_base_y = model_ground_offset(m_necro_asset, m_player_base_scale, adj) + adj.ground_offset;
         if (m_player_anim) {
             m_player_anim->setScale(irr::core::vector3df(m_player_base_scale));
@@ -6161,6 +6351,61 @@ bool GameWorld::replace_model_file(const std::string& model_id, const std::strin
                 m_angler_npc_node->setLoopMode(false);
                 m_angler_npc_node->setCurrentFrame(f);
             }
+        }
+        if (old_mesh) old_mesh->drop();
+    } else if (asset_id == "stable_npc") {
+        SkinnedModelAsset fresh = load_asset(color_f(0.56f, 0.68f, 0.44f), ModelLoader::monster_clips());
+        if (!fresh.valid) return false;
+        irr::scene::ISkinnedMesh* old_mesh = m_stable_npc_asset.mesh;
+        m_stable_npc_asset = fresh;
+        const ModelAdjustment sadj = get_model_adjustment("stable_npc");
+        if (m_stable_npc_node) {
+            m_stable_npc_node->setMesh(fresh.mesh);
+            const float yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 27.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
+            const float sc = (2.00f / std::max(0.1f, fresh.height)) * sadj.scale;
+            const float gy = model_ground_offset(fresh, sc, sadj) + sadj.ground_offset;
+            m_stable_npc_node->setScale(irr::core::vector3df(sc));
+            m_stable_npc_node->setPosition(irr::core::vector3df(m_stable_npc_pos.X, m_stable_npc_pos.Y + gy, m_stable_npc_pos.Z));
+            m_stable_npc_node->setRotation(compose_model_rotation(yaw_deg, fresh, sadj));
+            auto it_clip = fresh.clips.find("idle");
+            if (it_clip != fresh.clips.end()) {
+                m_stable_npc_node->setFrameLoop(static_cast<irr::s32>(it_clip->second.start_frame), static_cast<irr::s32>(it_clip->second.end_frame));
+                m_stable_npc_node->setAnimationSpeed(it_clip->second.fps * 0.85f);
+                m_stable_npc_node->setLoopMode(true);
+                m_stable_npc_node->setCurrentFrame(it_clip->second.start_frame);
+            }
+        }
+        if (old_mesh) old_mesh->drop();
+    } else if (asset_id == "horse_draft" || asset_id == "horse_skeleton") {
+        const bool is_draft = (asset_id == "horse_draft");
+        SkinnedModelAsset fresh = is_fbx
+            ? m_loader.load_skinned_fbx(path, color_f(0.75f, 0.75f, 0.80f), ModelLoader::horse_clips())
+            : m_loader.load_skinned_gltf(path, ModelLoader::horse_clips(), true);
+        if (!fresh.valid) return false;
+        SkinnedModelAsset& dst = is_draft ? m_horse_draft_asset : m_horse_skeleton_asset;
+        irr::scene::ISkinnedMesh* old_mesh = dst.mesh;
+        dst = fresh;
+        const ModelAdjustment hadj = get_model_adjustment(asset_id);
+        const float sc = (2.50f / 2.46f) * hadj.scale;
+        const float stable_yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 27.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
+        irr::scene::IAnimatedMeshSceneNode* sn = is_draft ? m_showcase_draft_node : m_showcase_skel_node;
+        std::string& sclip = is_draft ? m_showcase_draft_clip : m_showcase_skel_clip;
+        const irr::core::vector3df& sp = is_draft ? m_showcase_draft_pos : m_showcase_skel_pos;
+        if (sn) {
+            sn->setMesh(fresh.mesh);
+            sn->setScale(irr::core::vector3df(sc));
+            sn->setPosition(irr::core::vector3df(sp.X, sp.Y + hadj.ground_offset, sp.Z));
+            sn->setRotation(compose_model_rotation(stable_yaw_deg, fresh, hadj));
+            sclip.clear();
+            play_horse_clip(sn, dst, asset_id, sclip, "idle", 1.0f, true);
+        }
+        if (m_active_mount_node && m_active_mount_id == (is_draft ? "draft" : "skeleton")) {
+            m_active_mount_node->setMesh(fresh.mesh);
+            m_active_mount_node->setScale(irr::core::vector3df(sc));
+            m_active_mount_node->setPosition(irr::core::vector3df(0.0f, hadj.ground_offset, 0.0f));
+            m_active_mount_node->setRotation(compose_model_rotation(0.0f, fresh, hadj));
+            play_horse_clip(m_active_mount_node, dst, asset_id, m_active_mount_clip,
+                            m_active_mount_clip.empty() ? "idle" : m_active_mount_clip, 1.0f, true);
         }
         if (old_mesh) old_mesh->drop();
     } else {
@@ -6322,6 +6567,280 @@ bool GameWorld::buy_raft_skill() {
     push_toast("Изучено умение: Плот!");
     push_log("[Обучение] Изучено умение «Плот» (" + std::to_string(cost) + " зол.).", "system");
     return true;
+}
+
+bool GameWorld::pop_stable_open_request() {
+    const bool r = m_stable_open_req;
+    m_stable_open_req = false;
+    return r;
+}
+
+bool GameWorld::is_near_stable_npc() const {
+    return m_player_pos.getDistanceFromSQ(m_stable_npc_pos) <= (10.5f * 10.5f);
+}
+
+bool GameWorld::buy_draft_horse_skill() {
+    if (!is_near_stable_npc()) {
+        push_toast("Подойдите ближе к Конюху!");
+        return false;
+    }
+    if (m_learned_draft_horse) {
+        push_toast("Вороной тяжеловоз уже куплен!");
+        return false;
+    }
+    const int cost = get_horse_skill_cost();
+    if (m_player_gold < cost) {
+        push_toast("Недостаточно золота (" + std::to_string(cost) + " зол.)!");
+        return false;
+    }
+    m_player_gold -= cost;
+    m_learned_draft_horse = true;
+    m_pending_auto_slots.push_back("mount_draft_horse");
+    if (m_audio) m_audio->play_level_up();
+    push_toast("Куплен скакун: Вороной тяжеловоз!");
+    push_log("[Конюшня] Куплен «Вороной тяжеловоз» (" + std::to_string(cost) + " зол.).", "system");
+    return true;
+}
+
+bool GameWorld::buy_skeleton_horse_skill() {
+    if (!is_near_stable_npc()) {
+        push_toast("Подойдите ближе к Конюху!");
+        return false;
+    }
+    if (m_learned_skeleton_horse) {
+        push_toast("Костяной конь уже куплен!");
+        return false;
+    }
+    const int cost = get_horse_skill_cost();
+    if (m_player_gold < cost) {
+        push_toast("Недостаточно золота (" + std::to_string(cost) + " зол.)!");
+        return false;
+    }
+    m_player_gold -= cost;
+    m_learned_skeleton_horse = true;
+    m_pending_auto_slots.push_back("mount_skeleton_horse");
+    if (m_audio) m_audio->play_level_up();
+    push_toast("Куплен скакун: Костяной конь!");
+    push_log("[Конюшня] Куплен «Костяной конь» (" + std::to_string(cost) + " зол.).", "system");
+    return true;
+}
+
+void GameWorld::play_horse_clip(irr::scene::IAnimatedMeshSceneNode* node, const SkinnedModelAsset& asset,
+                                const std::string& model_id, std::string& cur_clip,
+                                const std::string& clip, float speed_scale, bool force) {
+    if (!node || !asset.valid) return;
+    auto it = asset.clips.find(clip);
+    if (it == asset.clips.end()) it = asset.clips.find("idle");
+    if (it == asset.clips.end()) return;
+    AnimClipRange selected_range = it->second;
+    const auto selection = m_model_animation_selections.find(model_id + "\n" + clip);
+    if (selection != m_model_animation_selections.end()) {
+        const auto raw = asset.clips.find("@" + selection->second);
+        if (raw != asset.clips.end()) {
+            selected_range = raw->second;
+            selected_range.loop = it->second.loop;
+        }
+    }
+    if (force || cur_clip != clip) {
+        cur_clip = clip;
+        node->setFrameLoop(static_cast<irr::s32>(selected_range.start_frame), static_cast<irr::s32>(selected_range.end_frame));
+        node->setLoopMode(selected_range.loop);
+        node->setCurrentFrame(selected_range.start_frame);
+    }
+    node->setAnimationSpeed(selected_range.fps * speed_scale);
+}
+
+void GameWorld::force_dismount_instant() {
+    if (m_active_mount_node) {
+        m_active_mount_node->remove();
+        m_active_mount_node = nullptr;
+    }
+    if (m_dismiss_horse_root) {
+        m_dismiss_horse_root->remove();
+        m_dismiss_horse_root = nullptr;
+        m_dismiss_horse_node = nullptr;
+    }
+    m_active_mount_clip.clear();
+    m_active_mount_id.clear();
+    m_dismiss_horse_id.clear();
+    m_dismiss_horse_clip.clear();
+    m_dismiss_horse_timer = 0.0f;
+    m_mount_phase = MountPhase::None;
+    m_mount_phase_timer = 0.0f;
+    m_mount_rider_anim_started = false;
+    m_dismount_horse_anim_started = false;
+    if (m_player_anim && !m_dead) {
+        play_player_clip("idle", 1.0f, true);
+    }
+}
+
+void GameWorld::toggle_mount(const std::string& horse_id) {
+    if (m_dead || !m_smgr || !m_player_visual) return;
+    const bool is_draft = (horse_id == "draft");
+    if (is_draft && !m_learned_draft_horse) {
+        push_toast("Купите «Вороного тяжеловоза» у Конюха в Святилище!");
+        return;
+    }
+    if (!is_draft && !m_learned_skeleton_horse) {
+        push_toast("Купите «Костяного коня» у Конюха в Святилище!");
+        return;
+    }
+    if (m_portal_cast_remaining > 0.0f) return;
+
+    // Repeated press on active mount -> dismount & dismiss sequence
+    if ((m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Mounting) && m_active_mount_id == horse_id) {
+        if (m_mount_phase == MountPhase::Mounting) {
+            force_dismount_instant();
+            push_toast("Призыв скакуна отменён");
+            return;
+        }
+        m_mount_phase = MountPhase::Dismounting;
+        m_mount_phase_timer = 0.0f;
+        m_dismount_horse_anim_started = false;
+        const std::string model_id = is_draft ? "horse_draft" : "horse_skeleton";
+        const SkinnedModelAsset& ha = is_draft ? m_horse_draft_asset : m_horse_skeleton_asset;
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "idle", 1.0f, true);
+        play_player_clip("dismount", 1.0f, true);
+        push_toast("Некромант спешивается...");
+        return;
+    }
+
+    if (m_on_raft) {
+        push_toast("Нельзя призвать скакуна на плоту!");
+        return;
+    }
+    if (m_is_swimming) {
+        push_toast("Нельзя призвать скакуна в глубокой воде!");
+        return;
+    }
+
+    const SkinnedModelAsset& ha = is_draft ? m_horse_draft_asset : m_horse_skeleton_asset;
+    if (!ha.valid) {
+        push_toast("Модель скакуна не загружена!");
+        return;
+    }
+
+    cancel_fishing(false);
+    force_dismount_instant();
+
+    const std::string model_id = is_draft ? "horse_draft" : "horse_skeleton";
+    m_active_mount_id = horse_id;
+    m_active_mount_node = m_smgr->addAnimatedMeshSceneNode(ha.mesh, m_player_visual);
+    if (m_active_mount_node) {
+        const ModelAdjustment hadj = get_model_adjustment(model_id);
+        const float sc = (2.50f / 2.46f) * hadj.scale;
+        m_active_mount_node->setScale(irr::core::vector3df(sc, sc, sc));
+        m_active_mount_node->setPosition(irr::core::vector3df(0.0f, hadj.ground_offset, 0.0f));
+        m_active_mount_node->setRotation(compose_model_rotation(0.0f, ha, hadj));
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "summon", 1.0f, true);
+    }
+    m_mount_phase = MountPhase::Mounting;
+    m_mount_phase_timer = 0.0f;
+    m_mount_rider_anim_started = false;
+    m_dismount_horse_anim_started = false;
+    if (m_audio) m_audio->play_cast();
+    spawn_pulse_ring(m_player_pos + irr::core::vector3df(0.0f, 0.08f, 0.0f),
+                     is_draft ? color_f(0.88f, 0.66f, 0.24f, 0.85f) : color_f(0.28f, 0.86f, 1.0f, 0.85f), 2.8f);
+    push_toast(is_draft ? "Призыв: Вороной тяжеловоз..." : "Призыв: Костяной конь...");
+}
+
+void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_now, bool is_sprinting, bool is_turning) {
+    // Handle background horse dismiss after Necromancer has already stepped off.
+    if (m_dismiss_horse_timer > 0.0f) {
+        m_dismiss_horse_timer -= delta;
+        if (m_dismiss_horse_timer <= 0.0f) {
+            if (m_dismiss_horse_root) {
+                m_dismiss_horse_root->remove();
+                m_dismiss_horse_root = nullptr;
+                m_dismiss_horse_node = nullptr;
+            }
+            m_dismiss_horse_id.clear();
+            m_dismiss_horse_clip.clear();
+            if (m_mount_phase == MountPhase::Dismounting && m_dismount_horse_anim_started) {
+                m_mount_phase = MountPhase::None;
+                m_dismount_horse_anim_started = false;
+            }
+        }
+    }
+
+    if (m_mount_phase == MountPhase::None) return;
+
+    const bool is_draft = (m_active_mount_id == "draft");
+    const std::string model_id = is_draft ? "horse_draft" : "horse_skeleton";
+    const SkinnedModelAsset& ha = is_draft ? m_horse_draft_asset : m_horse_skeleton_asset;
+
+    if (m_mount_phase == MountPhase::Mounting) {
+        m_mount_phase_timer += delta;
+        if (m_mount_phase_timer >= 1.20f && !m_mount_rider_anim_started) {
+            m_mount_rider_anim_started = true;
+            play_player_clip("mount", 1.0f, true);
+        }
+        if (m_mount_phase_timer >= 2.60f) {
+            m_mount_phase = MountPhase::Mounted;
+            m_mount_phase_timer = 0.0f;
+            play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "idle", 1.0f, true);
+            play_player_clip("mounted_idle", 1.0f, true);
+        } else if (!m_mount_rider_anim_started) {
+            play_player_clip("idle", 0.90f);
+        }
+        return;
+    }
+
+    if (m_mount_phase == MountPhase::Dismounting) {
+        if (!m_dismount_horse_anim_started) {
+            m_mount_phase_timer += delta;
+            if (m_mount_phase_timer >= 1.40f) {
+                m_dismount_horse_anim_started = true;
+                // Detach horse into world space at dismount spot so rider can move away immediately while horse plays Dismiss.
+                if (m_active_mount_node && m_smgr) {
+                    if (m_dismiss_horse_root) {
+                        m_dismiss_horse_root->remove();
+                        m_dismiss_horse_root = nullptr;
+                        m_dismiss_horse_node = nullptr;
+                    }
+                    m_dismiss_horse_root = m_smgr->addEmptySceneNode();
+                    m_dismiss_horse_root->setPosition(m_player_pos);
+                    m_dismiss_horse_root->setRotation(irr::core::vector3df(0.0f, m_model_yaw * (180.0f / PI_F) + 180.0f, 0.0f));
+                    m_active_mount_node->setParent(m_dismiss_horse_root);
+                    m_dismiss_horse_node = m_active_mount_node;
+                    m_dismiss_horse_id = m_active_mount_id;
+                    m_dismiss_horse_clip.clear();
+                    play_horse_clip(m_dismiss_horse_node, ha, model_id, m_dismiss_horse_clip, "dismiss", 1.0f, true);
+                    m_active_mount_node = nullptr;
+                    m_active_mount_id.clear();
+                    m_active_mount_clip.clear();
+                    m_dismiss_horse_timer = 2.20f;
+                    m_mount_phase = MountPhase::None;
+                    m_dismount_horse_anim_started = false;
+                    spawn_pulse_ring(m_player_pos + irr::core::vector3df(0.0f, 0.08f, 0.0f),
+                                     is_draft ? color_f(0.88f, 0.66f, 0.24f, 0.72f) : color_f(0.28f, 0.86f, 1.0f, 0.72f), 2.5f);
+                } else {
+                    m_mount_phase = MountPhase::None;
+                    m_dismount_horse_anim_started = false;
+                }
+                play_player_clip("idle", 1.0f, true);
+            }
+        }
+        return;
+    }
+
+    // MountPhase::Mounted — synchronized horse & rider animations
+    if (airborne_now && !m_god_mode) {
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "jump", 1.0f);
+        play_player_clip("mounted_jump", 1.0f);
+    } else if (horiz_spd <= 0.35f) {
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, is_turning ? "walk" : "idle", is_turning ? 0.85f : 1.0f);
+        play_player_clip(is_turning ? "mounted_walk" : "mounted_idle", is_turning ? 0.85f : 1.0f);
+    } else if (is_sprinting) {
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "gallop", clampf(horiz_spd / 13.5f, 0.85f, 1.35f));
+        play_player_clip("mounted_gallop", clampf(horiz_spd / 13.5f, 0.85f, 1.35f));
+    } else if (m_walk_mode) {
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "walk", clampf(horiz_spd / 5.0f, 0.85f, 1.30f));
+        play_player_clip("mounted_walk", clampf(horiz_spd / 5.0f, 0.85f, 1.30f));
+    } else {
+        play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "trot", clampf(horiz_spd / 9.2f, 0.85f, 1.30f));
+        play_player_clip("mounted_trot", clampf(horiz_spd / 9.2f, 0.85f, 1.30f));
+    }
 }
 
 std::vector<std::string> GameWorld::consume_pending_auto_slots() {

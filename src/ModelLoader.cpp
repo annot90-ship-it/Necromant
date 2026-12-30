@@ -316,7 +316,14 @@ const std::vector<ClipRequest>& ModelLoader::necromancer_clips() {
         {"spell", {"Spell1", "Staff_Attack", "Punch"}, false},
         {"attack", {"Staff_Attack", "Punch", "Spell1"}, false},
         {"hit", {"RecieveHit", "RecieveHit_Attacking"}, false},
-        {"death", {"Death"}, false}
+        {"death", {"Death"}, false},
+        {"mount", {"Mount"}, false},
+        {"dismount", {"Dismount"}, false},
+        {"mounted_idle", {"Mounted_Idle"}, true},
+        {"mounted_walk", {"Mounted_Walk"}, true},
+        {"mounted_trot", {"Mounted_Trot"}, true},
+        {"mounted_gallop", {"Mounted_Gallop"}, true},
+        {"mounted_jump", {"Mounted_Jump"}, false}
     };
     return clips;
 }
@@ -350,7 +357,20 @@ const std::vector<ClipRequest>& ModelLoader::monster_clips() {
     return clips;
 }
 
-SkinnedModelAsset ModelLoader::load_skinned_gltf(const std::string& path, const std::vector<ClipRequest>& clips) {
+const std::vector<ClipRequest>& ModelLoader::horse_clips() {
+    static const std::vector<ClipRequest> clips = {
+        {"idle", {"Idle"}, true},
+        {"walk", {"Walk"}, true},
+        {"trot", {"Trot"}, true},
+        {"gallop", {"Gallop"}, true},
+        {"jump", {"Jump"}, false},
+        {"summon", {"Summon"}, false},
+        {"dismiss", {"Dismiss"}, false}
+    };
+    return clips;
+}
+
+SkinnedModelAsset ModelLoader::load_skinned_gltf(const std::string& path, const std::vector<ClipRequest>& clips, bool preserve_root_y) {
     SkinnedModelAsset asset;
     if (!m_smgr || !m_driver) return asset;
 
@@ -724,7 +744,7 @@ SkinnedModelAsset ModelLoader::load_skinned_gltf(const std::string& path, const 
                 if (ch.target_path == cgltf_animation_path_type_translation) {
                     cgltf_float v[3] = {0, 0, 0};
                     cgltf_accessor_read_float(ch.sampler->output, out_idx, v, 3);
-                    if (!ch.target_node->parent) v[1] = bind_trs[n_idx].pos.Y;
+                    if (!preserve_root_y && !ch.target_node->parent) v[1] = bind_trs[n_idx].pos.Y;
                     const irr::core::vector3df val(v[0], v[1], -v[2]);
                     auto* pk = mesh->addPositionKey(jnt);
                     pk->frame = f;

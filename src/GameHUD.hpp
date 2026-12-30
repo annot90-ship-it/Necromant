@@ -22,6 +22,7 @@ enum class HudModal {
     WorldMap,
     Shop,
     FishingTrainer,
+    StableMaster,
     Settings
 };
 
@@ -131,6 +132,7 @@ private:
     void render_modal_world_map(int sw, int sh);
     void render_modal_shop(int sw, int sh);
     void render_modal_fishing_trainer(int sw, int sh);
+    void render_modal_stable_master(int sw, int sh);
     void render_modal_settings(int sw, int sh);
     void render_tooltip(int sw, int sh);
     void render_drag_preview();
@@ -260,12 +262,16 @@ private:
     int m_settings_tab = 0; // 0=gfx, 1=audio, 2=keys, 3=3D models, 4=admin, 5=movement, 6=admin sound
     int m_model_setting_index = 0;
     int m_model_scroll_row = 0;
-    int m_model_entry_count = 29;
+    int m_model_entry_count = 32;
     int m_model_settings_subtab = 0;
     std::string m_model_animation_dropdown_action;
     int m_model_animation_dropdown_scroll_row = 0;
     int m_model_animation_dropdown_option_count = 0;
     irr::core::recti m_model_animation_dropdown_rect;
+    int m_model_animation_actions_scroll_row = 0;
+    int m_model_animation_actions_count = 0;
+    int m_model_animation_actions_visible = 10;
+    irr::core::recti m_model_animation_actions_rect;
     int m_quest_log_index = 0;
     int m_quest_giver_index = 0;
     int m_quest_list_scroll_row = 0;

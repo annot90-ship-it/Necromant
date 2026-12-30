@@ -53,13 +53,14 @@ public:
     irr::video::ITexture* load_texture_file(const std::string& path);
     irr::video::ITexture* load_texture_memory(const uint8_t* data, size_t size, const std::string& cache_key);
 
-    SkinnedModelAsset load_skinned_gltf(const std::string& path, const std::vector<ClipRequest>& clips);
+    SkinnedModelAsset load_skinned_gltf(const std::string& path, const std::vector<ClipRequest>& clips, bool preserve_root_y = false);
     SkinnedModelAsset load_skinned_fbx(const std::string& path, irr::video::SColor tint, const std::vector<ClipRequest>& clips);
     StaticModelAsset load_static_fbx_nature(const std::string& path, irr::video::SColor trunk_col, irr::video::SColor foliage_col);
 
     static const std::vector<ClipRequest>& necromancer_clips();
     static const std::vector<ClipRequest>& skeleton_clips();
     static const std::vector<ClipRequest>& monster_clips();
+    static const std::vector<ClipRequest>& horse_clips();
 
 private:
     irr::video::ITexture* create_texture_from_rgba(const uint8_t* rgba, int w, int h, const std::string& key);

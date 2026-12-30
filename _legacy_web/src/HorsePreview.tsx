@@ -9,9 +9,10 @@ import { ChevronDown, ChevronUp, Gamepad2, RotateCcw } from 'lucide-react';
 type ViewMode = 'skel_after' | 'skel_before' | 'black_after' | 'black_before' | 'side_by_side';
 type PresetId = 'full' | 'front' | 'stirrups' | 'reins' | 'head34' | 'hooves';
 
-const HORSE_SCALE = 2.00 / 2.46;       // ~0.813 -> exact 2.00 m height to top of horse head
-const RIDER_WORLD_SCALE = 1.70 / 2.948; // ~0.5767 -> exact 1.70 m standing Necromancer (ratio 0.709)
-const SIDE_OFFSET = 0.78;
+const HORSE_SCALE = 2.50 / 2.46;       // ~1.016 -> exact 2.50 m height to top of horse head
+const RIDER_WORLD_SCALE = 1.70 / 2.948; // ~0.5767 -> exact 1.70 m standing Necromancer
+const SEAT_LIFT = (HORSE_SCALE - 2.00 / 2.46) * 1.8408; // ~+0.374 m so rider sits on the raised 2.50 m saddle
+const SIDE_OFFSET = 0.96;
 
 interface CameraPreset {
   id: PresetId;
@@ -21,21 +22,21 @@ interface CameraPreset {
 }
 
 const SINGLE_PRESETS: CameraPreset[] = [
-  { id: 'full', label: 'Весь конь', pos: [3.95, 1.78, 2.95], target: [0.0, 1.26, 0.12] },
-  { id: 'front', label: 'Спереди', pos: [0.0, 1.52, 4.45], target: [0.0, 1.26, 0.16] },
-  { id: 'stirrups', label: 'Стремена', pos: [1.45, 1.12, 0.72], target: [0.36, 1.04, 0.08] },
-  { id: 'reins', label: 'Поводья', pos: [1.62, 1.82, 1.28], target: [0.0, 1.65, 0.28] },
-  { id: 'head34', label: 'Голова 3/4', pos: [1.20, 1.84, 2.32], target: [0.0, 1.67, 0.94] },
-  { id: 'hooves', label: 'Копыта', pos: [1.05, 0.30, 1.25], target: [0.04, 0.18, 0.52] },
+  { id: 'full', label: 'Весь конь', pos: [4.75, 2.15, 3.65], target: [0.0, 1.56, 0.14] },
+  { id: 'front', label: 'Спереди', pos: [0.0, 1.86, 5.45], target: [0.0, 1.56, 0.16] },
+  { id: 'stirrups', label: 'Стремена', pos: [1.80, 1.40, 0.92], target: [0.46, 1.30, 0.10] },
+  { id: 'reins', label: 'Поводья', pos: [2.00, 2.24, 1.56], target: [0.0, 2.04, 0.34] },
+  { id: 'head34', label: 'Голова 3/4', pos: [1.50, 2.28, 2.86], target: [0.0, 2.08, 1.15] },
+  { id: 'hooves', label: 'Копыта', pos: [1.28, 0.34, 1.52], target: [0.04, 0.22, 0.62] },
 ];
 
 const SIDE_BY_SIDE_PRESETS: Record<PresetId, CameraPreset> = {
-  full: { id: 'full', label: 'Весь конь', pos: [4.1, 2.0, 4.9], target: [0.0, 1.26, 0.12] },
-  front: { id: 'front', label: 'Спереди', pos: [0.0, 1.52, 5.7], target: [0.0, 1.26, 0.16] },
-  stirrups: { id: 'stirrups', label: 'Стремена', pos: [2.25, 1.12, 0.85], target: [SIDE_OFFSET, 1.04, 0.08] },
-  reins: { id: 'reins', label: 'Поводья', pos: [2.42, 1.82, 1.35], target: [SIDE_OFFSET, 1.65, 0.28] },
-  head34: { id: 'head34', label: 'Голова 3/4', pos: [2.15, 1.92, 3.42], target: [0.0, 1.67, 0.98] },
-  hooves: { id: 'hooves', label: 'Копыта', pos: [1.95, 0.36, 2.28], target: [0.0, 0.18, 0.52] },
+  full: { id: 'full', label: 'Весь конь', pos: [5.0, 2.4, 6.0], target: [0.0, 1.56, 0.14] },
+  front: { id: 'front', label: 'Спереди', pos: [0.0, 1.86, 7.0], target: [0.0, 1.56, 0.16] },
+  stirrups: { id: 'stirrups', label: 'Стремена', pos: [2.75, 1.40, 1.05], target: [SIDE_OFFSET, 1.30, 0.10] },
+  reins: { id: 'reins', label: 'Поводья', pos: [2.95, 2.24, 1.65], target: [SIDE_OFFSET, 2.04, 0.34] },
+  head34: { id: 'head34', label: 'Голова 3/4', pos: [2.65, 2.38, 4.22], target: [0.0, 2.08, 1.18] },
+  hooves: { id: 'hooves', label: 'Копыта', pos: [2.35, 0.42, 2.80], target: [0.0, 0.22, 0.62] },
 };
 
 const ANIM_LABELS: Record<string, string> = {
@@ -321,6 +322,7 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame }) => {
           if (rEntry) {
             rEntry.root.visible = vis && riderOn;
             rEntry.root.position.x = posX;
+            rEntry.root.position.y = animName === 'Mount' ? 0 : SEAT_LIFT;
             if (vis && riderOn) {
               const hideStaffExplicit = riderAnimName.startsWith('Mounted_');
               rEntry.staffObjects?.forEach((obj) => {
@@ -568,6 +570,21 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame }) => {
         const rEntry = riders[k];
         if (rEntry && rEntry.root.visible) {
           rEntry.mixer.update(dt);
+          if (currentAnimName === 'Mount') {
+            const act = rEntry.actions.get('Mount');
+            const dur = act ? Math.max(0.01, act.getClip().duration) : 1.4;
+            const frac = act ? Math.min(1, Math.max(0, act.time / dur)) : 1;
+            const u = Math.min(1, Math.max(0, frac / 0.5));
+            rEntry.root.position.y = SEAT_LIFT * u * u * (3 - 2 * u);
+          } else if (currentAnimName === 'Dismount') {
+            const act = rEntry.actions.get('Dismount');
+            const dur = act ? Math.max(0.01, act.getClip().duration) : 1.4;
+            const frac = act ? Math.min(1, Math.max(0, act.time / dur)) : 0;
+            const u = Math.min(1, Math.max(0, (frac - 0.15) / 0.5));
+            rEntry.root.position.y = SEAT_LIFT * (1 - u * u * (3 - 2 * u));
+          } else {
+            rEntry.root.position.y = SEAT_LIFT;
+          }
         }
       });
 
@@ -649,13 +666,13 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame }) => {
 
   const subtitle =
     mode === 'side_by_side'
-      ? 'Синхронное сравнение: слева чёрный, справа скелет (конь 2 м, некромант 1.7 м)'
+      ? 'Синхронное сравнение: слева чёрный, справа скелет (конь 2.5 м, некромант 1.7 м)'
       : mode === 'skel_after'
-        ? 'Скелет + Некромант: конь 2 м, некромант 1.7 м, скрытый посох, перпендикулярные стремена'
+        ? 'Скелет + Некромант: конь 2.5 м, некромант 1.7 м, скрытый посох, перпендикулярные стремена'
         : mode === 'skel_before'
           ? 'Скелет до правки (дутый каркас, закрученные рога, парение и залом коленей)'
           : mode === 'black_after'
-            ? 'Чёрный тяжеловоз + Некромант: конь 2 м, некромант 1.7 м, скрытый посох, перпендикулярные стремена'
+            ? 'Чёрный тяжеловоз + Некромант: конь 2.5 м, некромант 1.7 м, скрытый посох, перпендикулярные стремена'
             : 'Чёрный тяжеловоз до правки';
 
   return (

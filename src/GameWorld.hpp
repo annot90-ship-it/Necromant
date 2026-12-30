@@ -238,6 +238,13 @@ enum class FishingPhase {
     Reeling = 4
 };
 
+enum class MountPhase {
+    None = 0,
+    Mounting = 1,
+    Mounted = 2,
+    Dismounting = 3
+};
+
 enum class MinionCommandMode {
     FocusTarget = 0,
     AutoAggro = 1,
@@ -415,10 +422,13 @@ public:
     irr::core::vector3df get_merchant_pos() const { return m_merchant_pos; }
     irr::core::vector3df get_quest_npc_pos() const { return m_quest_npc_pos; }
     irr::core::vector3df get_angler_npc_pos() const { return m_angler_npc_pos; }
+    irr::core::vector3df get_stable_npc_pos() const { return m_stable_npc_pos; }
     bool is_near_quest_npc() const;
     bool is_near_angler_npc() const;
+    bool is_near_stable_npc() const;
     bool pop_quest_open_request();
     bool pop_angler_open_request();
+    bool pop_stable_open_request();
     std::vector<QuestDef> get_available_quests() const;
     int get_available_quest_count() const;
     const std::vector<ActiveQuestState>& get_active_quests() const { return m_active_quests; }
@@ -441,6 +451,17 @@ public:
     FishingPhase get_fishing_phase() const { return m_fishing_phase; }
     bool is_fishing_bite_active() const { return m_fishing_phase == FishingPhase::Biting; }
     float get_fishing_bite_remaining() const { return m_fishing_bite_remaining; }
+
+    // Mounts & Stable Master NPC
+    bool has_learned_draft_horse() const { return m_learned_draft_horse; }
+    bool has_learned_skeleton_horse() const { return m_learned_skeleton_horse; }
+    int get_horse_skill_cost() const { return 10; }
+    bool buy_draft_horse_skill();
+    bool buy_skeleton_horse_skill();
+    bool is_mounted() const { return m_mount_phase == MountPhase::Mounted; }
+    bool is_mount_transition() const { return m_mount_phase == MountPhase::Mounting || m_mount_phase == MountPhase::Dismounting; }
+    const std::string& get_active_mount_id() const { return m_active_mount_id; }
+
     std::vector<std::string> consume_pending_auto_slots();
 
     std::vector<std::string> consume_pending_toasts();
@@ -478,6 +499,12 @@ private:
     bool find_fishing_water_target(irr::core::vector3df& out_water_pos, int& out_zone) const;
     void set_minions_raft_state(bool aboard);
     void toggle_raft();
+    void toggle_mount(const std::string& horse_id);
+    void force_dismount_instant();
+    void update_mount_state(float delta, float horiz_spd, bool airborne_now, bool is_sprinting, bool is_turning);
+    void play_horse_clip(irr::scene::IAnimatedMeshSceneNode* node, const SkinnedModelAsset& asset,
+                         const std::string& model_id, std::string& cur_clip,
+                         const std::string& clip, float speed_scale = 1.0f, bool force = false);
     void create_portal_pair();
     void teleport_to_portal_destination(const irr::core::vector3df& destination, const irr::core::vector3df& exit_offset);
     void refresh_minimap_blips();
@@ -569,11 +596,22 @@ private:
     irr::scene::IAnimatedMeshSceneNode* m_quest_npc_node = nullptr;
     irr::core::vector3df m_angler_npc_pos{-6.8f, 0.0f, 5.2f};
     irr::scene::IAnimatedMeshSceneNode* m_angler_npc_node = nullptr;
+    irr::core::vector3df m_stable_npc_pos{8.6f, 0.0f, 30.8f};
+    irr::scene::IAnimatedMeshSceneNode* m_stable_npc_node = nullptr;
+    irr::core::vector3df m_showcase_draft_pos{10.8f, 0.0f, 33.4f};
+    irr::scene::IAnimatedMeshSceneNode* m_showcase_draft_node = nullptr;
+    irr::core::vector3df m_showcase_skel_pos{13.2f, 0.0f, 31.8f};
+    irr::scene::IAnimatedMeshSceneNode* m_showcase_skel_node = nullptr;
+    std::string m_showcase_draft_clip;
+    std::string m_showcase_skel_clip;
 
     // Cached meshes
     SkinnedModelAsset m_necro_asset;
     SkinnedModelAsset m_quest_npc_asset;
     SkinnedModelAsset m_angler_npc_asset;
+    SkinnedModelAsset m_stable_npc_asset;
+    SkinnedModelAsset m_horse_draft_asset;
+    SkinnedModelAsset m_horse_skeleton_asset;
     std::unordered_map<std::string, SkinnedModelAsset> m_minion_assets;
     std::unordered_map<std::string, SkinnedModelAsset> m_monster_assets;
     std::unordered_map<std::string, StaticModelAsset> m_nature_assets;
@@ -737,7 +775,24 @@ private:
     bool m_shop_open_req = false;
     bool m_quest_open_req = false;
     bool m_angler_open_req = false;
+    bool m_stable_open_req = false;
     bool m_char_equip_anim_req = false;
+
+    // Stable Master & Mounts state
+    bool m_learned_draft_horse = false;
+    bool m_learned_skeleton_horse = false;
+    MountPhase m_mount_phase = MountPhase::None;
+    std::string m_active_mount_id; // "draft" or "skeleton"
+    float m_mount_phase_timer = 0.0f;
+    bool m_mount_rider_anim_started = false;
+    bool m_dismount_horse_anim_started = false;
+    irr::scene::IAnimatedMeshSceneNode* m_active_mount_node = nullptr;
+    std::string m_active_mount_clip;
+    irr::scene::ISceneNode* m_dismiss_horse_root = nullptr;
+    irr::scene::IAnimatedMeshSceneNode* m_dismiss_horse_node = nullptr;
+    std::string m_dismiss_horse_id;
+    std::string m_dismiss_horse_clip;
+    float m_dismiss_horse_timer = 0.0f;
 
     // Fishing Trainer, Raft & Fishing State
     bool m_learned_fishing = false;

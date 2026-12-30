@@ -1,3 +1,41 @@
+## Этап v1.0.40 — масштаб лошадей 2,50 м и посадка некроманта 1,70 м (2026-12-30)
+
+- Репозиторий: `annot90-ship-it/Necromant` (в текущей Linux-среде нет `.git`, поэтому ветка/backup/commit не создавались).
+- `src/GameWorld.cpp`:
+  - Базовый масштаб обеих лошадей (`horse_draft`, `horse_skeleton`) увеличен с `2.00f / 2.46f` до `2.50f / 2.46f` (во всех 4 точках: выставка в Святилище, `set_model_adjustment`, `replace_model_file`, `toggle_mount`); кольца под выставочными лошадьми расширены с `0.95/1.08` до `1.18/1.32`.
+  - В `update_player()` добавлен расчёт `mount_seat_lift = (horse_sc - 2.00f / 2.46f) * 1.8408f + hadj.ground_offset` (~`+0.374 м` при `scale = 1.0`) с плавным `smoothstep` при посадке (`Mount`) и спешивании (`Dismount`), чтобы 1.70 м Некромант сидел на приподнятом седле 2.50 м коня и не проваливался в корпус.
+  - В `set_model_adjustment()` и `replace_model_file()` исправлен устаревший целевой рост Некроманта с `2.05f` на `1.70f` (сохраняя прежний размер 3D-превью в окне персонажа).
+- `_legacy_web/src/HorsePreview.tsx`:
+  - Обновлён `HORSE_SCALE = 2.50 / 2.46`, сохранён `RIDER_WORLD_SCALE = 1.70 / 2.948`, добавлен `SEAT_LIFT` с плавным переходом в `Mount`/`Dismount`, расширен `SIDE_OFFSET` (`0.78 → 0.96`), подправлены пресеты камеры и подписи («конь 2.5 м, некромант 1.7 м»).
+- Проверки: `compile_applet` (успешно), `lint_applet` (`tsc --noEmit -p _legacy_web/tsconfig.json`, успешно), баланс скобок `src/GameWorld.cpp` (`OK`).
+- Ограничения среды: в контейнере Linux нет `.git`, MSVC, CMake и Irrlicht SDK — сборка `Necromancer.exe`, GitHub Actions и игровой тест не выполнялись.
+
+---
+
+## Этап v1.0.39 — скакуны, Конюх, книга умений и анимации верховой езды (2026-12-30)
+
+- Репозиторий: `annot90-ship-it/Necromant` (в текущей Linux-среде нет `.git`, поэтому ветка/backup/commit не создавались).
+- Модели лошадей из корня репозитория скопированы в `assets/models/`:
+  - `Black_Draft_Horse.glb` → `assets/models/Black_Draft_Horse.glb` (3.7 МБ, 7 клипов: `Idle`, `Walk`, `Trot`, `Gallop`, `Jump`, `Summon`, `Dismiss`).
+  - `Skeleton_Horse.glb` → `assets/models/Skeleton_Horse.glb` (3.9 МБ, заменена старая 5-клиповая версия на полную 7-клиповую с `Summon`/`Dismiss`).
+- `src/ModelLoader.hpp`, `src/ModelLoader.cpp`:
+  - Добавлен параметр `preserve_root_y = false` в `load_skinned_gltf(...)`, чтобы сохранялось вертикальное смещение корня лошадей в клипах `Summon` и `Dismiss`.
+  - В `necromancer_clips()` добавлены 7 клипов верховой езды: `mount`, `dismount`, `mounted_idle`, `mounted_walk`, `mounted_trot`, `mounted_gallop`, `mounted_jump`.
+  - Добавлен `horse_clips()` с 7 клипами: `idle`, `walk`, `trot`, `gallop`, `jump`, `summon`, `dismiss`.
+- `src/GameWorld.hpp`, `src/GameWorld.cpp`:
+  - В Святилище у северного выхода добавлен NPC **Конюх** (модель `assets/models/monsters/Orc.gltf`, позиция `(8.6, 0, 30.8)`, лицом к дороге на север) и позади него обе модели скакунов (`(10.8, 0, 33.4)` и `(13.2, 0, 31.8)`) в живой стойке `idle`.
+  - Добавлены покупка обоих скакунов по **10 золотых**, вызов/посадка/езда/спешивание/отзыв (`MountPhase`), раздельная скорость шага/рыси/галопа, увеличенный прыжок верхом (`1.15×`), авто-спешивание в глубокой воде и при смерти, освобождение игрока сразу после отсоединения лошади в фазу `dismiss`.
+  - Добавлена метка Конюха на миникарте и карте мира (`kind = 7`) и открытие окна по ЛКМ (`hit_kind = 7`).
+  - В `find_model_asset()`, `get_model_animation_actions()`, `set_model_animation_selection()`, `set_model_adjustment()` и `replace_model_file()` добавлены `stable_npc`, `horse_draft`, `horse_skeleton` и все новые действия анимаций (для некроманта и лошадей).
+- `src/GameHUD.hpp`, `src/GameHUD.cpp`:
+  - Добавлены способности `mount_draft_horse` («Вороной тяжеловоз») и `mount_skeleton_horse` («Костяной конь») с процедурными иконками, карточками в Книге умений (перераспределена высота карточек до `42px`, чтобы все 21 умение помещались в окно без обрезки) и авто-добавлением на свободную ячейку панели быстрого доступа.
+  - Добавлено модальное окно `HudModal::StableMaster` («Конюх — Покупка скакунов», 10 зол. каждый), табличка над головой и иконка-маркер Конюха в мире.
+  - В «Настройки игры» → «3D модели» → «Анимации» добавлены `NPC · Конюх`, `Конь · Вороной тяжеловоз`, `Конь · Костяной конь` (`m_model_entry_count = 32`), русские названия всех 12 новых действий (`trot`, `gallop`, `jump`, `summon`, `dismiss`, `mount`, `dismount`, `mounted_idle`, `mounted_walk`, `mounted_trot`, `mounted_gallop`, `mounted_jump`) и прокрутка списка действий колесом мыши и кнопками «Вверх»/«Вниз».
+- Проверки: статическая проверка баланса `{}`, `()`, `[]` во всех 6 изменённых C++ файлах (`OK`), проверка наличия `assets/models/Black_Draft_Horse.glb` и `assets/models/Skeleton_Horse.glb`, grep-сверка имён методов и идентификаторов между `.hpp` и `.cpp`.
+- Ограничения среды: в контейнере Linux отсутствуют `.git`, MSVC, CMake, Irrlicht SDK и доступ к GitHub Actions; сборка `Necromancer.exe`, коммит/резервная ветка и визуальная проверка в запущенной игре НЕ выполнялись.
+
+---
+
 ## Этап v1.0.38 — модель костяного коня (2026-12-30)
 
 - Репозиторий: `annot90-ship-it/Necromant`, ветка `main`. Резерв: `backup/v1.0.37-before-skeleton-horse-20261230`.
