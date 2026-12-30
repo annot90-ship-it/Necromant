@@ -1287,21 +1287,25 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
     const int x1 = r.LowerRightCorner.X;
     const int y1 = r.LowerRightCorner.Y;
 
-    // Unified cold-stone surface unless caller explicitly requests exact colors (swatches, accents, status badges).
+    // Claude reference palette: deep navy surfaces with a consistent antique-gold frame.
+    // Exact-color swatches, rarity accents and status badges remain untouched.
     if (!keep_colors) {
         if (bg.getAlpha() > 0) {
             const float source_tone = (static_cast<float>(bg.getRed()) * 0.25f +
                                        static_cast<float>(bg.getGreen()) * 0.50f +
                                        static_cast<float>(bg.getBlue()) * 0.25f) / 255.0f;
-            const irr::u32 lift = static_cast<irr::u32>(std::lround(source_tone * 8.0f));
-            bg = irr::video::SColor(bg.getAlpha(), 8u + lift, 15u + lift, 27u + lift);
+            const irr::u32 lift = static_cast<irr::u32>(std::lround(source_tone * 7.0f));
+            bg = irr::video::SColor(bg.getAlpha(), 7u + lift, 14u + lift, 28u + lift);
         }
         if (border.getAlpha() > 0) {
+            const float source_tone = (static_cast<float>(border.getRed()) * 0.25f +
+                                       static_cast<float>(border.getGreen()) * 0.50f +
+                                       static_cast<float>(border.getBlue()) * 0.25f) / 255.0f;
             border = irr::video::SColor(
                 border.getAlpha(),
-                static_cast<irr::u32>(std::min(255.0f, 44.0f + border.getRed() * 0.45f)),
-                static_cast<irr::u32>(std::min(255.0f, 58.0f + border.getGreen() * 0.45f)),
-                static_cast<irr::u32>(std::min(255.0f, 80.0f + border.getBlue() * 0.42f)));
+                static_cast<irr::u32>(std::min(255.0f, 132.0f + source_tone * 55.0f)),
+                static_cast<irr::u32>(std::min(255.0f, 88.0f + source_tone * 44.0f)),
+                static_cast<irr::u32>(std::min(255.0f, 34.0f + source_tone * 24.0f)));
         }
     }
 
@@ -1329,8 +1333,15 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
                                       lighten_col(bg, 0.08f), lighten_col(bg, 0.08f),
                                       darken_col(bg, 0.14f), darken_col(bg, 0.14f));
             if (w > 24 && h > 18) {
-                m_driver->draw2DRectangle(irr::video::SColor(88, 154, 202, 226),
+                m_driver->draw2DRectangle(irr::video::SColor(112, 232, 190, 104),
                                           irr::core::recti(x0 + ins + 2, y0 + ins, x1 - ins - 2, y0 + ins + 1));
+                // Wide, shallow panels are the title ribbons and buttons in the Claude mockup.
+                if (!keep_colors && w > 120 && h >= 24 && h <= 44) {
+                    const irr::core::recti ribbon(x0 + ins + 1, y0 + ins + 1, x1 - ins - 1, y1 - ins - 1);
+                    m_driver->draw2DRectangle(ribbon,
+                        irr::video::SColor(255, 35, 70, 122), irr::video::SColor(255, 27, 55, 99),
+                        irr::video::SColor(255, 12, 25, 48), irr::video::SColor(255, 17, 34, 62));
+                }
                 const irr::video::SColor rivet = lighten_col(border, 0.22f);
                 for (const irr::core::position2di& p : {
                     irr::core::position2di(x0 + 5, y0 + 5), irr::core::position2di(x1 - 6, y0 + 5),
