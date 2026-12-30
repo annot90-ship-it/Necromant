@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y blender python3-pil fonts-dejavu-core python3-pip
-          python3 -m pip install --break-system-packages --only-binary=:all: --no-deps --target /opt/blender-python --platform manylinux_2_17_x86_64 --python-version 311 --implementation cp --abi cp311 numpy==1.26.4
+          python3 -m pip install --break-system-packages --only-binary=:all: --no-deps --target /opt/blender-python --platform manylinux_2_17_x86_64 --python-version 312 --implementation cp --abi cp312 numpy==1.26.4
 
       - name: Render animation samples
         run: |
