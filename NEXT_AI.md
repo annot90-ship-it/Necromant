@@ -6,7 +6,7 @@
 - Default mapping не менялся: skeleton run по умолчанию MovementBasic_Running_B. Пользовательский выбор A/B сохраняется отдельно по model ID + action. Другие системы, модели, horse/cavalry и GLB не менялись.
 - Версия 1.0.53. Изменены src/GameWorld.cpp, VERSION, README.md, PROMPT.md, HISTORY.md, NEXT_AI.md.
 - Кодовый commit v1.0.53: b237dfe4ec3b5ea09fddc509e0953479c766ac48. Windows x64 Actions для этого commit: ожидать завершения; не считать артефакт готовым до проверки. In-game test не выполнен.
-- Следующий шаг: проверить успешную Windows x64 сборку и artifact v1.0.53; в игре проверить танк default B → custom A → обратно B, а также сохранение выбора после перезапуска.
+- Следующий шаг: пользовательский тест в Windows игре — проверить танк default B → custom A → обратно B и сохранение выбранного клипа после перезапуска. CI и artifact v1.0.53 уже проверены.
 
 
 ## Эталон и новый этап — индивидуальные настройки анимаций (2026-12-31)

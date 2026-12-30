@@ -6,7 +6,7 @@
 - Исходные назначения не менялись: run по умолчанию остаётся MovementBasic_Running_B. Ручной выбор MovementBasic_Running_A остаётся отдельным значением по ключу model ID + action. GLB/FBX, скорость передвижения, условия walk/run, бой, cavalry и horse не изменялись.
 - Изменены: src/GameWorld.cpp, VERSION (1.0.53), README.md, PROMPT.md, HISTORY.md, NEXT_AI.md.
 - Статическая проверка diff и совместимости API Irrlicht 1.8.5: getStartFrame()/getEndFrame() присутствуют в IAnimatedMeshSceneNode. Windows x64 Actions run #103 (52846470164) завершился success: Configure, Compile, Package portable folder и Upload portable package — success. Создан artifact `Некромант-v1.0.53-Portable` (19,957,669 байт; SHA-256 `5aa59a87c06aa86aac11eb2e88664f7a16b08389de2656a8302374f00925be4f`). In-game проверка на ПК пользователя не выполнялась.
-- Следующий шаг: проверить Windows x64 Actions и artifact v1.0.53, затем пользовательский тест танка: default B, выбрать A, убедиться, что A проигрывается; переключить обратно B и проверить, что выбор сохраняется после перезапуска.
+- Следующий шаг: пользовательский тест в Windows игре: у танка проверить default B, затем выбрать A и убедиться, что A действительно проигрывается; переключить обратно B и проверить сохранение выбора после перезапуска.
 
 ---
 
