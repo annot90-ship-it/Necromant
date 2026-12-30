@@ -335,6 +335,14 @@ void GameWorld::init() {
             m_model_animation_selections[model_id + "\n" + action] = clip_name;
         }
     }
+    {
+        std::ifstream settings("model_animation_enabled.ini");
+        std::string model_id, action;
+        int enabled = 1;
+        while (settings >> model_id >> action >> enabled) {
+            m_model_animation_enabled[model_id + "\n" + action] = (enabled != 0);
+        }
+    }
     m_equipped_gear = LootSystem::create_default_equipped();
     sync_inventory_size();
     m_merchant_stock = LootSystem::generate_merchant_stock(m_player_level);
@@ -4373,6 +4381,11 @@ void GameWorld::refresh_minimap_blips() {
 
 void GameWorld::play_player_clip(const std::string& clip, float speed_scale, bool force) {
     if (!m_player_anim || !m_necro_asset.valid) return;
+    std::string requested_action = clip;
+    if (!get_model_animation_enabled("necromancer", requested_action)) {
+        if (requested_action == "idle" || !get_model_animation_enabled("necromancer", "idle")) return;
+        clip = "idle";
+    }
     auto it = m_necro_asset.clips.find(clip);
     if (it == m_necro_asset.clips.end()) it = m_necro_asset.clips.find("idle");
     if (it == m_necro_asset.clips.end()) return;
@@ -4395,6 +4408,12 @@ void GameWorld::play_minion_clip(MinionUnit& u, const std::string& clip, float s
     if (!u.anim_node) return;
     auto it_ma = m_minion_assets.find(u.unit_type);
     if (it_ma == m_minion_assets.end() || !it_ma->second.valid) return;
+    std::string requested_action = clip;
+    const std::string model_id = "skeleton_" + u.unit_type;
+    if (!get_model_animation_enabled(model_id, requested_action)) {
+        if (requested_action == "idle" || !get_model_animation_enabled(model_id, "idle")) return;
+        clip = "idle";
+    }
     auto it = it_ma->second.clips.find(clip);
     if (it == it_ma->second.clips.end()) it = it_ma->second.clips.find("idle");
     if (it == it_ma->second.clips.end()) return;
@@ -4418,6 +4437,12 @@ void GameWorld::play_enemy_clip(EnemyUnit& e, const std::string& clip, float spe
     if (!e.anim_node) return;
     auto it_ma = m_monster_assets.find(e.variant_id);
     if (it_ma == m_monster_assets.end() || !it_ma->second.valid) return;
+    std::string requested_action = clip;
+    const std::string model_id = (e.is_boss ? "boss_" : "") + e.variant_id;
+    if (!get_model_animation_enabled(model_id, requested_action)) {
+        if (requested_action == "idle" || !get_model_animation_enabled(model_id, "idle")) return;
+        clip = "idle";
+    }
     auto it = it_ma->second.clips.find(clip);
     if (it == it_ma->second.clips.end()) it = it_ma->second.clips.find("idle");
     if (it == it_ma->second.clips.end()) return;
@@ -6125,6 +6150,85 @@ std::vector<std::string> GameWorld::get_model_animation_actions(const std::strin
 std::vector<std::string> GameWorld::get_model_animation_clips(const std::string& model_id) const {
     const SkinnedModelAsset* asset = find_model_asset(model_id);
     return (asset && asset->valid) ? asset->animation_names : std::vector<std::string>{};
+}
+
+std::vector<std::string> GameWorld::get_model_animation_clips(const std::string& model_id, const std::string& action) const {
+    const SkinnedModelAsset* asset = find_model_asset(model_id);
+    if (!asset || !asset->valid) return {};
+    if (model_id == "horse_draft" || model_id == "horse_skeleton" || model_id == "skeleton_cavalry") return asset->animation_names;
+
+    auto contains_any = [](const std::string& name, const std::vector<std::string>& keys) {
+        std::string lower = name;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        for (const auto& key : keys) if (lower.find(key) != std::string::npos) return true;
+        return false;
+    };
+    std::vector<std::string> keys;
+    if (action == "idle") keys = {"idle", "stand", "breath", "ready"};
+    else if (action == "walk") keys = {"walking", "walk", "locomotion", "movementbasic"};
+    else if (action == "walk_alt") keys = {"walking_b", "walk_b", "walk_alt", "walking alternate"};
+    else if (action == "run") keys = {"running", "run"};
+    else if (action == "attack") keys = {"attack", "melee", "slash", "strike", "swing", "bite", "punch"};
+    else if (action == "attack2") keys = {"thrust", "attack2", "attack_2", "second attack"};
+    else if (action == "attack_ranged") keys = {"ranged", "shoot", "bow", "projectile", "shot"};
+    else if (action == "spell") keys = {"spell", "cast", "magic"};
+    else if (action == "hit") keys = {"hit", "hurt", "damage"};
+    else if (action == "spawn") keys = {"spawn", "summon", "appear"};
+    else if (action == "death") keys = {"death", "die", "dead"};
+    else if (action == "jump" || action == "mounted_jump") keys = {"jump"};
+    else if (action == "rear") keys = {"rear", "rearing"};
+    else if (action == "summon") keys = {"summon", "spawn"};
+    else if (action == "dismiss") keys = {"dismiss", "despawn"};
+    else if (action == "mount") keys = {"mount", "riding"};
+    else if (action == "dismount") keys = {"dismount", "unmount"};
+    else if (action == "trot" || action == "mounted_trot") keys = {"trot"};
+    else if (action == "gallop" || action == "mounted_gallop") keys = {"gallop"};
+    else if (action == "mounted_idle") keys = {"mounted_idle", "rider_idle"};
+    else if (action == "mounted_walk") keys = {"mounted_walk", "rider_walk"};
+    else return asset->animation_names;
+
+    std::vector<std::string> result;
+    for (const auto& name : asset->animation_names) {
+        if (!contains_any(name, keys)) continue;
+        if (action == "walk" && contains_any(name, {"running", "run", "_b", "alt"})) continue;
+        if (action == "attack" && contains_any(name, {"ranged", "shoot", "bow", "thrust", "attack2"})) continue;
+        if (action == "attack2" && contains_any(name, {"ranged", "shoot", "bow"})) continue;
+        if (action == "idle" && contains_any(name, {"attack", "walk", "run", "death", "spawn", "jump"})) continue;
+        result.push_back(name);
+    }
+    return result;
+}
+
+bool GameWorld::get_model_animation_enabled(const std::string& model_id, const std::string& action) const {
+    const auto it = m_model_animation_enabled.find(model_id + "\n" + action);
+    return it == m_model_animation_enabled.end() || it->second;
+}
+
+void GameWorld::set_model_animation_enabled(const std::string& model_id, const std::string& action, bool enabled) {
+    const SkinnedModelAsset* asset = find_model_asset(model_id);
+    if (!asset || !asset->valid || asset->clips.find(action) == asset->clips.end()) return;
+    if (model_id == "horse_draft" || model_id == "horse_skeleton" || model_id == "skeleton_cavalry") return;
+    const std::string key = model_id + "\n" + action;
+    if (enabled) m_model_animation_enabled.erase(key);
+    else m_model_animation_enabled[key] = false;
+    std::ofstream settings("model_animation_enabled.ini", std::ios::trunc);
+    if (settings) {
+        for (const auto& entry : m_model_animation_enabled) {
+            const size_t split = entry.first.find('\n');
+            if (split == std::string::npos) continue;
+            settings << entry.first.substr(0, split) << " " << entry.first.substr(split + 1)
+                    << " " << (entry.second ? 1 : 0) << "\n";
+        }
+    }
+    if (model_id == "necromancer" && m_player_cur_clip == action) play_player_clip(action, 1.0f, true);
+    else if (model_id.rfind("skeleton_", 0) == 0) {
+        const std::string kind = model_id.substr(9);
+        for (auto& unit : m_minions) if (unit.unit_type == kind && unit.cur_clip == action) play_minion_clip(unit, action, 1.0f, true);
+    } else {
+        const bool boss_only = model_id.rfind("boss_", 0) == 0;
+        const std::string variant_id = boss_only ? model_id.substr(5) : model_id;
+        for (auto& enemy : m_enemies) if (enemy.variant_id == variant_id && enemy.is_boss == boss_only && enemy.cur_clip == action) play_enemy_clip(enemy, action, 1.0f, true);
+    }
 }
 
 std::string GameWorld::get_model_animation_selection(const std::string& model_id, const std::string& action) const {
