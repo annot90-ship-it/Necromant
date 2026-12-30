@@ -1856,7 +1856,8 @@ irr::video::ITexture* GameWorld::capture_static_portrait(const SkinnedModelAsset
                                                          const ModelAdjustment& adj,
                                                          const std::string& tex_name,
                                                          irr::video::SColor bg_col,
-                                                         irr::video::ITexture* existing_tex) {
+                                                         irr::video::ITexture* existing_tex,
+                                                         bool face_crop) {
     if (!m_driver || !m_smgr || !asset.valid || !asset.mesh) return existing_tex;
     if (!m_portrait_smgr) {
         m_portrait_smgr = m_smgr->createNewSceneManager(false);
@@ -1925,8 +1926,10 @@ irr::video::ITexture* GameWorld::capture_static_portrait(const SkinnedModelAsset
     const float cx = (rb.MinEdge.X + rb.MaxEdge.X) * 0.5f * sc;
     const float cz = (rb.MinEdge.Z + rb.MaxEdge.Z) * 0.5f * sc;
     const float w = std::max(0.3f, (rb.MaxEdge.X - rb.MinEdge.X) * sc);
-    const float focus_y = min_y + h * 0.72f;
-    const float dist = std::max(0.92f, std::max(h * 0.52f, w * 0.85f));
+    const float focus_y = min_y + h * (face_crop ? 0.84f : 0.72f);
+    const float dist = face_crop
+        ? std::max(0.62f, std::max(h * 0.34f, w * 0.68f))
+        : std::max(0.92f, std::max(h * 0.52f, w * 0.85f));
     if (m_portrait_cam) {
         m_portrait_cam->setPosition(irr::core::vector3df(cx + w * 0.06f, focus_y + h * 0.03f, rb.MaxEdge.Z * sc + dist));
         m_portrait_cam->setTarget(irr::core::vector3df(cx, focus_y, cz));
@@ -1950,7 +1953,8 @@ irr::video::ITexture* GameWorld::get_player_portrait_tex() {
             get_model_adjustment("necromancer"),
             "portrait_photo_player",
             irr::video::SColor(255, 16, 21, 34),
-            m_player_portrait_tex
+            m_player_portrait_tex,
+            true
         );
         m_player_portrait_dirty = false;
     }

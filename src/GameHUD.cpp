@@ -2992,7 +2992,9 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
 
     // Header
     draw_panel(make_rect(x0 + 12, y0 + 10, 44, 44), color_f(0.04f, 0.05f, 0.08f), color_f(0.86f, 0.68f, 0.26f), 2);
-    draw_icon(get_portrait_texture("necro"), make_rect(x0 + 15, y0 + 13, 38, 38));
+    irr::video::ITexture* inventory_portrait = m_world->get_player_portrait_tex();
+    if (!inventory_portrait) inventory_portrait = get_portrait_texture("necro");
+    draw_icon(inventory_portrait, make_rect(x0 + 15, y0 + 13, 38, 38));
     draw_panel(make_rect(x0 + 64, y0 + 14, w - 120, 36), color_f(0.09f, 0.11f, 0.16f, 0.96f), color_f(0.55f, 0.44f, 0.22f), 1);
     draw_text(m_font_18, "Персонаж и Инвентарь", make_rect(x0 + 64, y0 + 14, w - 120, 36), color_f(0.98f, 0.84f, 0.42f), true, true);
     make_button(make_rect(x0 + w - 62, y0 + 10, 48, 44), "X", color_f(0.98f, 0.16f, 0.16f),
@@ -3553,59 +3555,110 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
     draw_panel(win, color_f(0.048f, 0.060f, 0.098f, 0.97f), color_f(0.56f, 0.66f, 0.82f), 2);
     m_blocking_rects.push_back(win);
 
-    // Non-overlapping header: title left, drag hint centered, close button right.
     const irr::core::recti hdr_bar(x0 + 12, y0 + 8, x0 + w - 136, y0 + 42);
     draw_panel(hdr_bar, color_f(0.07f, 0.10f, 0.16f, 0.96f), color_f(0.36f, 0.52f, 0.70f), 1);
-    draw_text(m_font_18, "Книга умений", make_rect(x0 + 22, y0 + 11, 200, 28), color_f(0.92f, 0.95f, 1.0f), false, true);
+    draw_text(m_font_18, "Книга умений", make_rect(x0 + 22, y0 + 11, 200, 28), color_f(0.98f, 0.86f, 0.46f), false, true);
     draw_text(m_font_11, "ЛКМ: перетащить на панель · ПКМ: применить",
-              make_rect(x0 + 228, y0 + 14, 444, 22), color_f(0.68f, 0.80f, 0.92f), true, true);
+              make_rect(x0 + 228, y0 + 14, 444, 22), color_f(0.72f, 0.80f, 0.90f), true, true);
     make_button(make_rect(x0 + w - 128, y0 + 10, 116, 30), "Закрыть [" + key_short(m_keybinds.spellbook_win) + "]",
                 color_f(0.86f, 0.30f, 0.30f), [this]() { m_modal = HudModal::None; });
 
-    const irr::core::recti body(x0 + 12, y0 + 48, x0 + w - 12, y0 + h - 10);
-    draw_panel(body, color_f(0.032f, 0.044f, 0.076f, 0.95f), color_f(0.28f, 0.38f, 0.52f), 1);
+    const std::array<const char*, 4> category_titles = {
+        "Таланты некроманта", "Управление миньонами", "Рыбалка", "Скакуны"
+    };
+    const std::array<const char*, 4> category_descriptions = {
+        "Атакующие и поддерживающие способности некроманта",
+        "Призыв нежити, приказы и управление армией",
+        "Брёвенчатый плот, удочка и автоматическая ловля",
+        "Приобретённые ездовые животные"
+    };
+    const int tab_w = (w - 28 - 3 * 8) / 4;
+    for (int i = 0; i < 4; ++i) {
+        const bool selected = (m_spellbook_category == i);
+        const irr::core::recti tab = make_rect(x0 + 14 + i * (tab_w + 8), y0 + 56, tab_w, 32);
+        make_button(tab, category_titles[static_cast<size_t>(i)],
+                    selected ? color_f(0.99f, 0.84f, 0.42f) : color_f(0.66f, 0.74f, 0.84f),
+                    [this, i]() { m_spellbook_category = i; }, m_font_11, false,
+                    selected ? color_f(0.16f, 0.23f, 0.34f, 0.98f) : color_f(0.05f, 0.07f, 0.12f, 0.96f));
+    }
+
+    const irr::core::recti section = make_rect(x0 + 14, y0 + 94, w - 28, h - 106);
+    draw_panel(section, color_f(0.032f, 0.044f, 0.076f, 0.97f), color_f(0.48f, 0.40f, 0.24f), 2);
+    const int category = clamp_i(m_spellbook_category, 0, 3);
+    draw_text(m_font_11, category_descriptions[static_cast<size_t>(category)],
+              make_rect(section.UpperLeftCorner.X + 12, section.UpperLeftCorner.Y + 27, section.getWidth() - 24, 18),
+              color_f(0.68f, 0.78f, 0.88f), false, true);
 
     const auto& defs = action_defs();
     const auto& order = spellbook_order();
-    const int gap_x = 8, gap_y = 3;
-    const int cw = (body.getWidth() - 16 - gap_x) / 2;
-    const int ch = 42;
+    auto is_fish_skill = [](const std::string& id) {
+        return id == "fishing_rod" || id == "auto_fishing" || id == "summon_raft";
+    };
+    auto is_horse_skill = [](const std::string& id) {
+        return id == "mount_draft_horse" || id == "mount_skeleton_horse";
+    };
+    auto is_minion_skill = [](const std::string& id) {
+        return id == "auto_attack" || id == "attack_target" || id == "recall_sanctuary" ||
+               id == "summon_squad" || id == "summon_minion" || id == "summon_tank" ||
+               id == "summon_mage" || id == "summon_crossbow" || id == "summon_cavalry";
+    };
+    auto belongs_to_category = [&](const std::string& id) {
+        if (category == 1) return is_minion_skill(id);
+        if (category == 2) return is_fish_skill(id);
+        if (category == 3) return is_horse_skill(id);
+        return !is_minion_skill(id) && !is_fish_skill(id) && !is_horse_skill(id);
+    };
 
-    for (size_t i = 0; i < order.size(); ++i) {
-        const std::string& ab_id = order[i];
-        auto it = defs.find(ab_id);
-        if (it == defs.end()) continue;
-        const ActionAbilityDef& def = it->second;
+    std::vector<std::string> visible_order;
+    for (const std::string& id : order) {
+        if (belongs_to_category(id) && defs.find(id) != defs.end()) visible_order.push_back(id);
+    }
+    draw_text(m_font_14,
+              std::string(category_titles[static_cast<size_t>(category)]) + " · " + std::to_string(visible_order.size()),
+              make_rect(section.UpperLeftCorner.X + 12, section.UpperLeftCorner.Y + 7, section.getWidth() - 24, 20),
+              color_f(0.99f, 0.86f, 0.46f), false, true);
 
+    const int gap_x = 10, gap_y = 8;
+    const int cw = (section.getWidth() - 24 - gap_x) / 2;
+    const int ch = 68;
+    const int rows = static_cast<int>((visible_order.size() + 1) / 2);
+    const int content_h = rows > 0 ? rows * ch + (rows - 1) * gap_y : 0;
+    const int cards_region_y = section.UpperLeftCorner.Y + 50;
+    const int cards_region_h = section.getHeight() - 62;
+    const int cards_y = cards_region_y + std::max(0, (cards_region_h - content_h) / 2);
+
+    for (size_t i = 0; i < visible_order.size(); ++i) {
+        const std::string& ab_id = visible_order[i];
+        const ActionAbilityDef& def = defs.at(ab_id);
         const int col = static_cast<int>(i % 2);
         const int row = static_cast<int>(i / 2);
-        const int cx = body.UpperLeftCorner.X + 8 + col * (cw + gap_x);
-        const int cy = body.UpperLeftCorner.Y + 6 + row * (ch + gap_y);
+        const int cx = section.UpperLeftCorner.X + 12 + col * (cw + gap_x);
+        const int cy = cards_y + row * (ch + gap_y);
         const irr::core::recti card(cx, cy, cx + cw, cy + ch);
 
         const bool unlocked = m_world->is_ability_unlocked(ab_id);
-        const bool is_fish_skill = (ab_id == "fishing_rod" || ab_id == "auto_fishing" || ab_id == "summon_raft");
-        const bool is_horse_skill = (ab_id == "mount_draft_horse" || ab_id == "mount_skeleton_horse");
+        const bool fish_skill = is_fish_skill(ab_id);
+        const bool horse_skill = is_horse_skill(ab_id);
         const bool hov = pt_in_rect(m_mouse_x, m_mouse_y, card);
         const irr::video::SColor bd = unlocked ? (hov ? lighten_col(def.color, 0.25f) : def.color) : color_f(0.28f, 0.32f, 0.40f);
         const irr::video::SColor bg = unlocked ? (hov ? color_f(0.09f, 0.13f, 0.21f, 0.98f) : color_f(0.06f, 0.09f, 0.15f, 0.96f))
                                                : color_f(0.04f, 0.05f, 0.08f, 0.88f);
         draw_panel(card, bg, bd, hov ? 2 : 1, hov && unlocked);
 
-        // Crisp framed ability icon (inspired by clean two-column spellbook mockup)
-        const irr::core::recti icon_box(cx + 6, cy + 4, cx + 40, cy + 38);
-        draw_panel(icon_box, color_f(0.03f, 0.04f, 0.07f, 0.95f), unlocked ? def.color : color_f(0.28f, 0.30f, 0.36f), 1, unlocked);
+        const irr::core::recti icon_box(cx + 7, cy + 8, cx + 59, cy + 60);
+        draw_panel(icon_box, color_f(0.03f, 0.04f, 0.07f, 0.95f),
+                   unlocked ? def.color : color_f(0.28f, 0.30f, 0.36f), 1, unlocked);
         const irr::video::SColor icon_tint = unlocked ? irr::video::SColor(255, 255, 255, 255) : irr::video::SColor(170, 105, 110, 125);
-        draw_icon(get_ability_icon(ab_id, def.color), make_rect(cx + 8, cy + 6, 30, 30), icon_tint);
+        draw_icon(get_ability_icon(ab_id, def.color), make_rect(cx + 11, cy + 12, 44, 44), icon_tint);
 
-        const irr::core::recti title_r(cx + 47, cy + 3, cx + cw - 110, cy + 20);
+        const irr::core::recti title_r(cx + 68, cy + 7, cx + cw - 130, cy + 29);
         draw_text(m_font_14, truncate_utf8_px(m_font_14, def.full_name, title_r.getWidth()),
                   title_r, unlocked ? lighten_col(def.color, 0.28f) : color_f(0.60f, 0.64f, 0.72f), false, true, true, &title_r);
 
         std::string badge;
         irr::video::SColor bcol = color_f(0.38f, 0.82f, 1.0f);
         if (!unlocked) {
-            badge = is_horse_skill ? "У Конюха" : (is_fish_skill ? "У Рыболова" : "В талантах");
+            badge = horse_skill ? "У Конюха" : (fish_skill ? "У Рыболова" : "В талантах");
             bcol = color_f(0.92f, 0.44f, 0.44f);
         } else if (ab_id == "auto_attack") {
             badge = m_world->is_auto_attack_enabled() ? "АВТО: ВКЛ" : "АВТО: ВЫКЛ";
@@ -3613,7 +3666,7 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
         } else if (ab_id == "summon_raft") {
             badge = m_world->is_on_raft() ? "НА ПЛОТУ" : "Готово";
             bcol = m_world->is_on_raft() ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.34f, 0.90f, 0.62f);
-        } else if (is_horse_skill) {
+        } else if (horse_skill) {
             const std::string want_id = (ab_id == "mount_skeleton_horse") ? "skeleton" : "draft";
             const bool riding_this = (m_world->is_mounted() || m_world->is_mount_transition()) &&
                                      m_world->get_active_mount_id() == want_id;
@@ -3631,11 +3684,12 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
             badge = "Доступно";
             bcol = color_f(0.34f, 0.90f, 0.62f);
         }
-        const irr::core::recti badge_r(cx + cw - 106, cy + 4, cx + cw - 8, cy + 20);
-        draw_panel(badge_r, color_f(0.03f, 0.05f, 0.09f, 0.85f), color_f(bcol.getRed() / 255.0f, bcol.getGreen() / 255.0f, bcol.getBlue() / 255.0f, 0.55f), 1, true);
+        const irr::core::recti badge_r(cx + cw - 122, cy + 8, cx + cw - 8, cy + 29);
+        draw_panel(badge_r, color_f(0.03f, 0.05f, 0.09f, 0.85f),
+                   color_f(bcol.getRed() / 255.0f, bcol.getGreen() / 255.0f, bcol.getBlue() / 255.0f, 0.55f), 1, true);
         draw_text(m_font_11, badge, badge_r, bcol, true, true, true, &badge_r);
 
-        const irr::core::recti desc_r(cx + 47, cy + 22, cx + cw - 8, cy + 38);
+        const irr::core::recti desc_r(cx + 68, cy + 34, cx + cw - 8, cy + 59);
         draw_text(m_font_11, truncate_utf8_px(m_font_11, def.desc, desc_r.getWidth()),
                   desc_r, unlocked ? color_f(0.80f, 0.86f, 0.93f) : color_f(0.54f, 0.58f, 0.66f), false, true, true, &desc_r);
 
@@ -3651,18 +3705,22 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
             [this, ab_id]() {
                 if (m_world) m_world->trigger_ability(ab_id);
             },
-            [this, def, unlocked, is_fish_skill, is_horse_skill]() {
+            [this, def, unlocked, fish_skill, horse_skill]() {
                 set_ability_tooltip(def);
                 m_tooltip.hint = unlocked
                     ? "Перетащите ЛКМ на слот панели действий · ПКМ — применить"
-                    : (is_horse_skill
+                    : (horse_skill
                         ? "Купите у Конюха в Святилище (10 зол.) · можно вынести на панель заранее"
-                        : (is_fish_skill
+                        : (fish_skill
                             ? "Изучите у Старого Рыболова в Святилище · можно вынести на панель заранее"
                             : "Откройте умение в окне Талантов [N] · можно вынести на панель заранее"));
             }
         });
     }
+
+    draw_text(m_font_11, std::to_string(visible_order.size()) + " умений в разделе",
+              make_rect(section.UpperLeftCorner.X + 12, section.LowerRightCorner.Y - 20, 220, 14),
+              color_f(0.66f, 0.78f, 0.88f), false, true);
 }
 
 namespace {

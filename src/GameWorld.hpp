@@ -851,7 +851,8 @@ private:
                                                   const ModelAdjustment& adj,
                                                   const std::string& tex_name,
                                                   irr::video::SColor bg_col,
-                                                  irr::video::ITexture* existing_tex);
+                                                  irr::video::ITexture* existing_tex,
+                                                  bool face_crop = false);
     irr::video::ITexture* m_rtt_tex = nullptr;
     irr::scene::ISceneManager* m_rtt_smgr = nullptr;
     irr::scene::IAnimatedMeshSceneNode* m_rtt_necro = nullptr;
