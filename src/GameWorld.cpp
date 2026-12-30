@@ -6194,6 +6194,10 @@ std::vector<std::string> GameWorld::get_model_animation_clips(const std::string&
         if (action == "idle" && contains_any(name, {"attack", "walk", "run", "death", "spawn", "jump"})) continue;
         result.push_back(name);
     }
+    if (result.empty()) {
+        const auto source = asset->clip_source_names.find(action);
+        if (source != asset->clip_source_names.end()) result.push_back(source->second);
+    }
     return result;
 }
 
