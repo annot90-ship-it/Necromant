@@ -1,6 +1,7 @@
 ## Актуальный этап v1.0.52 — индивидуальные действия анимации (2026-12-31)
 
 - Эталон: исходный HEAD b0b751e887e753519d5d0cf37a7fbb8e08607435 / VERSION 1.0.51; backup/reference-v1.0.51-before-animation-controls-20261231.
+- Текущий main HEAD после реализации и документации: 567ccff5f87f3067b86b1c0164d16902c05e4e8e.
 - Реализовано: action-specific picker в src/GameWorld.cpp + src/GameHUD.cpp; рядом с каждым действием кнопка Вкл/Выкл; Сброс очищает custom clip и включает действие; текущие defaults не менялись.
 - Disabled состояния хранятся в model_animation_enabled.ini по model ID + action. Если действие выключено, player/minion/enemy playback заменяет его на idle (если idle включён), а отключённый idle пропускает.
 - Исключены из новых toggles horse_draft, horse_skeleton, skeleton_cavalry. Модели лошадей и всадника, horse clips/mapping/resources не менялись. Для них action overload отдаёт старый полный список клипов.
