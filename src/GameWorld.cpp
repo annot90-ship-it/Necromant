@@ -4396,7 +4396,9 @@ void GameWorld::play_player_clip(const std::string& clip, float speed_scale, boo
         const auto raw = m_necro_asset.clips.find("@" + selection->second);
         if (raw != m_necro_asset.clips.end()) { selected_range = raw->second; selected_range.loop = it->second.loop; }
     }
-    if (force || m_player_cur_clip != resolved_clip) {
+    if (force || m_player_cur_clip != resolved_clip ||
+        m_player_anim->getStartFrame() != static_cast<irr::s32>(selected_range.start_frame) ||
+        m_player_anim->getEndFrame() != static_cast<irr::s32>(selected_range.end_frame)) {
         m_player_cur_clip = resolved_clip;
         m_player_anim->setFrameLoop(static_cast<irr::s32>(selected_range.start_frame), static_cast<irr::s32>(selected_range.end_frame));
         m_player_anim->setLoopMode(selected_range.loop);
@@ -4425,7 +4427,9 @@ void GameWorld::play_minion_clip(MinionUnit& u, const std::string& clip, float s
         const auto raw = it_ma->second.clips.find("@" + selection->second);
         if (raw != it_ma->second.clips.end()) { selected_range = raw->second; selected_range.loop = it->second.loop; }
     }
-    if (force || u.cur_clip != resolved_clip) {
+    if (force || u.cur_clip != resolved_clip ||
+        u.anim_node->getStartFrame() != static_cast<irr::s32>(selected_range.start_frame) ||
+        u.anim_node->getEndFrame() != static_cast<irr::s32>(selected_range.end_frame)) {
         u.cur_clip = resolved_clip;
         u.anim_node->setFrameLoop(static_cast<irr::s32>(selected_range.start_frame), static_cast<irr::s32>(selected_range.end_frame));
         u.anim_node->setLoopMode(selected_range.loop);
@@ -4454,7 +4458,9 @@ void GameWorld::play_enemy_clip(EnemyUnit& e, const std::string& clip, float spe
         const auto raw = it_ma->second.clips.find("@" + selection->second);
         if (raw != it_ma->second.clips.end()) { selected_range = raw->second; selected_range.loop = it->second.loop; }
     }
-    if (force || e.cur_clip != resolved_clip) {
+    if (force || e.cur_clip != resolved_clip ||
+        e.anim_node->getStartFrame() != static_cast<irr::s32>(selected_range.start_frame) ||
+        e.anim_node->getEndFrame() != static_cast<irr::s32>(selected_range.end_frame)) {
         e.cur_clip = resolved_clip;
         e.anim_node->setFrameLoop(static_cast<irr::s32>(selected_range.start_frame), static_cast<irr::s32>(selected_range.end_frame));
         e.anim_node->setLoopMode(selected_range.loop);
@@ -6191,6 +6197,8 @@ std::vector<std::string> GameWorld::get_model_animation_clips(const std::string&
     std::vector<std::string> result;
     for (const auto& name : asset->animation_names) {
         if (!contains_any(name, keys)) continue;
+        const auto raw_clip = asset->clips.find("@" + name);
+        if (raw_clip == asset->clips.end() || !raw_clip->second.valid) continue;
         if (action == "walk" && contains_any(name, {"running", "run", "_b", "alt"})) continue;
         if (action == "attack" && contains_any(name, {"ranged", "shoot", "bow", "thrust", "attack2"})) continue;
         if (action == "attack2" && contains_any(name, {"ranged", "shoot", "bow"})) continue;
@@ -6199,7 +6207,10 @@ std::vector<std::string> GameWorld::get_model_animation_clips(const std::string&
     }
     if (result.empty()) {
         const auto source = asset->clip_source_names.find(action);
-        if (source != asset->clip_source_names.end()) result.push_back(source->second);
+        if (source != asset->clip_source_names.end()) {
+            const auto raw_clip = asset->clips.find("@" + source->second);
+            if (raw_clip != asset->clips.end() && raw_clip->second.valid) result.push_back(source->second);
+        }
     }
     return result;
 }
@@ -6241,8 +6252,10 @@ std::string GameWorld::get_model_animation_selection(const std::string& model_id
     if (!asset || !asset->valid) return {};
     const std::string key = model_id + "\n" + action;
     const auto selected = m_model_animation_selections.find(key);
-    if (selected != m_model_animation_selections.end() &&
-        std::find(asset->animation_names.begin(), asset->animation_names.end(), selected->second) != asset->animation_names.end()) return selected->second;
+    if (selected != m_model_animation_selections.end()) {
+        const auto raw_clip = asset->clips.find("@" + selected->second);
+        if (raw_clip != asset->clips.end() && raw_clip->second.valid) return selected->second;
+    }
     const auto source = asset->clip_source_names.find(action);
     return source != asset->clip_source_names.end() ? source->second : std::string{};
 }
@@ -6250,8 +6263,10 @@ std::string GameWorld::get_model_animation_selection(const std::string& model_id
 void GameWorld::set_model_animation_selection(const std::string& model_id, const std::string& action, const std::string& clip_name) {
     const SkinnedModelAsset* asset = find_model_asset(model_id);
     if (!asset || !asset->valid || asset->clips.find(action) == asset->clips.end()) return;
-    if (!clip_name.empty() &&
-        std::find(asset->animation_names.begin(), asset->animation_names.end(), clip_name) == asset->animation_names.end()) return;
+    if (!clip_name.empty()) {
+        const auto raw_clip = asset->clips.find("@" + clip_name);
+        if (raw_clip == asset->clips.end() || !raw_clip->second.valid) return;
+    }
     const std::string key = model_id + "\n" + action;
     if (clip_name.empty()) m_model_animation_selections.erase(key);
     else m_model_animation_selections[key] = clip_name;

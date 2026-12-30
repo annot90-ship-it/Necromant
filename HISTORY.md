@@ -1,3 +1,15 @@
+## Этап v1.0.53 — точное применение выбранного клипа анимации (2026-12-31)
+
+- Репозиторий: annot90-ship-it/Necromant, ветка main. База: HEAD 72378defbe6c1c0b783d8295af3ef7876756722f, VERSION 1.0.52.
+- Перед изменениями создана резервная ветка: backup/v1.0.52-before-run-clip-apply-fix-20261231.
+- В src/GameWorld.cpp: список клипов теперь включает только имена с реально существующим валидным raw-диапазоном кадров (@<имя>); сохранение и отображение выбора также проверяют этот диапазон. В play_player_clip/play_minion_clip/play_enemy_clip фактический диапазон getStartFrame()/getEndFrame() сверяется с выбранным диапазоном; несовпадение принудительно применяет выбранный клип даже если логическое действие не изменилось.
+- Исходные назначения не менялись: run по умолчанию остаётся MovementBasic_Running_B. Ручной выбор MovementBasic_Running_A остаётся отдельным значением по ключу model ID + action. GLB/FBX, скорость передвижения, условия walk/run, бой, cavalry и horse не изменялись.
+- Изменены: src/GameWorld.cpp, VERSION (1.0.53), README.md, PROMPT.md, HISTORY.md, NEXT_AI.md.
+- Статическая проверка diff и совместимости API Irrlicht 1.8.5: getStartFrame()/getEndFrame() присутствуют в IAnimatedMeshSceneNode. Windows x64 Actions запущен после commit; результат будет записан после завершения. In-game проверка на ПК пользователя не выполнялась.
+- Следующий шаг: проверить Windows x64 Actions и artifact v1.0.53, затем пользовательский тест танка: default B, выбрать A, убедиться, что A проигрывается; переключить обратно B и проверить, что выбор сохраняется после перезапуска.
+
+---
+
 ## Поправка к v1.0.52 — ошибка компиляции и исправление (2026-12-31)
 
 - Windows x64 Actions run #100 (52842478453) завершился failure на Compile: в play_player_clip/play_minion_clip/play_enemy_clip параметр const std::string& clip ошибочно изменялся при disabled fallback (C2678).
