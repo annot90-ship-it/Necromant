@@ -356,6 +356,9 @@ public:
     void set_model_adjustment(const std::string& model_id, const ModelAdjustment& next);
     std::vector<std::string> get_model_animation_actions(const std::string& model_id) const;
     std::vector<std::string> get_model_animation_clips(const std::string& model_id) const;
+    std::vector<std::string> get_model_animation_clips(const std::string& model_id, const std::string& action) const;
+    bool get_model_animation_enabled(const std::string& model_id, const std::string& action) const;
+    void set_model_animation_enabled(const std::string& model_id, const std::string& action, bool enabled);
     std::string get_model_animation_selection(const std::string& model_id, const std::string& action) const;
     void set_model_animation_selection(const std::string& model_id, const std::string& action, const std::string& clip_name);
     bool replace_model_file(const std::string& model_id, const std::string& path);
@@ -762,6 +765,7 @@ private:
     std::unordered_map<std::string, ModelAdjustment> m_model_adjustments;
     std::unordered_map<std::string, std::string> m_model_paths;
     std::unordered_map<std::string, std::string> m_model_animation_selections;
+    std::unordered_map<std::string, bool> m_model_animation_enabled;
     std::unordered_map<std::string, Item> m_equipped_gear;
     std::array<Item, 8> m_bag_slots;
     std::vector<Item> m_inventory;
