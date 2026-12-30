@@ -90,6 +90,7 @@ float compute_swim_root_y(float x,
 }
 
 constexpr float SKELETON_UNIFORM_HEIGHT = 2.0f;
+constexpr float CAVALRY_UNIFORM_HEIGHT = 2.85f;
 
 irr::core::vector3df compose_model_rotation(float facing_yaw_deg,
                                             const SkinnedModelAsset& asset,
@@ -218,6 +219,11 @@ std::vector<SquadSlotSpec> build_formation_slots(const SquadCaps& caps) {
     for (int i = 0; i < caps.mage; ++i) {
         const float spread = (caps.mage == 1) ? 0.0f : (static_cast<float>(i) - static_cast<float>(caps.mage - 1) * 0.5f);
         slots.push_back({"mage", spread * 1.55f, -4.75f - std::fabs(spread) * 0.25f});
+    }
+    for (int i = 0; i < caps.cavalry; ++i) {
+        const float side = (i % 2 == 0) ? -1.0f : 1.0f;
+        const int row = i / 2;
+        slots.push_back({"cavalry", side * (3.85f + static_cast<float>(row) * 1.65f), 0.75f - static_cast<float>(row) * 2.15f});
     }
     return slots;
 }
@@ -1701,6 +1707,7 @@ void GameWorld::create_player() {
         m_minion_assets["mage"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Mage.glb", ModelLoader::skeleton_clips());
     }
     m_minion_assets["crossbow"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Crossbowman.glb", ModelLoader::skeleton_clips());
+    m_minion_assets["cavalry"] = m_loader.load_skinned_gltf("assets/models/Skeleton_Cavalry_Rapier.glb", ModelLoader::cavalry_clips(), true);
 
     m_player_pos.set(0.0f, effective_ground_y(0.0f, 0.0f), 0.0f);
     m_cam_yaw = 0.0f;
@@ -3441,7 +3448,9 @@ void GameWorld::update_minions(float delta) {
                     } else if (u.pos.getDistanceFrom(tgt.pos) <= u.attack_range + 1.35f) {
                         damage_enemy(u.pending_target_idx, eff_hit, 1, m_crit);
                         if (m_audio) {
-                            const std::string sound_key = (u.unit_type == "tank") ? "skeleton_tank.melee" : "skeleton_minion.melee";
+                            const std::string sound_key = (u.unit_type == "tank")
+                                ? "skeleton_tank.melee"
+                                : ((u.unit_type == "cavalry") ? "skeleton_cavalry.melee" : "skeleton_minion.melee");
                             if (!m_audio->play_custom_sound(sound_key)) m_audio->play_minion_hit(false);
                         }
                         float total_dealt = eff_hit;
@@ -3807,11 +3816,13 @@ void GameWorld::update_minions(float delta) {
         }
         const bool has_requested_clip = u_asset.valid && u_asset.clips.count(requested_clip) > 0;
         if (u.anim_node) {
-            if (melee_swing_active && (u.unit_type == "minion" || u.unit_type == "tank")) {
-                // Minion and tank strikes are authored clips; keep the frame in step with the gameplay swing timer.
+            if (melee_swing_active && (u.unit_type == "minion" || u.unit_type == "tank" || u.unit_type == "cavalry")) {
+                // Minion, tank, and cavalry strikes are authored clips; keep the frame in step with the gameplay swing timer.
                 u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y + swim_bob, 0.0f));
                 if (u.swim_joint_active) clear_swim_bone_pose(u.anim_node, u.swim_joint_active);
-                const std::string strike = (u.attack_combo_step & 1) ? "attack2" : "attack";
+                const std::string strike = (u.unit_type == "cavalry")
+                    ? "attack"
+                    : ((u.attack_combo_step & 1) ? "attack2" : "attack");
                 play_minion_clip(u, strike, 0.0f);
                 const auto strike_it = u_asset.clips.find(strike);
                 if (strike_it != u_asset.clips.end()) {
@@ -4607,6 +4618,7 @@ bool GameWorld::is_ability_unlocked(const std::string& id) const {
     if (id == "summon_tank") return compute_squad_caps().tank > 0;
     if (id == "summon_mage") return compute_squad_caps().mage > 0;
     if (id == "summon_crossbow") return compute_squad_caps().crossbow > 0;
+    if (id == "summon_cavalry") return compute_squad_caps().cavalry > 0;
     if (id == "fishing_rod" || id == "auto_fishing") return m_learned_fishing;
     if (id == "summon_raft") return m_learned_raft;
     if (id == "mount_draft_horse") return m_learned_draft_horse;
@@ -4855,6 +4867,7 @@ void GameWorld::trigger_ability(const std::string& ability_id) {
     else if (ability_id == "summon_tank") summon_unit_type("tank", true);
     else if (ability_id == "summon_mage") summon_unit_type("mage", true);
     else if (ability_id == "summon_crossbow") summon_unit_type("crossbow", true);
+    else if (ability_id == "summon_cavalry") summon_unit_type("cavalry", true);
     else if (ability_id == "summon_squad") summon_squad();
     else if (ability_id == "blue_skull") cast_skull();
     else if (ability_id == "bone_blast") cast_bone_blast();
@@ -4886,16 +4899,22 @@ void GameWorld::trigger_ability(const std::string& ability_id) {
 SquadCaps GameWorld::compute_squad_caps() const {
     const GearBonuses gear = LootSystem::compute_gear_bonuses(m_equipped_gear);
     SquadCaps c;
-    c.tank = std::min(2, get_talent_rank("tank_ranks"));
-    c.crossbow = std::min(5, get_talent_rank("crossbow_ranks"));
-    c.mage = std::min(5, get_talent_rank("mage_ranks"));
+    c.tank = std::min(MAX_ARMY, std::min(2, get_talent_rank("tank_ranks")) + gear.max_tanks);
+    c.crossbow = std::min(MAX_ARMY, std::min(5, get_talent_rank("crossbow_ranks")) + gear.max_crossbow);
+    c.mage = std::min(MAX_ARMY, std::min(5, get_talent_rank("mage_ranks")) + gear.max_mages);
+    c.cavalry = std::min(MAX_ARMY, std::min(4, get_talent_rank("cavalry_ranks")) + gear.max_cavalry);
     const int m_rank = get_talent_rank("minion_ranks");
     const int base_minions = (m_rank == 0) ? 1 : (2 + m_rank);
     const int legion_bonus = (get_talent_rank("legion") > 0) ? 2 : 0;
     const int triad_bonus = m_syn_triad ? 1 : 0;
-    const int non_minion = c.tank + c.crossbow + c.mage;
-    c.minion = std::min(base_minions + legion_bonus + triad_bonus + gear.max_minions, std::max(0, MAX_ARMY - non_minion));
-    c.total = std::min(MAX_ARMY, non_minion + c.minion);
+    // Clamp non-minion caps safely if stacked gear pushes total above MAX_ARMY (25)
+    int rem = MAX_ARMY;
+    c.tank = std::min(c.tank, rem); rem -= c.tank;
+    c.cavalry = std::min(c.cavalry, rem); rem -= c.cavalry;
+    c.crossbow = std::min(c.crossbow, rem); rem -= c.crossbow;
+    c.mage = std::min(c.mage, rem); rem -= c.mage;
+    c.minion = std::min(base_minions + legion_bonus + triad_bonus + gear.max_minions, std::max(0, rem));
+    c.total = std::min(MAX_ARMY, c.tank + c.cavalry + c.crossbow + c.mage + c.minion);
     return c;
 }
 
@@ -4932,6 +4951,8 @@ static void configure_minion_stats(MinionUnit& u, float hp_mult, float dmg_mult,
     } else if (u.unit_type == "crossbow") {
         base_hp = 130.0f; base_dmg = 26.0f; u.attack_range = 13.0f; u.attack_interval = 1.05f;
         if (syn_army_magic) extra_ranged = 1.20f;
+    } else if (u.unit_type == "cavalry") {
+        base_hp = 265.0f; base_dmg = 44.0f; u.attack_range = 3.4f; u.attack_interval = 1.15f;
     } else {
         u.attack_range = 2.1f; u.attack_interval = 1.25f;
     }
@@ -4951,6 +4972,7 @@ void GameWorld::reconcile_squad_caps() {
     m_known_tanks = clampi(m_known_tanks, 0, caps.tank);
     m_known_crossbows = clampi(m_known_crossbows, 0, caps.crossbow);
     m_known_mages = clampi(m_known_mages, 0, caps.mage);
+    m_known_cavalry = clampi(m_known_cavalry, 0, caps.cavalry);
 
     const auto slots = build_formation_slots(caps);
     const float hp_m = minion_hp_mult();
@@ -4996,6 +5018,7 @@ void GameWorld::summon_squad() {
     m_known_tanks = clampi(m_known_tanks, 0, caps.tank);
     m_known_crossbows = clampi(m_known_crossbows, 0, caps.crossbow);
     m_known_mages = clampi(m_known_mages, 0, caps.mage);
+    m_known_cavalry = clampi(m_known_cavalry, 0, caps.cavalry);
 
     const auto slots = build_formation_slots(caps);
     const float hp_m = minion_hp_mult();
@@ -5007,6 +5030,7 @@ void GameWorld::summon_squad() {
         if (kind == "tank") return m_known_tanks;
         if (kind == "crossbow") return m_known_crossbows;
         if (kind == "mage") return m_known_mages;
+        if (kind == "cavalry") return m_known_cavalry;
         return m_known_minions;
     };
 
@@ -5050,7 +5074,7 @@ void GameWorld::summon_squad() {
                 if (it_ma != m_minion_assets.end() && it_ma->second.valid) {
                     u.anim_node = m_smgr->addAnimatedMeshSceneNode(it_ma->second.mesh, u.root);
                     if (u.anim_node) {
-                        const float desired_h = SKELETON_UNIFORM_HEIGHT;
+                        const float desired_h = (u.unit_type == "cavalry") ? CAVALRY_UNIFORM_HEIGHT : SKELETON_UNIFORM_HEIGHT;
                         const std::string model_id = "skeleton_" + u.unit_type;
                         const ModelAdjustment adj = get_model_adjustment(model_id);
                         u.base_scale = (desired_h / std::max(0.05f, it_ma->second.height)) * adj.scale;
@@ -5060,15 +5084,18 @@ void GameWorld::summon_squad() {
                         u.anim_node->setScale(irr::core::vector3df(u.base_scale));
                         u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y, 0.0f));
                         u.anim_node->setRotation(compose_model_rotation(u.model_yaw * (180.0f / PI_F) + 180.0f, it_ma->second, adj));
-                        u.action_lock_timer = 0.55f;
+                        u.action_lock_timer = (u.unit_type == "cavalry") ? 1.15f : 0.55f;
                         play_minion_clip(u, "spawn", 1.0f, true);
                     }
                 }
                 const irr::video::SColor rc = (sl.kind == "tank")
                     ? color_f(0.22f, 0.74f, 0.97f, 0.72f)
                     : ((sl.kind == "mage") ? color_f(0.75f, 0.52f, 0.99f, 0.72f)
-                    : ((sl.kind == "crossbow") ? color_f(0.20f, 0.83f, 0.60f, 0.72f) : color_f(0.18f, 0.83f, 0.75f, 0.65f)));
-                irr::scene::IMesh* rm = create_torus_mesh(0.40f, 0.46f, 14, 5, rc, true);
+                    : ((sl.kind == "crossbow") ? color_f(0.20f, 0.83f, 0.60f, 0.72f)
+                    : ((sl.kind == "cavalry") ? color_f(0.95f, 0.36f, 0.42f, 0.78f) : color_f(0.18f, 0.83f, 0.75f, 0.65f))));
+                const float r_in = (sl.kind == "cavalry") ? 0.95f : 0.40f;
+                const float r_out = (sl.kind == "cavalry") ? 1.08f : 0.46f;
+                irr::scene::IMesh* rm = create_torus_mesh(r_in, r_out, 14, 5, rc, true);
                 u.ring_node = m_smgr->addMeshSceneNode(rm, u.root);
                 rm->drop();
                 if (u.ring_node) {
@@ -5105,7 +5132,10 @@ void GameWorld::summon_unit_type(const std::string& kind, bool consume_mana) {
         return;
     }
     const SquadCaps caps = compute_squad_caps();
-    const int cap_for_kind = (kind == "tank") ? caps.tank : ((kind == "mage") ? caps.mage : ((kind == "crossbow") ? caps.crossbow : caps.minion));
+    const int cap_for_kind = (kind == "tank") ? caps.tank
+        : ((kind == "mage") ? caps.mage
+        : ((kind == "crossbow") ? caps.crossbow
+        : ((kind == "cavalry") ? caps.cavalry : caps.minion)));
     if (cap_for_kind <= 0) {
         push_toast("Откройте этот тип войск в окне талантов [N]!");
         return;
@@ -5121,7 +5151,8 @@ void GameWorld::summon_unit_type(const std::string& kind, bool consume_mana) {
     }
 
     if (consume_mana) {
-        const float cost = (kind == "tank") ? 18.0f : ((kind == "mage" || kind == "crossbow") ? 16.0f : 12.0f);
+        const float cost = (kind == "cavalry") ? 22.0f
+            : ((kind == "tank") ? 18.0f : ((kind == "mage" || kind == "crossbow") ? 16.0f : 12.0f));
         if (!spend_mana(cost)) return;
         m_action_lock_timer = 0.42f;
         play_player_clip("spell", 1.35f, true);
@@ -5169,7 +5200,7 @@ void GameWorld::summon_unit_type(const std::string& kind, bool consume_mana) {
             if (it_ma != m_minion_assets.end() && it_ma->second.valid) {
                 u.anim_node = m_smgr->addAnimatedMeshSceneNode(it_ma->second.mesh, u.root);
                 if (u.anim_node) {
-                    const float desired_h = SKELETON_UNIFORM_HEIGHT;
+                    const float desired_h = (u.unit_type == "cavalry") ? CAVALRY_UNIFORM_HEIGHT : SKELETON_UNIFORM_HEIGHT;
                     const std::string model_id = "skeleton_" + u.unit_type;
                     const ModelAdjustment adj = get_model_adjustment(model_id);
                     u.base_scale = (desired_h / std::max(0.05f, it_ma->second.height)) * adj.scale;
@@ -5179,15 +5210,18 @@ void GameWorld::summon_unit_type(const std::string& kind, bool consume_mana) {
                     u.anim_node->setScale(irr::core::vector3df(u.base_scale));
                     u.anim_node->setPosition(irr::core::vector3df(0.0f, u.base_y, 0.0f));
                     u.anim_node->setRotation(compose_model_rotation(u.model_yaw * (180.0f / PI_F) + 180.0f, it_ma->second, adj));
-                    u.action_lock_timer = 0.55f;
+                    u.action_lock_timer = (u.unit_type == "cavalry") ? 1.15f : 0.55f;
                     play_minion_clip(u, "spawn", 1.0f, true);
                 }
             }
             const irr::video::SColor rc = (kind == "tank")
                 ? color_f(0.22f, 0.74f, 0.97f, 0.72f)
                 : ((kind == "mage") ? color_f(0.75f, 0.52f, 0.99f, 0.72f)
-                : ((kind == "crossbow") ? color_f(0.20f, 0.83f, 0.60f, 0.72f) : color_f(0.18f, 0.83f, 0.75f, 0.65f)));
-            irr::scene::IMesh* rm = create_torus_mesh(0.40f, 0.46f, 14, 5, rc, true);
+                : ((kind == "crossbow") ? color_f(0.20f, 0.83f, 0.60f, 0.72f)
+                : ((kind == "cavalry") ? color_f(0.95f, 0.36f, 0.42f, 0.78f) : color_f(0.18f, 0.83f, 0.75f, 0.65f))));
+            const float r_in = (kind == "cavalry") ? 0.95f : 0.40f;
+            const float r_out = (kind == "cavalry") ? 1.08f : 0.46f;
+            irr::scene::IMesh* rm = create_torus_mesh(r_in, r_out, 14, 5, rc, true);
             u.ring_node = m_smgr->addMeshSceneNode(rm, u.root);
             rm->drop();
             if (u.ring_node) {
@@ -5202,6 +5236,7 @@ void GameWorld::summon_unit_type(const std::string& kind, bool consume_mana) {
     if (kind == "tank") m_known_tanks = clampi(std::max(m_known_tanks, new_alive), 0, cap_for_kind);
     else if (kind == "crossbow") m_known_crossbows = clampi(std::max(m_known_crossbows, new_alive), 0, cap_for_kind);
     else if (kind == "mage") m_known_mages = clampi(std::max(m_known_mages, new_alive), 0, cap_for_kind);
+    else if (kind == "cavalry") m_known_cavalry = clampi(std::max(m_known_cavalry, new_alive), 0, cap_for_kind);
     else m_known_minions = clampi(std::max(m_known_minions, new_alive), 1, cap_for_kind);
 }
 
@@ -5328,7 +5363,7 @@ void GameWorld::apply_player_stats(bool restore_full) {
     m_stats.spell_power = m_spell_power;
     m_stats.armor = armor_val;
     m_stats.crit_pct = static_cast<int>(std::lround(m_spell_crit_chance * 100.0f));
-    m_stats.max_minions_bonus = gear.max_minions;
+    m_stats.max_minions_bonus = gear.max_minions + gear.max_tanks + gear.max_crossbow + gear.max_mages + gear.max_cavalry;
     const float staff_imbue_mult = 1.0f + static_cast<float>(imbue_rank) * 0.14f;
     m_staff_attack_damage = std::max(6, static_cast<int>(std::lround(
         (6.0f + static_cast<float>(lvl_bonus) * 2.0f + static_cast<float>(gear.attack_damage)) * sp_scroll * staff_imbue_mult * sp_shield_syn
@@ -6183,7 +6218,7 @@ void GameWorld::set_model_adjustment(const std::string& model_id, const ModelAdj
         if (asset_it == m_minion_assets.end() || !asset_it->second.valid) return;
         for (auto& u : m_minions) {
             if (u.unit_type != kind || !u.anim_node) continue;
-            const float desired_h = SKELETON_UNIFORM_HEIGHT;
+            const float desired_h = (kind == "cavalry") ? CAVALRY_UNIFORM_HEIGHT : SKELETON_UNIFORM_HEIGHT;
             u.base_scale = (desired_h / std::max(0.05f, asset_it->second.height)) * adj.scale;
             u.base_y = model_ground_offset(asset_it->second, u.base_scale, adj) + adj.ground_offset;
             u.anim_node->setScale(irr::core::vector3df(u.base_scale));
@@ -6271,14 +6306,15 @@ bool GameWorld::replace_model_file(const std::string& model_id, const std::strin
         const std::string kind = asset_id.substr(9);
         auto old_it = m_minion_assets.find(kind);
         irr::scene::ISkinnedMesh* old_mesh = (old_it != m_minion_assets.end()) ? old_it->second.mesh : nullptr;
-        SkinnedModelAsset fresh = load_asset(color_f(0.82f, 0.84f, 0.88f), ModelLoader::skeleton_clips());
+        SkinnedModelAsset fresh = load_asset(color_f(0.82f, 0.84f, 0.88f),
+            (kind == "cavalry") ? ModelLoader::cavalry_clips() : ModelLoader::skeleton_clips());
         if (!fresh.valid) return false;
         m_minion_assets[kind] = fresh;
         const ModelAdjustment adj = get_model_adjustment(asset_id);
         for (auto& u : m_minions) {
             if (u.unit_type != kind || !u.anim_node) continue;
             u.anim_node->setMesh(fresh.mesh);
-            const float desired_h = SKELETON_UNIFORM_HEIGHT;
+            const float desired_h = (kind == "cavalry") ? CAVALRY_UNIFORM_HEIGHT : SKELETON_UNIFORM_HEIGHT;
             u.base_scale = (desired_h / std::max(0.05f, fresh.height)) * adj.scale;
             u.base_y = model_ground_offset(fresh, u.base_scale, adj) + adj.ground_offset;
             u.anim_node->setScale(irr::core::vector3df(u.base_scale));

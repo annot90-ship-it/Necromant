@@ -61,6 +61,7 @@ public:
     static const std::vector<ClipRequest>& skeleton_clips();
     static const std::vector<ClipRequest>& monster_clips();
     static const std::vector<ClipRequest>& horse_clips();
+    static const std::vector<ClipRequest>& cavalry_clips();
 
 private:
     irr::video::ITexture* create_texture_from_rgba(const uint8_t* rgba, int w, int h, const std::string& key);

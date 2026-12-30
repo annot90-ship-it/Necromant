@@ -239,13 +239,29 @@ Item LootSystem::generate_equipment(const std::string& slot_id, const std::strin
     }
 
     if (is_high_rarity &&
-        (slot_id == "staff" || slot_id == "tome" || slot_id == "chest" || slot_id == "head" || slot_id == "shoulder")) {
+        (slot_id == "staff" || slot_id == "tome" || slot_id == "chest" || slot_id == "head" ||
+         slot_id == "shoulder" || slot_id == "neck" || slot_id == "ring1" || slot_id == "ring2")) {
+        int bonus = 0;
         if (rarity == "legendary") {
-            st.max_minions = (tier == "boss" || randf01() < 0.50f) ? 3 : 2;
-        } else if (rarity == "epic" && (tier == "boss" || randf01() < 0.45f)) {
-            st.max_minions = 2;
+            bonus = (tier == "boss" || randf01() < 0.50f) ? 3 : 2;
+        } else if (rarity == "epic" && (tier == "boss" || randf01() < 0.50f)) {
+            bonus = 2;
         } else if (randf01() < 0.65f) {
-            st.max_minions = 1;
+            bonus = 1;
+        }
+        if (bonus > 0) {
+            const float pick = randf01();
+            if (pick < 0.24f) {
+                st.max_minions = bonus;
+            } else if (pick < 0.44f) {
+                st.max_tanks = std::min(bonus, 2);
+            } else if (pick < 0.64f) {
+                st.max_crossbow = bonus;
+            } else if (pick < 0.84f) {
+                st.max_mages = bonus;
+            } else {
+                st.max_cavalry = std::min(bonus, 2);
+            }
         }
     }
 
@@ -468,6 +484,10 @@ GearBonuses LootSystem::compute_gear_bonuses(const std::unordered_map<std::strin
         b.spell_power += kv.second.stats.spell_power;
         b.armor += kv.second.stats.armor;
         b.max_minions += kv.second.stats.max_minions;
+        b.max_tanks += kv.second.stats.max_tanks;
+        b.max_crossbow += kv.second.stats.max_crossbow;
+        b.max_mages += kv.second.stats.max_mages;
+        b.max_cavalry += kv.second.stats.max_cavalry;
         b.attack_damage += kv.second.stats.attack_damage;
     }
     return b;
@@ -482,7 +502,11 @@ float LootSystem::get_item_score(const Item& item) {
            static_cast<float>(item.stats.spell_power) * 2.8f +
            static_cast<float>(item.stats.armor) * 0.45f +
            static_cast<float>(item.stats.attack_damage) * 1.4f +
-           static_cast<float>(item.stats.max_minions) * 35.0f;
+           static_cast<float>(item.stats.max_minions) * 35.0f +
+           static_cast<float>(item.stats.max_tanks) * 42.0f +
+           static_cast<float>(item.stats.max_crossbow) * 38.0f +
+           static_cast<float>(item.stats.max_mages) * 38.0f +
+           static_cast<float>(item.stats.max_cavalry) * 52.0f;
 }
 
 irr::video::SColor LootSystem::get_rarity_color(const std::string& rarity) {
@@ -550,6 +574,10 @@ std::string LootSystem::format_item_stats(const Item& item) {
     add(item.stats.attack_damage, "Урон посоха");
     add(item.stats.armor, "Броня");
     add(item.stats.max_minions, "Макс. миньонов");
+    add(item.stats.max_tanks, "Макс. танков");
+    add(item.stats.max_crossbow, "Макс. арбалетчиков");
+    add(item.stats.max_mages, "Макс. магов");
+    add(item.stats.max_cavalry, "Макс. всадников");
     return out.empty() ? std::string("Без бонусов") : out;
 }
 

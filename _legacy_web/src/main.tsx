@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { HorsePreview } from './HorsePreview';
+import { CavalryPreview } from './CavalryPreview';
 import './index.css';
 
 interface ErrorBoundaryState {
@@ -44,12 +45,27 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
+type PreviewTab = 'cavalry' | 'horses' | 'game';
+
 const RootView: React.FC = () => {
-  const [showGame, setShowGame] = useState(false);
-  if (showGame) {
+  const [tab, setTab] = useState<PreviewTab>('cavalry');
+  if (tab === 'game') {
     return <App />;
   }
-  return <HorsePreview onOpenGame={() => setShowGame(true)} />;
+  if (tab === 'horses') {
+    return (
+      <HorsePreview
+        onOpenCavalry={() => setTab('cavalry')}
+        onOpenGame={() => setTab('game')}
+      />
+    );
+  }
+  return (
+    <CavalryPreview
+      onOpenHorses={() => setTab('horses')}
+      onOpenGame={() => setTab('game')}
+    />
+  );
 };
 
 createRoot(document.getElementById('root')!).render(

@@ -262,7 +262,7 @@ private:
     int m_settings_tab = 0; // 0=gfx, 1=audio, 2=keys, 3=3D models, 4=admin, 5=movement, 6=admin sound
     int m_model_setting_index = 0;
     int m_model_scroll_row = 0;
-    int m_model_entry_count = 32;
+    int m_model_entry_count = 33;
     int m_model_settings_subtab = 0;
     std::string m_model_animation_dropdown_action;
     int m_model_animation_dropdown_scroll_row = 0;

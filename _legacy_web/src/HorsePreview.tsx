@@ -119,9 +119,10 @@ interface LoadedHorse {
 
 interface HorsePreviewProps {
   onOpenGame?: () => void;
+  onOpenCavalry?: () => void;
 }
 
-export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame }) => {
+export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCavalry }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [mode, setMode] = useState<ViewMode>('skel_after');
   const [activePreset, setActivePreset] = useState<PresetId>('full');
@@ -690,7 +691,7 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame }) => {
       </div>
 
       {/* Subtle top-right actions */}
-      {onOpenGame && (
+      {(onOpenGame || onOpenCavalry) && (
         <div className="absolute top-4 right-4 flex items-center gap-2">
           <button
             type="button"
@@ -703,14 +704,25 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame }) => {
             <RotateCcw className="h-3.5 w-3.5" />
             Сброс
           </button>
-          <button
-            type="button"
-            onClick={onOpenGame}
-            className="flex items-center gap-1.5 rounded-lg border border-amber-400/30 bg-[#141720]/88 px-3 py-2 text-xs text-amber-300 hover:bg-amber-500/20 cursor-pointer"
-          >
-            <Gamepad2 className="h-3.5 w-3.5" />
-            К арене
-          </button>
+          {onOpenCavalry && (
+            <button
+              type="button"
+              onClick={onOpenCavalry}
+              className="flex items-center gap-1.5 rounded-lg border border-rose-400/30 bg-[#141720]/88 px-3 py-2 text-xs text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+            >
+              Всадник с рапирой
+            </button>
+          )}
+          {onOpenGame && (
+            <button
+              type="button"
+              onClick={onOpenGame}
+              className="flex items-center gap-1.5 rounded-lg border border-amber-400/30 bg-[#141720]/88 px-3 py-2 text-xs text-amber-300 hover:bg-amber-500/20 cursor-pointer"
+            >
+              <Gamepad2 className="h-3.5 w-3.5" />
+              К арене
+            </button>
+          )}
         </div>
       )}
 

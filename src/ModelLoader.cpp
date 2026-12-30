@@ -370,6 +370,26 @@ const std::vector<ClipRequest>& ModelLoader::horse_clips() {
     return clips;
 }
 
+const std::vector<ClipRequest>& ModelLoader::cavalry_clips() {
+    static const std::vector<ClipRequest> clips = {
+        {"idle", {"Idle"}, true},
+        {"walk", {"Walk"}, true},
+        {"walk_alt", {"Trot", "Walk"}, true},
+        {"trot", {"Trot"}, true},
+        {"run", {"Gallop"}, true},
+        {"gallop", {"Gallop"}, true},
+        {"jump", {"Jump"}, false},
+        {"attack", {"Attack_Thrust"}, false},
+        {"attack2", {"Attack_Charge", "Attack_Thrust"}, false},
+        {"hit", {"Hit"}, false},
+        {"spawn", {"Summon"}, false},
+        {"summon", {"Summon"}, false},
+        {"dismiss", {"Dismiss"}, false},
+        {"death", {"Death"}, false}
+    };
+    return clips;
+}
+
 SkinnedModelAsset ModelLoader::load_skinned_gltf(const std::string& path, const std::vector<ClipRequest>& clips, bool preserve_root_y) {
     SkinnedModelAsset asset;
     if (!m_smgr || !m_driver) return asset;

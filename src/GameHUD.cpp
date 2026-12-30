@@ -451,6 +451,8 @@ const std::unordered_map<std::string, ActionAbilityDef>& GameHUD::action_defs() 
             "Призывает 1 скелета-мага: ледяные тёмные залпы замедляют врагов на 30%."}},
         {"summon_crossbow", {"summon_crossbow", "Арбалет", "Костяной стрелок", "16", "", color_f(0.22f, 0.86f, 0.62f),
             "Призывает 1 арбалетчика: пробивные болты бьют +15% по проклятым и замедленным целям."}},
+        {"summon_cavalry", {"summon_cavalry", "Всадник", "Скелет-всадник", "22", "", color_f(0.95f, 0.36f, 0.42f),
+            "Призывает 1 конного скелета с длинной рапирой: высокий урон, выпады по монстрам и большая скорость (до 4 в строю)."}},
         {"summon_squad", {"summon_squad", "Отряд", "Восстановить строй", "0", "", color_f(0.10f, 0.76f, 0.68f),
             "Воскрешает павших ранее призванных миньонов в пределах текущих лимитов."}},
         {"blue_skull", {"blue_skull", "Череп", "Синий череп", "12", "blue_skull", color_f(0.24f, 0.78f, 0.99f),
@@ -494,8 +496,8 @@ const std::vector<std::string>& GameHUD::spellbook_order() {
         "blue_skull", "bone_blast", "dark_heal", "bone_shield",
         "auto_attack", "attack_target", "recall_sanctuary", "summon_squad",
         "summon_minion", "summon_tank", "summon_mage", "summon_crossbow",
-        "curse_weakness", "corpse_explosion", "death_grip", "blood_frenzy",
-        "fishing_rod", "auto_fishing", "summon_raft",
+        "summon_cavalry", "curse_weakness", "corpse_explosion", "death_grip",
+        "blood_frenzy", "fishing_rod", "auto_fishing", "summon_raft",
         "mount_draft_horse", "mount_skeleton_horse"
     };
     return order;
@@ -934,6 +936,14 @@ irr::video::ITexture* GameHUD::get_ability_icon(const std::string& ability_id, i
         cv.fill_capsule_aa(22.0f, 14.0f, 20.0f, 42.0f, 1.0f, color_f(0.92f, 0.94f, 0.98f));
         cv.fill_capsule_aa(20.0f, 42.0f, 48.0f, 44.0f, 1.0f, color_f(0.92f, 0.94f, 0.98f));
         cv.ink_tri(43.0f, 22.0f, 52.0f, 15.0f, 48.0f, 26.0f, color_f(0.42f, 0.98f, 0.68f), 1.6f);
+    } else if (ability_id == "summon_cavalry") {
+        // Long diagonal cavalry rapier-lance + pennant + spectral steed crest
+        cv.ink_circle(22.0f, 34.0f, 10.5f, color_f(0.84f, 0.88f, 0.94f), 2.0f);
+        cv.ink_tri(15.0f, 26.0f, 20.0f, 16.0f, 26.0f, 26.0f, color_f(0.76f, 0.82f, 0.90f), 1.6f);
+        cv.fill_circle_aa(25.0f, 32.0f, 2.4f, color_f(0.28f, 0.88f, 1.0f));
+        cv.ink_capsule(14.0f, 50.0f, 52.0f, 12.0f, 2.6f, color_f(0.86f, 0.92f, 0.98f), 1.8f);
+        cv.ink_circle(23.0f, 41.0f, 5.5f, color_f(0.82f, 0.64f, 0.30f), 1.6f);
+        cv.ink_tri(38.0f, 24.0f, 51.0f, 28.0f, 42.0f, 35.0f, accent, 1.4f);
     } else if (ability_id == "summon_squad") {
         // Three spectral helmets on golden battle standard
         cv.ink_rounded_rect(14.0f, 44.0f, 36.0f, 6.0f, 3.0f, color_f(0.94f, 0.76f, 0.28f), 1.8f);
@@ -1142,6 +1152,14 @@ irr::video::ITexture* GameHUD::get_talent_icon(const std::string& talent_id, irr
         cv.ink_rounded_rect(20.0f, 16.0f, 24.0f, 33.0f, 11.0f, color_f(0.36f, 0.44f, 0.52f), 2.2f);
         cv.ink_capsule(32.0f, 24.0f, 32.0f, 42.0f, 2.2f, color_f(0.34f, 0.96f, 0.58f), 1.2f);
         cv.ink_capsule(25.0f, 31.0f, 39.0f, 31.0f, 2.2f, color_f(0.34f, 0.96f, 0.58f), 1.2f);
+    } else if (talent_id == "cavalry_ranks") {
+        // Mounted cavalry lance + blue pennant + bone skull crest
+        cv.ink_circle(22.0f, 34.0f, 10.5f, color_f(0.86f, 0.90f, 0.94f), 2.0f);
+        cv.ink_tri(15.0f, 26.0f, 20.0f, 15.0f, 26.0f, 26.0f, color_f(0.76f, 0.82f, 0.88f), 1.6f);
+        cv.fill_circle_aa(25.0f, 32.0f, 2.4f, color_f(0.28f, 0.88f, 1.0f));
+        cv.ink_capsule(14.0f, 50.0f, 52.0f, 12.0f, 2.6f, color_f(0.88f, 0.92f, 0.98f), 1.8f);
+        cv.ink_circle(23.0f, 41.0f, 5.2f, color_f(0.84f, 0.64f, 0.28f), 1.6f);
+        cv.ink_tri(38.0f, 24.0f, 51.0f, 28.0f, 42.0f, 35.0f, branch_col, 1.4f);
     } else if (talent_id == "legion") {
         // Crowned battle banner + triple halberd arc
         cv.ink_rounded_rect(18.0f, 20.0f, 28.0f, 30.0f, 5.0f, color_f(0.14f, 0.44f, 0.40f), 2.2f);
@@ -1921,6 +1939,10 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
                 ab_id = "summon_crossbow";
                 short_lbl = "Стрел.";
                 accent = color_f(0.20f, 0.83f, 0.60f);
+            } else if (u.unit_type == "cavalry") {
+                ab_id = "summon_cavalry";
+                short_lbl = "Всадн.";
+                accent = color_f(0.95f, 0.36f, 0.42f);
             }
 
             const irr::video::SColor border_c = is_sel ? color_f(0.99f, 0.86f, 0.30f) : darken_col(accent, 0.25f);
@@ -3270,18 +3292,22 @@ void GameHUD::render_modal_talents(int sw, int sh) {
     const auto& ranks = m_world->get_talent_ranks();
     std::unordered_map<std::string, TalentDef> by_id;
     int spent[3] = {0, 0, 0};
+    int max_pts[3] = {0, 0, 0};
     for (const auto& td : defs) {
         by_id[td.id] = td;
         const int r = (ranks.count(td.id) ? ranks.at(td.id) : 0);
         for (int b = 0; b < 3; ++b) {
-            if (td.branch == branch_keys[b]) spent[b] += r;
+            if (td.branch == branch_keys[b]) {
+                spent[b] += r;
+                max_pts[b] += td.max_rank;
+            }
         }
     }
 
-    // 3 Branch tabs (each 30 total points)
+    // 3 Branch tabs (dynamic max points per branch)
     for (int b = 0; b < 3; ++b) {
         char tb[64];
-        snprintf(tb, sizeof(tb), "%s (%d/30)", branch_titles[b], spent[b]);
+        snprintf(tb, sizeof(tb), "%s (%d/%d)", branch_titles[b], spent[b], max_pts[b]);
         const bool sel = (m_talent_tab == b);
         const irr::core::recti tab_r = make_rect(x0 + 14 + b * 226, y0 + 57, 220, 30);
         make_button(tab_r, tb,
@@ -4710,6 +4736,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
             {"skeleton_tank", "Скелет-танк"},
             {"skeleton_mage", "Скелет-маг"},
             {"skeleton_crossbow", "Скелет-арбалетчик"},
+            {"skeleton_cavalry", "Скелет-всадник (рапира)"},
             {"quest_npc", "NPC · Хранитель квестов"},
             {"angler_npc", "NPC · Старый Рыболов"},
             {"stable_npc", "NPC · Конюх"},
@@ -5024,6 +5051,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
             {"skeleton_tank.shield", "Скелет-танк · Удар щитом"},
             {"skeleton_crossbow.shot", "Арбалетчик · Выстрел арбалета"},
             {"skeleton_crossbow.arrow", "Арбалетчик · Полёт стрелы"},
+            {"skeleton_cavalry.melee", "Скелет-всадник · Выпад рапирой"},
             {"skeleton_mage.cast", "Скелет-маг · Магический выстрел"},
             {"mob.all.melee", "Все мобы · Ближний бой (общий)"},
             {"mob.all.ranged", "Все мобы · Дальний бой (общий)"}
@@ -5271,6 +5299,10 @@ void GameHUD::set_item_tooltip(const Item& item, const std::string& source_kind)
         diff_line(ns.attack_damage, es.attack_damage, "Урон посоха");
         diff_line(ns.armor, es.armor, "Броня");
         diff_line(ns.max_minions, es.max_minions, "Макс. миньонов");
+        diff_line(ns.max_tanks, es.max_tanks, "Макс. танков");
+        diff_line(ns.max_crossbow, es.max_crossbow, "Макс. арбалетчиков");
+        diff_line(ns.max_mages, es.max_mages, "Макс. магов");
+        diff_line(ns.max_cavalry, es.max_cavalry, "Макс. всадников");
 
         const float d_sc = LootSystem::get_item_score(item) - (cur_eq ? LootSystem::get_item_score(*cur_eq) : 0.0f);
         m_tooltip.compare = os.str();

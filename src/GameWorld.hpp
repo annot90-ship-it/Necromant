@@ -282,6 +282,7 @@ struct SquadCaps {
     int tank = 0;
     int crossbow = 0;
     int mage = 0;
+    int cavalry = 0;
     int minion = 1;
     int total = 1;
 };
@@ -725,6 +726,7 @@ private:
     int m_known_tanks = 0;
     int m_known_crossbows = 0;
     int m_known_mages = 0;
+    int m_known_cavalry = 0;
 
     // Minions, enemies, VFX, pickups
     std::vector<MinionUnit> m_minions;

@@ -13,6 +13,10 @@ struct ItemStats {
     int spell_power = 0;
     int armor = 0;
     int max_minions = 0;
+    int max_tanks = 0;
+    int max_crossbow = 0;
+    int max_mages = 0;
+    int max_cavalry = 0;
     int attack_damage = 0;
 };
 
@@ -42,6 +46,10 @@ struct GearBonuses {
     int spell_power = 0;
     int armor = 0;
     int max_minions = 0;
+    int max_tanks = 0;
+    int max_crossbow = 0;
+    int max_mages = 0;
+    int max_cavalry = 0;
     int attack_damage = 0;
 };
 
