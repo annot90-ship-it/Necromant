@@ -486,7 +486,9 @@ const std::unordered_map<std::string, ActionAbilityDef>& GameHUD::action_defs() 
         {"mount_draft_horse", {"mount_draft_horse", "Вороной", "Вороной тяжеловоз", "0", "", color_f(0.92f, 0.70f, 0.30f),
             "Призывает вороного тяжеловоза, садит некроманта в седло и ускоряет шаг, рысь и галоп. Нажмите снова, чтобы спешиться и отозвать скакуна. (Покупка у Конюха)"}},
         {"mount_skeleton_horse", {"mount_skeleton_horse", "Кост.конь", "Костяной конь", "0", "", color_f(0.36f, 0.88f, 0.96f),
-            "Призывает костяного коня некроманта с посадочной и походной анимацией. Нажмите снова, чтобы спешиться и отозвать скакуна. (Покупка у Конюха)"}}
+            "Призывает костяного коня некроманта с посадочной и походной анимацией. Нажмите снова, чтобы спешиться и отозвать скакуна. (Покупка у Конюха)"}},
+        {"mount_winged_lion", {"mount_winged_lion", "Кр. лев", "Крылатый лев", "0", "", color_f(0.98f, 0.78f, 0.24f),
+            "Призывает летающего крылатого льва (2,00 м). Портал справа, сход влево. Пробел — взлёт/вверх, X/C — снижение. (Покупка у Конюха)"}}
     };
     return defs;
 }
@@ -498,7 +500,7 @@ const std::vector<std::string>& GameHUD::spellbook_order() {
         "summon_minion", "summon_tank", "summon_mage", "summon_crossbow",
         "summon_cavalry", "curse_weakness", "corpse_explosion", "death_grip",
         "blood_frenzy", "fishing_rod", "auto_fishing", "summon_raft",
-        "mount_draft_horse", "mount_skeleton_horse"
+        "mount_draft_horse", "mount_skeleton_horse", "mount_winged_lion"
     };
     return order;
 }
@@ -1085,6 +1087,18 @@ irr::video::ITexture* GameHUD::get_ability_icon(const std::string& ability_id, i
         cv.fill_circle_aa(35.0f, 24.5f, 3.0f, color_f(0.06f, 0.16f, 0.28f));
         cv.fill_circle_aa(35.0f, 24.5f, 1.9f, color_f(0.38f, 0.96f, 1.0f));
         cv.fill_circle_aa(47.0f, 32.0f, 1.6f, color_f(0.10f, 0.18f, 0.28f));
+    } else if (ability_id == "mount_winged_lion") {
+        // Golden winged lion emblem
+        cv.fill_circle_aa(32.0f, 32.0f, 21.0f, irr::video::SColor(95, 250, 196, 56));
+        cv.ink_tri(10.0f, 22.0f, 24.0f, 34.0f, 16.0f, 44.0f, color_f(0.95f, 0.86f, 0.62f), 1.6f);
+        cv.ink_tri(54.0f, 22.0f, 40.0f, 34.0f, 48.0f, 44.0f, color_f(0.95f, 0.86f, 0.62f), 1.6f);
+        cv.ink_tri(16.0f, 14.0f, 28.0f, 30.0f, 12.0f, 26.0f, color_f(0.98f, 0.78f, 0.28f), 1.6f);
+        cv.ink_tri(48.0f, 14.0f, 36.0f, 30.0f, 52.0f, 26.0f, color_f(0.98f, 0.78f, 0.28f), 1.6f);
+        cv.ink_circle(32.0f, 31.0f, 12.5f, color_f(0.68f, 0.42f, 0.14f), 1.8f);
+        cv.ink_circle(32.0f, 32.0f, 9.0f, color_f(0.96f, 0.78f, 0.34f), 1.6f);
+        cv.fill_circle_aa(28.5f, 30.5f, 1.8f, color_f(0.18f, 0.12f, 0.06f));
+        cv.fill_circle_aa(35.5f, 30.5f, 1.8f, color_f(0.18f, 0.12f, 0.06f));
+        cv.ink_tri(30.0f, 34.5f, 34.0f, 34.5f, 32.0f, 37.5f, color_f(0.35f, 0.18f, 0.10f), 1.0f);
     } else {
         cv.ink_circle(32.0f, 32.0f, 14.0f, accent, 2.2f);
     }
@@ -1851,15 +1865,17 @@ void GameHUD::render_world_nameplates(int sw, int sh) {
                 if (sp.X > -140 && sp.X < sw + 140 && sp.Y > 24 && sp.Y < sh - 20) {
                     const float bob = std::sin(m_ui_time * 3.0f + 1.4f) * 3.0f;
                     const int my = sp.Y - 56 + static_cast<int>(std::lround(bob));
-                    const bool both_bought = m_world->has_learned_draft_horse() && m_world->has_learned_skeleton_horse();
-                    if (!both_bought) {
+                    const bool all_bought = m_world->has_learned_draft_horse() &&
+                                            m_world->has_learned_skeleton_horse() &&
+                                            m_world->has_learned_winged_lion();
+                    if (!all_bought) {
                         draw_circle_filled(sp.X, my + 12, 13, color_f(0.28f, 0.18f, 0.06f, 0.95f));
                         draw_circle_outline(sp.X, my + 12, 13, color_f(0.96f, 0.76f, 0.30f), 20);
-                        draw_icon(get_ability_icon("mount_draft_horse", color_f(0.92f, 0.70f, 0.30f)),
+                        draw_icon(get_ability_icon("mount_winged_lion", color_f(0.98f, 0.78f, 0.24f)),
                                   make_rect(sp.X - 9, my + 3, 18, 18));
                     }
                     draw_text(m_font_14, "Конюх", make_rect(sp.X - 120, sp.Y - 30, 240, 16), color_f(0.98f, 0.80f, 0.34f), true, true, true);
-                    draw_text(m_font_11, "<Скакуны · 10 зол. · ЛКМ>", make_rect(sp.X - 120, sp.Y - 14, 240, 14), color_f(0.99f, 0.90f, 0.56f), true, true, true);
+                    draw_text(m_font_11, "<Скакуны · 10–15 зол. · ЛКМ>", make_rect(sp.X - 120, sp.Y - 14, 240, 14), color_f(0.99f, 0.90f, 0.56f), true, true, true);
                 }
             }
         }
@@ -3736,7 +3752,7 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
         return id == "fishing_rod" || id == "auto_fishing" || id == "summon_raft";
     };
     auto is_horse_skill = [](const std::string& id) {
-        return id == "mount_draft_horse" || id == "mount_skeleton_horse";
+        return id == "mount_draft_horse" || id == "mount_skeleton_horse" || id == "mount_winged_lion";
     };
     auto is_minion_skill = [](const std::string& id) {
         return id == "auto_attack" || id == "attack_target" || id == "recall_sanctuary" ||
@@ -3808,7 +3824,9 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
             badge = m_world->is_on_raft() ? "НА ПЛОТУ" : "Готово";
             bcol = m_world->is_on_raft() ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.34f, 0.90f, 0.62f);
         } else if (horse_skill) {
-            const std::string want_id = (ab_id == "mount_skeleton_horse") ? "skeleton" : "draft";
+            const std::string want_id = (ab_id == "mount_skeleton_horse")
+                ? "skeleton"
+                : ((ab_id == "mount_winged_lion") ? "lion" : "draft");
             const bool riding_this = (m_world->is_mounted() || m_world->is_mount_transition()) &&
                                      m_world->get_active_mount_id() == want_id;
             badge = riding_this ? "ВЕРХОМ" : "Готово";
@@ -3851,7 +3869,7 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
                 m_tooltip.hint = unlocked
                     ? "Перетащите ЛКМ на слот панели действий · ПКМ — применить"
                     : (horse_skill
-                        ? "Купите у Конюха в Святилище (10 зол.) · можно вынести на панель заранее"
+                        ? "Купите у Конюха в Святилище (10–15 зол.) · можно вынести на панель заранее"
                         : (fish_skill
                             ? "Изучите у Старого Рыболова в Святилище · можно вынести на панель заранее"
                             : "Откройте умение в окне Талантов [N] · можно вынести на панель заранее"));
@@ -4613,7 +4631,7 @@ void GameHUD::render_modal_stable_master(int sw, int sh) {
         return;
     }
 
-    const int w = 660, h = 396;
+    const int w = 660, h = 524;
     const int x0 = (sw - w) / 2;
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
@@ -4630,7 +4648,7 @@ void GameHUD::render_modal_stable_master(int sw, int sh) {
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; }, m_font_11);
 
     draw_text(m_font_11,
-              "Позади меня стоят оба скакуна. Выберите подходящего — он сразу появится в Книге умений и на панели быстрого доступа.",
+              "Позади меня стоят все три скакуна. Выберите подходящего — он сразу появится в Книге умений и на панели быстрого доступа.",
               make_rect(x0 + 16, y0 + 54, w - 32, 22), color_f(0.92f, 0.88f, 0.80f), false, true);
 
     const irr::core::recti body(x0 + 14, y0 + 82, x0 + w - 14, y0 + h - 46);
@@ -4647,11 +4665,12 @@ void GameHUD::render_modal_stable_master(int sw, int sh) {
     };
 
     const int cost = m_world->get_horse_skill_cost();
-    const MountOffer offers[2] = {
+    const int lion_cost = m_world->get_winged_lion_skill_cost();
+    const MountOffer offers[3] = {
         {
             "mount_draft_horse",
             "Вороной тяжеловоз",
-            "Могучий боевой конь с золочёной уздой. Полный набор анимаций: призыв, посадка, шаг, рысь, галоп, прыжок, сход и отзыв.",
+            "Могучий боевой конь с золочёной уздой. Портал справа, сход влево, шаг, рысь, галоп и прыжок.",
             cost,
             m_world->has_learned_draft_horse(),
             color_f(0.92f, 0.70f, 0.30f),
@@ -4660,15 +4679,24 @@ void GameHUD::render_modal_stable_master(int sw, int sh) {
         {
             "mount_skeleton_horse",
             "Костяной конь",
-            "Призрачный скакун некроманта с пылающим взором. Полный набор анимаций: призыв, посадка, шаг, рысь, галоп, прыжок, сход и отзыв.",
+            "Призрачный скакун некроманта с пылающим взором. Портал справа, сход влево, шаг, рысь, галоп и прыжок.",
             cost,
             m_world->has_learned_skeleton_horse(),
             color_f(0.36f, 0.88f, 0.96f),
             [this]() { m_world->buy_skeleton_horse_skill(); }
+        },
+        {
+            "mount_winged_lion",
+            "Крылатый лев",
+            "Летающий скакун (2,00 м, Winged_Lion_animated.glb). Портал справа, сход влево. Пробел — взлёт/вверх, X/C — вниз.",
+            lion_cost,
+            m_world->has_learned_winged_lion(),
+            color_f(0.98f, 0.78f, 0.24f),
+            [this]() { m_world->buy_winged_lion_skill(); }
         }
     };
 
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 3; ++i) {
         const MountOffer& of = offers[i];
         const int cy = body.UpperLeftCorner.Y + 12 + i * 124;
         const irr::core::recti card(body.UpperLeftCorner.X + 12, cy, body.LowerRightCorner.X - 12, cy + 114);
@@ -4945,6 +4973,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
             {"stable_npc", "NPC · Конюх"},
             {"horse_draft", "Конь · Вороной тяжеловоз"},
             {"horse_skeleton", "Конь · Костяной конь"},
+            {"winged_lion", "Скакун · Крылатый лев"},
             {"bunny", "Зона 1 · Кролик"}, {"frog", "Зоны 1–2 · Лягушка"},
             {"birb", "Зона 1 · Птица"}, {"mushroom_king", "Зона 1 · Король грибов"},
             {"cactoro", "Зона 2 · Какторо"}, {"tribal", "Зоны 2–3 · Племенной воин"},
@@ -5013,7 +5042,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
             const auto actions = m_world->get_model_animation_actions(selected.first);
             const auto all_animation_names = m_world->get_model_animation_clips(selected.first);
             const bool animation_toggle_supported = selected.first != "horse_draft" &&
-                selected.first != "horse_skeleton" && selected.first != "skeleton_cavalry";
+                selected.first != "horse_skeleton" && selected.first != "winged_lion" && selected.first != "skeleton_cavalry";
             m_model_animation_dropdown_rect = make_rect(0, 0, 0, 0);
             m_model_animation_dropdown_option_count = 0;
             m_model_animation_actions_rect = make_rect(0, 0, 0, 0);

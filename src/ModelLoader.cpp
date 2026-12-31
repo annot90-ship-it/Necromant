@@ -371,6 +371,25 @@ const std::vector<ClipRequest>& ModelLoader::horse_clips() {
     return clips;
 }
 
+const std::vector<ClipRequest>& ModelLoader::lion_clips() {
+    static const std::vector<ClipRequest> clips = {
+        {"idle", {"Idle"}, true},
+        {"idle_folded", {"Idle_Folded", "Idle"}, true},
+        {"walk", {"Walk"}, true},
+        {"trot", {"Walk"}, true},
+        {"run", {"Run"}, true},
+        {"gallop", {"Run"}, true},
+        {"takeoff", {"TakeOff"}, false},
+        {"fly", {"Fly"}, true},
+        {"glide", {"Glide"}, true},
+        {"hover", {"Hover"}, true},
+        {"land", {"Land"}, false},
+        {"summon", {"Summon"}, false},
+        {"dismiss", {"Dismiss"}, false}
+    };
+    return clips;
+}
+
 const std::vector<ClipRequest>& ModelLoader::cavalry_clips() {
     static const std::vector<ClipRequest> clips = {
         {"idle", {"Idle"}, true},

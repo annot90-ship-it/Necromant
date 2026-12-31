@@ -148,7 +148,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
     });
     renderer.setSize(width, height);
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75)
+      isSoftwareGl || isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.75)
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -162,10 +162,13 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
     scene.background = new THREE.Color(bgHex);
     scene.fog = new THREE.Fog(bgHex, 24, 58);
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmrem.dispose();
+    let envTex: THREE.Texture | null = null;
+    if (!isMobile && !isSoftwareGl) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = envTex;
+      pmrem.dispose();
+    }
 
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.08, 95);
     camera.position.set(...CAMERA_PRESETS[0].pos);
@@ -406,7 +409,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
         setLoadingLion(false);
         setStatusNote('Winged_Lion_animated.glb загружен (11 клипов, портал справа / сход влево)');
         applyLionClipForMode(currentAnim, true);
-        if (!isSoftwareGl) {
+        if (!isSoftwareGl && !isMobile) {
           renderer.compile(scene, camera);
         }
       })
@@ -680,7 +683,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
         scene.remove(lionInst.root);
       }
       if (riderMixer) riderMixer.stopAllAction();
-      envTex.dispose();
+      if (envTex) envTex.dispose();
       floorGeo.dispose();
       floorMat.dispose();
       shadowTex.dispose();

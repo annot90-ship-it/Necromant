@@ -598,7 +598,7 @@ export class GameEngine {
     this.keyLight.castShadow = false;
     this.scene.add(this.keyLight);
 
-    const maxAniso = Math.min(2, this.renderer.capabilities.getMaxAnisotropy());
+    const maxAniso = this.isMobileDevice ? 1 : Math.min(2, this.renderer.capabilities.getMaxAnisotropy());
     this.textures = createProceduralTextures(maxAniso);
     this.mobFactory.setGradientMap(this.textures.toonGradient);
     this.arenaEnv = createArenaEnvironment(this.textures, false);
@@ -867,7 +867,6 @@ export class GameEngine {
       // Stream heavy remote FBX monsters & nature assets asynchronously in background so phones never stall.
       this.setupArenaInitial();
       this.loadInspectorSubject(this.inspectorSubject);
-      this.mountManager.ensureShowcaseLoaded();
 
       this.onLoading({
         ready: true,
@@ -886,7 +885,8 @@ export class GameEngine {
       this.natureRuntime = loadNatureAsync(
         this.arenaGroup,
         buildNaturePlacements(groundHeightAt),
-        this.textures.toonGradient
+        this.textures.toonGradient,
+        this.isMobileDevice
       );
       this.natureRuntime.updateVisibleZone(1);
 
@@ -1396,25 +1396,25 @@ export class GameEngine {
       const tierBands: { tier: MobTier; count: number; r0: number; r1: number }[] = [
         {
           tier: 'light',
-          count: isLargeZone ? 40 : 24,
+          count: this.isMobileDevice ? (isLargeZone ? 8 : 6) : (isLargeZone ? 40 : 24),
           r0: spec.minRadius + span * 0.04,
           r1: spec.minRadius + span * 0.28,
         },
         {
           tier: 'medium',
-          count: isLargeZone ? 34 : 20,
+          count: this.isMobileDevice ? (isLargeZone ? 6 : 5) : (isLargeZone ? 34 : 20),
           r0: spec.minRadius + span * 0.29,
           r1: spec.minRadius + span * 0.54,
         },
         {
           tier: 'heavy',
-          count: isLargeZone ? 28 : 17,
+          count: this.isMobileDevice ? (isLargeZone ? 5 : 4) : (isLargeZone ? 28 : 17),
           r0: spec.minRadius + span * 0.55,
           r1: spec.minRadius + span * 0.77,
         },
         {
           tier: 'elite',
-          count: isLargeZone ? 22 : 14,
+          count: this.isMobileDevice ? (isLargeZone ? 4 : 3) : (isLargeZone ? 22 : 14),
           r0: spec.minRadius + span * 0.78,
           r1: spec.minRadius + span * 0.90,
         },
@@ -1440,7 +1440,7 @@ export class GameEngine {
       }
 
       // Мини-боссы по внешнему периметру зоны
-      const mbCount = spec.miniBossCount;
+      const mbCount = this.isMobileDevice ? Math.min(2, spec.miniBossCount) : spec.miniBossCount;
       const mbRadius = spec.minRadius + span * 0.94;
       for (let i = 0; i < mbCount; i++) {
         const angle = Math.PI * 0.5 + (i / mbCount) * Math.PI * 2 + 0.14;
@@ -1452,9 +1452,10 @@ export class GameEngine {
       }
     }
 
-    // 7-я зона (Пляж острова): 14 рандомно выбранных Боссов всех видов + 24 элитных стража
+    // 7-я зона (Пляж острова): Боссы всех видов + элитные стражи (урезано на смартфонах для стабильной памяти)
     const bossPool: MobTypeId[] = [];
-    for (let i = 0; i < 14; i++) {
+    const desiredBosses = this.isMobileDevice ? 6 : 14;
+    for (let i = 0; i < desiredBosses; i++) {
       bossPool.push(ALL_MOB_TYPES[Math.floor(Math.random() * ALL_MOB_TYPES.length)]);
     }
     const bossCount = bossPool.length;
@@ -1470,7 +1471,7 @@ export class GameEngine {
       this.mobs.push(this.createMobEntity(typeId, 'boss', 7, bx, bz));
     });
 
-    const guardCount = 24;
+    const guardCount = this.isMobileDevice ? 6 : 24;
     for (let i = 0; i < guardCount; i++) {
       const typeId = ALL_MOB_TYPES[Math.floor(Math.random() * ALL_MOB_TYPES.length)];
       const angle = Math.PI * 0.5 + ((i + 0.5) / guardCount) * Math.PI * 2;
@@ -2985,6 +2986,10 @@ export class GameEngine {
           0.35
         );
 
+        // Ленивая подгрузка витрины маунтов только рядом с Конюхом (экономит ~14.5 МБ на старте).
+        if (this.mountManager.isNearStable(player.root.position.x, player.root.position.z)) {
+          this.mountManager.ensureShowcaseLoaded();
+        }
         // Обновление маунтов, портала справа и полёта крылатого льва
         this.mountManager.update(
           dt,

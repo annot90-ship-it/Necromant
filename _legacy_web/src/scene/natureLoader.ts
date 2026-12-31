@@ -381,7 +381,8 @@ export interface NatureRuntimeHandle {
 export function loadNatureAsync(
   parentGroup: THREE.Group,
   placements: NaturePlacement[],
-  _toonGradient?: THREE.DataTexture
+  _toonGradient?: THREE.DataTexture,
+  isMobile = false
 ): NatureRuntimeHandle {
   const zoneGroups = new Map<number, THREE.Group>();
   for (let z = 1; z <= 6; z++) {
@@ -411,11 +412,24 @@ export function loadNatureAsync(
 
   const dummy = new THREE.Object3D();
 
-  Promise.all(
-    NATURE_SPECS.map(async (spec) => {
-      try {
-        const obj = await loadNatureFbxOnce(spec.url);
-        if (disposed) return;
+  const MOBILE_CORE_NATURE = new Set<NatureAssetId>([
+    'CommonTree_1',
+    'CommonTree_2',
+    'DeadTree_1',
+    'TwistedTree_1',
+    'Pine_1',
+    'Bush_Common',
+    'Rock_Medium_1',
+    'Rock_Medium_2',
+  ]);
+  const specsToLoad = isMobile
+    ? NATURE_SPECS.filter((s) => MOBILE_CORE_NATURE.has(s.id))
+    : NATURE_SPECS;
+
+  const processSpec = async (spec: NatureSpec) => {
+    try {
+      const obj = await loadNatureFbxOnce(spec.url);
+      if (disposed) return;
 
         obj.updateMatrixWorld(true);
         const modelBounds = new THREE.Box3().setFromObject(obj);
@@ -503,8 +517,24 @@ export function loadNatureAsync(
       } catch (err) {
         console.warn(`Не удалось загрузить объект природы ${spec.url}:`, err);
       }
-    })
-  );
+  };
+
+  // Загружаем по очереди (1 на мобильных, 3 на ПК), чтобы избежать всплеска памяти и зависания.
+  void (async () => {
+    let cursor = 0;
+    const workerCount = isMobile ? 1 : 3;
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (!disposed) {
+        const idx = cursor++;
+        if (idx >= specsToLoad.length) break;
+        await processSpec(specsToLoad[idx]);
+        if (isMobile && !disposed) {
+          await new Promise((r) => setTimeout(r, 25));
+        }
+      }
+    });
+    await Promise.all(workers);
+  })();
 
   const blockingPlacements = placements.filter((placement) => placement.colliderRadius > 0);
   const resolveObstacleCollision = (

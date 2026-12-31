@@ -61,6 +61,7 @@ public:
     static const std::vector<ClipRequest>& skeleton_clips();
     static const std::vector<ClipRequest>& monster_clips();
     static const std::vector<ClipRequest>& horse_clips();
+    static const std::vector<ClipRequest>& lion_clips();
     static const std::vector<ClipRequest>& cavalry_clips();
 
 private:

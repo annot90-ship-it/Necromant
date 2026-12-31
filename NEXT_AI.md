@@ -1,3 +1,10 @@
+## Актуальный этап v1.0.60 — Крылатый лев в C++ (Конюх, Книга умений, полёт) и мобильная оптимизация веб-версии (2026-12-31)
+
+- **C++**: `Winged_Lion_animated.glb` полностью добавлен в `src/ModelLoader.{hpp,cpp}`, `src/GameWorld.{hpp,cpp}`, `src/GameHUD.cpp` — витрина у Конюха, покупка за 15 зол., Книга умений → «Скакуны», призыв справа / сход влево, полёт (Пробел — вверх, X/C/Ctrl — вниз), плавный наклон на взлёте без `mounted_jump`, масштаб ровно 2,00 м по пику головы/ушей.
+- **Web (`_legacy_web/`)**: ленивая последовательная загрузка витрины маунтов только рядом с Конюхом, очередь для FBX-природы (1 поток и базовые силуэты на телефонах), ~5× меньше стартовых мобов/боссов/стражей и `maxAnisotropy = 1` на мобильных; в `WingedLionPreview.tsx` на телефонах отключены `PMREMGenerator`/`RoomEnvironment` и `renderer.compile`, `pixelRatio = 1`.
+- Среда AI Studio не содержит `.git` и MSVC/Irrlicht SDK — для проверки Windows-клиента нужно запустить сборку `Necromancer.exe` в GitHub Actions.
+- Следующий шаг: проверить сборку `v1.0.60` в GitHub Actions и протестировать Крылатого льва у Конюха/в Книге умений/в полёте, а также запуск веб-версии на смартфоне.
+
 ## Актуальный этап v1.0.59 — интеграция Winged_Lion_animated.glb, призыв справа и сход влево (2026-12-31)
 
 - `assets/models/Winged_Lion_animated.glb` скопирован в `_legacy_web/public/models/Winged_Lion_animated.glb` и подключён вместо процедурного крылатого льва через `_legacy_web/src/scene/wingedLionGlb.ts`, `mountManager.ts`, `GameEngine.ts` и `WingedLionPreview.tsx`.

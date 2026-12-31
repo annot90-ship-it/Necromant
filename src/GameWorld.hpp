@@ -460,10 +460,14 @@ public:
     // Mounts & Stable Master NPC
     bool has_learned_draft_horse() const { return m_learned_draft_horse; }
     bool has_learned_skeleton_horse() const { return m_learned_skeleton_horse; }
+    bool has_learned_winged_lion() const { return m_learned_winged_lion; }
     int get_horse_skill_cost() const { return 10; }
+    int get_winged_lion_skill_cost() const { return 15; }
     bool buy_draft_horse_skill();
     bool buy_skeleton_horse_skill();
+    bool buy_winged_lion_skill();
     bool is_mounted() const { return m_mount_phase == MountPhase::Mounted; }
+    bool is_lion_flying() const { return m_lion_flying; }
     bool is_mount_transition() const { return m_mount_phase == MountPhase::Mounting || m_mount_phase == MountPhase::Dismounting; }
     const std::string& get_active_mount_id() const { return m_active_mount_id; }
 
@@ -610,8 +614,11 @@ private:
     irr::scene::IAnimatedMeshSceneNode* m_showcase_draft_node = nullptr;
     irr::core::vector3df m_showcase_skel_pos{13.2f, 0.0f, 31.8f};
     irr::scene::IAnimatedMeshSceneNode* m_showcase_skel_node = nullptr;
+    irr::core::vector3df m_showcase_lion_pos{15.6f, 0.0f, 29.8f};
+    irr::scene::IAnimatedMeshSceneNode* m_showcase_lion_node = nullptr;
     std::string m_showcase_draft_clip;
     std::string m_showcase_skel_clip;
+    std::string m_showcase_lion_clip;
 
     // Cached meshes
     SkinnedModelAsset m_necro_asset;
@@ -620,6 +627,7 @@ private:
     SkinnedModelAsset m_stable_npc_asset;
     SkinnedModelAsset m_horse_draft_asset;
     SkinnedModelAsset m_horse_skeleton_asset;
+    SkinnedModelAsset m_winged_lion_asset;
     std::unordered_map<std::string, SkinnedModelAsset> m_minion_assets;
     std::unordered_map<std::string, SkinnedModelAsset> m_monster_assets;
     std::unordered_map<std::string, StaticModelAsset> m_nature_assets;
@@ -791,11 +799,15 @@ private:
     // Stable Master & Mounts state
     bool m_learned_draft_horse = false;
     bool m_learned_skeleton_horse = false;
+    bool m_learned_winged_lion = false;
     MountPhase m_mount_phase = MountPhase::None;
-    std::string m_active_mount_id; // "draft" or "skeleton"
+    std::string m_active_mount_id; // "draft", "skeleton" or "lion"
     float m_mount_phase_timer = 0.0f;
     bool m_mount_rider_anim_started = false;
     bool m_dismount_horse_anim_started = false;
+    bool m_lion_flying = false;
+    float m_lion_takeoff_timer = 0.0f;
+    float m_lion_land_timer = 0.0f;
     irr::scene::IAnimatedMeshSceneNode* m_active_mount_node = nullptr;
     std::string m_active_mount_clip;
     irr::scene::ISceneNode* m_dismiss_horse_root = nullptr;

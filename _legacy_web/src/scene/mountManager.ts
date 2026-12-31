@@ -234,15 +234,19 @@ export class MountManager {
   }
 
   /**
-   * Отложенная загрузка витрины из 3 маунтов рядом с Конюхом в Святилище.
+   * Отложенная последовательная загрузка витрины из 3 маунтов рядом с Конюхом в Святилище.
+   * Не скачиваем 14.5 МБ GLB одновременно, чтобы не вызывать OOM на смартфонах.
    */
   public ensureShowcaseLoaded() {
     if (this.showcaseBooted) return;
     this.showcaseBooted = true;
 
-    for (const item of SHOWCASE_POSITIONS) {
-      this.createMountInstance(item.id)
-        .then((inst) => {
+    void (async () => {
+      for (const item of SHOWCASE_POSITIONS) {
+        if (!this.stableGroup.parent) return;
+        try {
+          const inst = await this.createMountInstance(item.id);
+          if (!this.stableGroup.parent) return;
           const gy = groundHeightAt(item.x, item.z);
           inst.root.position.set(item.x, gy, item.z);
           inst.root.scale.setScalar(inst.lion ? WINGED_LION_SCALE : MOUNT_SCALE);
@@ -264,11 +268,12 @@ export class MountManager {
             worldX: item.x,
             worldZ: item.z,
           });
-        })
-        .catch(() => {
+        } catch {
           // Не фатально при медленном соединении
-        });
-    }
+        }
+        await new Promise((r) => setTimeout(r, 40));
+      }
+    })();
   }
 
   private async createMountInstance(id: MountId): Promise<ActiveMountInstance> {
