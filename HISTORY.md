@@ -1,3 +1,9 @@
+## Этап v1.0.57 — клипы танка (2026-12-31)
+
+- `Skeleton_Tank.glb`: удалены `General_Idle_B`, `MovementBasic_Walking_A`, `MovementBasic_Walking_C`, `MovementBasic_Running_A`. Остались `General_Idle_A`, `Walking_B` (игра берёт `walk_alt`), `Running_B`. Сами эти клипы и остальные не менялись. Код не менялся.
+- Резервная ветка: `backup/v1.0.56-before-tank-clips-20261231`. Проверено: рендер кадров и запуск Linux-сборки; в игре проверяет пользователь.
+- Следующее по просьбе пользователя: так же почистить мага.
+
 ## Этап v1.0.56 — клипы миньона (2026-12-31)
 
 - `Skeleton_Minion_v2.glb`: новый `Running_B` = ноги и таз из полноценного бега (`Running_B`) + руки, корпус и хват меча из `Running_A`.
