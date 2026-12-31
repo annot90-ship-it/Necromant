@@ -18,7 +18,7 @@ export interface LionBones {
 
 const TAN = new THREE.Color(0xb9762a);
 const CREAM = new THREE.Color(0xf1dcae);
-const MANE = new THREE.Color(0x6e3312);
+const MANE = new THREE.Color(0x7a3a14);
 const MANE_LIGHT = new THREE.Color(0xa4561d);
 const MANE_DARK = new THREE.Color(0x3a1b0c);
 
@@ -146,6 +146,10 @@ class SkinBuilder {
   }
 }
 
+const HS = 1.18; // увеличение головы
+const grow = (p: Prim, c: V): Prim => ({ ...p, d: (x, y, z) =>
+  HS * p.d((x - c[0]) / HS + c[0], (y - c[1]) / HS + c[1], (z - c[2]) / HS + c[2]) });
+
 const rnd = (i: number) => { const s = Math.sin(i * 127.1 + 31.7) * 43758.5453; return s - Math.floor(s); };
 
 /** Прядь: плоская изогнутая «капля» с острым концом. */
@@ -176,58 +180,69 @@ export function buildLionSkin(
   const wp = (o: THREE.Object3D): V => o.getWorldPosition(new THREE.Vector3()).toArray() as V;
   const headW = wp(rb.head);
   const H = (x: number, y: number, z: number): V => [headW[0] + x, headW[1] + y, headW[2] + z];
+  const HG = (x: number, y: number, z: number): V => H(x * HS, y * HS, z * HS);
 
   // ---- туловище: глубокая узкая грудь, подтянутый живот, таз ----
   const torso: Prim[] = [
-    ell(CH, [0, 0.97, 0.34], [0.27, 0.31, 0.40]),
-    ell(CH, [0, 0.96, 0.62], [0.23, 0.29, 0.24]),
-    ell(CH, [0, 1.10, 0.42], [0.17, 0.13, 0.25]),
-    cap(CH, [0, 1.00, 0.18], [0, 1.02, -0.42], 0.24, 0.20, TAN, 0.10),
-    ell(HP, [0, 1.00, -0.62], [0.23, 0.22, 0.30], TAN, 0.10),
-    ell(CH, [0, 0.82, 0.10], [0.15, 0.13, 0.36], CREAM, 0.09),
+    ell(CH, [0, 0.95, 0.34], [0.30, 0.345, 0.43]),
+    ell(CH, [0, 0.95, 0.63], [0.26, 0.31, 0.25]),
+    ell(CH, [0, 1.10, 0.42], [0.19, 0.13, 0.26]),
+    cap(CH, [0, 0.98, 0.18], [0, 0.99, -0.45], 0.275, 0.235, TAN, 0.10),
+    ell(HP, [0, 1.00, -0.66], [0.26, 0.24, 0.31], TAN, 0.10),
+    ell(CH, [0, 0.79, 0.08], [0.18, 0.15, 0.42], CREAM, 0.10),
   ];
   const body: Prim[] = [...torso];
 
   // ---- ноги: лопатка → плечо → предплечье → лапа; бедро → голень → плюсна → лапа ----
+  const pawZ: number[] = [];
   rb.legs.forEach((bones, n) => {
     const s = n % 2 === 0 ? 1 : -1;
     const ids = bones.map(bi);
-    const paw = (b: number, z: number) => {
-      body.push(ell(b, [s * 0.22, 0.072, z], [0.108, 0.078, 0.128], TAN, 0.045));
-      [-0.062, -0.022, 0.022, 0.062].forEach((dx) =>
-        body.push(ell(b, [s * 0.22 + dx, 0.045, z + 0.10 - Math.abs(dx) * 0.35], [0.026, 0.043, 0.050], CREAM, 0.014)));
+    const J = bones.map(wp);
+    const at = (j: number, x: number, dy = 0, dz = 0): V => [s * x, J[j][1] + dy, J[j][2] + dz];
+    const end = J[J.length - 1];
+    const pz = end[2] + 0.045;
+    pawZ[n] = pz;
+    const paw = (b: number) => {
+      body.push(ell(b, [s * 0.22, 0.082, pz], [0.118, 0.082, 0.135], TAN, 0.045));
+      [-0.072, -0.025, 0.025, 0.072].forEach((dx) =>
+        body.push(ell(b, [s * 0.22 + dx, 0.048, pz + 0.115 - Math.abs(dx) * 0.4], [0.030, 0.047, 0.052], CREAM, 0.014)));
     };
     if (n < 2) {
       const [up, low, pw] = ids;
       body.push(
-        cap(up, [s * 0.16, 1.06, 0.50], [s * 0.21, 0.82, 0.59], 0.10, 0.13, TAN, 0.09),
-        cap(up, [s * 0.22, 0.84, 0.57], [s * 0.22, 0.56, 0.44], 0.130, 0.088),
-        ell(up, [s * 0.215, 0.72, 0.46], [0.085, 0.17, 0.11]),
-        cap(low, [s * 0.22, 0.55, 0.45], [s * 0.22, 0.30, 0.47], 0.092, 0.068, TAN, 0.045),
-        cap(low, [s * 0.22, 0.30, 0.47], [s * 0.22, 0.12, 0.48], 0.068, 0.062, TAN, 0.04),
+        ell(up, at(0, 0.165, 0.10, -0.03), [0.12, 0.25, 0.17], TAN, 0.10),
+        ell(up, at(0, 0.19, -0.05, 0.03), [0.14, 0.20, 0.17], TAN, 0.09),
+        cap(up, at(0, 0.21, -0.04, 0.02), at(1, 0.22, 0.01), 0.155, 0.112, TAN, 0.07),
+        ell(up, at(1, 0.215, 0.15, -0.025), [0.10, 0.18, 0.125], TAN, 0.06),
+        cap(low, at(1, 0.22), at(2, 0.22, 0.20, 0.004), 0.115, 0.086, TAN, 0.05),
+        cap(low, at(2, 0.22, 0.20, 0.004), at(2, 0.22, 0.03, 0.01), 0.086, 0.080, TAN, 0.04),
       );
-      paw(pw, 0.53);
+      paw(pw);
     } else {
       const [up, low, ank, pw] = ids;
+      const mid = (J[0][1] + J[1][1]) / 2, midZ = (J[0][2] + J[1][2]) / 2;
       body.push(
-        ell(up, [s * 0.155, 0.84, -0.62], [0.12, 0.23, 0.19], TAN, 0.08),
-        cap(up, [s * 0.18, 0.93, -0.67], [s * 0.21, 0.56, -0.48], 0.125, 0.082, TAN, 0.07),
-        cap(low, [s * 0.21, 0.56, -0.49], [s * 0.21, 0.29, -0.72], 0.085, 0.045, TAN, 0.045),
-        ell(low, [s * 0.21, 0.29, -0.745], [0.040, 0.055, 0.045], TAN, 0.035),
-        cap(ank, [s * 0.215, 0.28, -0.725], [s * 0.22, 0.10, -0.705], 0.047, 0.058, TAN, 0.035),
+        ell(up, [s * 0.165, mid + 0.04, midZ - 0.03], [0.14, 0.28, 0.23], TAN, 0.09), // бедро
+        ell(up, [s * 0.14, J[0][1] + 0.01, J[0][2] - 0.10], [0.14, 0.19, 0.18], TAN, 0.09), // круп
+        cap(up, at(0, 0.18), at(1, 0.21, 0.01), 0.15, 0.098, TAN, 0.07),
+        cap(up, at(1, 0.17, 0.05, -0.01), [s * 0.12, 0.84, -0.28], 0.065, 0.085, TAN, 0.10), // паховая складка
+        cap(low, at(1, 0.21), at(2, 0.21, 0.02), 0.108, 0.055, TAN, 0.06),
+        ell(low, at(2, 0.21, 0.015, -0.02), [0.050, 0.068, 0.055], TAN, 0.04),
+        cap(ank, at(2, 0.215), at(3, 0.22, 0.03), 0.058, 0.070, TAN, 0.04),
       );
-      paw(pw, -0.66);
+      paw(pw);
     }
   });
 
   // ---- шея ----
   body.push(
     cap(N1, [0, 1.02, 0.60], [0, 1.34, 0.76], 0.21, 0.16, TAN, 0.09),
-    cap(N2, [0, 1.30, 0.75], [headW[0], headW[1] - 0.03, headW[2] - 0.07], 0.16, 0.13, TAN, 0.07),
+    cap(N2, [0, 1.30, 0.75], [headW[0], headW[1] - 0.03, headW[2] - 0.07], 0.18, 0.15, TAN, 0.07),
   );
 
   // ---- голова: широкий лоб и скулы, переносица, квадратная морда, подбородок ----
-  body.push(
+  const headPrims: Prim[] = [
     ell(HD, H(0, 0.02, -0.01), [0.145, 0.135, 0.145], TAN, 0.05),
     ell(HD, H(0.080, -0.035, 0.035), [0.075, 0.085, 0.085], TAN, 0.04),
     ell(HD, H(-0.080, -0.035, 0.035), [0.075, 0.085, 0.085], TAN, 0.04),
@@ -237,14 +252,16 @@ export function buildLionSkin(
     ell(HD, H(-0.044, -0.068, 0.222), [0.056, 0.048, 0.052], CREAM, 0.012),
     cap(JW, H(0, -0.095, 0.03), H(0, -0.122, 0.165), 0.062, 0.036, TAN, 0.018),
     ell(JW, H(0, -0.128, 0.170), [0.052, 0.032, 0.058], CREAM, 0.012),
-  );
+  ];
+  body.push(...headPrims.map((p) => grow(p, headW)));
 
-  // ---- хвост ----
+  // ---- хвост: много коротких звеньев, стыки без «шариков» ----
   const tailPts = rb.tail.map(wp);
   const last = rb.tail[rb.tail.length - 1];
-  tailPts.push(last.localToWorld(new THREE.Vector3(0, 0, -0.27)).toArray() as V);
+  tailPts.push(last.localToWorld(new THREE.Vector3(0, 0, -0.14)).toArray() as V);
+  const tr = (i: number) => 0.066 - 0.032 * Math.min(1, i / (rb.tail.length * 0.8));
   rb.tail.forEach((seg, i) =>
-    body.push(cap(bi(seg), tailPts[i], tailPts[i + 1], 0.064 - i * 0.008, 0.056 - i * 0.008, TAN, 0.03)));
+    body.push(cap(bi(seg), tailPts[i], tailPts[i + 1], tr(i), tr(i + 1), TAN, i === 0 ? 0.06 : 0.001)));
 
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0 });
   const hairMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.0, side: THREE.DoubleSide });
@@ -276,18 +293,18 @@ export function buildLionSkin(
 
   // ---- грива: объём вокруг шеи и груди + слои прядей ----
   const core: Prim[] = [
-    ell(HD, H(0, -0.01, -0.085), [0.235, 0.255, 0.14], MANE, 0.08),
+    grow(ell(HD, H(0, -0.01, -0.085), [0.215, 0.235, 0.14], MANE, 0.08), headW),
     cap(N2, [0, 1.40, 0.76], [0, 1.22, 0.70], 0.22, 0.28, MANE, 0.09),
     cap(N1, [0, 1.22, 0.68], [0, 1.02, 0.60], 0.29, 0.30, MANE, 0.09),
     ell(N1, [0, 0.92, 0.72], [0.19, 0.25, 0.17], MANE_DARK, 0.09),
     ell(CH, [0, 1.12, 0.46], [0.23, 0.20, 0.24], MANE, 0.09),
   ];
-  const face = ell(0, H(0, -0.045, 0.10), [0.140, 0.160, 0.19]);
+  const face = grow(ell(0, H(0, -0.045, 0.10), [0.140, 0.160, 0.19]), headW);
   const coreField = union(core);
   const maneField: Field = (x, y, z) => Math.max(coreField(x, y, z), -face.d(x, y, z));
   const msurf = polygonize(maneField, [-0.42, 0.55, 0.15], [0.42, 1.85, 1.15], 0.028);
   const mane = new SkinBuilder();
-  const nose = new THREE.Vector3(...H(0, -0.05, 0.18));
+  const nose = new THREE.Vector3(...HG(0, -0.05, 0.18));
   const p = new THREE.Vector3(), n = new THREE.Vector3(), dir = new THREE.Vector3();
   for (let i = 0; i < msurf.pos.length; i += 3) {
     p.fromArray(msurf.pos, i); n.fromArray(msurf.nor, i);
@@ -305,18 +322,18 @@ export function buildLionSkin(
     const front = THREE.MathUtils.clamp((p.z - 0.62) / 0.3, 0, 1);
     const c = (p.y < 1.08 ? MANE_DARK : MANE).clone().lerp(MANE_LIGHT, p.y > 1.25 ? front * rnd(v) : rnd(v) * 0.25);
     const s = shade(core, p.x, p.y, p.z);
-    addLock(mane, p, n, dir, 0.11 + rnd(v + 1) * 0.12, 0.024 + rnd(v + 2) * 0.016, c, s.idx, s.wgt);
+    addLock(mane, p, n, dir, (0.11 + rnd(v + 1) * 0.12) * (p.y > 1.55 ? 0.7 : 1), 0.024 + rnd(v + 2) * 0.016, c, s.idx, s.wgt);
   }
   // кисточка хвоста
   const tip = new THREE.Vector3(...tailPts[tailPts.length - 1]);
   const axis = tip.clone().sub(new THREE.Vector3(...tailPts[tailPts.length - 2])).normalize();
   const tb = [bi(last), 0, 0, 0], tw = [1, 0, 0, 0];
-  for (let i = 0; i < 46; i++) {
+  for (let i = 0; i < 90; i++) {
     const a = i * 2.4, t = rnd(i);
     n.set(Math.cos(a), Math.sin(a), 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis));
-    p.copy(tip).addScaledVector(axis, -0.07 + t * 0.09).addScaledVector(n, 0.022);
-    dir.copy(axis).addScaledVector(n, 0.28).normalize();
-    addLock(mane, p, n, dir, 0.12 + rnd(i + 9) * 0.08, 0.022, i % 3 ? MANE_DARK : MANE, tb, tw);
+    p.copy(tip).addScaledVector(axis, -0.09 + t * 0.13).addScaledVector(n, 0.026 + Math.sin(t * Math.PI) * 0.028);
+    dir.copy(axis).addScaledVector(n, 0.22).normalize();
+    addLock(mane, p, n, dir, 0.11 + rnd(i + 9) * 0.09, 0.026, i % 3 ? MANE_DARK : MANE, tb, tw);
   }
   meshes.push(skinFrom(mane, hairMat, 'LionMane'));
 
@@ -339,14 +356,16 @@ export function buildLionSkin(
     const m = new THREE.Mesh(geo, mat);
     m.position.copy(Array.isArray(world) ? new THREE.Vector3(...world) : world);
     parent.worldToLocal(m.position);
-    m.scale.set(...sc);
+    const g = parent === rb.head || parent === rb.earL || parent === rb.earR ? HS : 1;
+    m.scale.set(sc[0] * g, sc[1] * g, sc[2] * g);
     m.rotation.set(rx, ry, rz);
     parent.add(m);
     return m;
   };
   /** точка на поверхности головы спереди */
   const front = (x: number, y: number, lift: number) => {
-    let z = headW[2] + 0.34;
+    x *= HS; y *= HS; lift *= HS;
+    let z = headW[2] + 0.42;
     while (z > headW[2] - 0.1 && bodyField(headW[0] + x, headW[1] + y, z) > 0) z -= 0.003;
     return new THREE.Vector3(headW[0] + x, headW[1] + y, z + lift);
   };
@@ -356,9 +375,9 @@ export function buildLionSkin(
     put(rb.head, dark, front(s * 0.067, 0.030, 0.013), [0.0065, 0.009, 0.005]);
     put(rb.head, tanM, front(s * 0.070, 0.058, -0.012), [0.052, 0.017, 0.028], ball, s * 0.26, s * 0.35);
     const ear = s > 0 ? rb.earL : rb.earR;
-    const e = H(s * 0.150, 0.165, -0.035);
-    put(ear, tanM, e, [0.058, 0.066, 0.028]);
-    put(ear, inner, [e[0], e[1] - 0.005, e[2] + 0.022], [0.036, 0.042, 0.014]);
+    const e = HG(s * 0.138, 0.158, -0.02);
+    put(ear, tanM, e, [0.058, 0.072, 0.030], ball, -s * 0.38, s * 0.25);
+    put(ear, inner, [e[0], e[1] - 0.006, e[2] + 0.028], [0.034, 0.046, 0.014], ball, -s * 0.38, s * 0.25);
     for (let i = 0; i < 3; i++)
       put(rb.head, dark, front(s * (0.040 + i * 0.018), -0.060 - (i % 2) * 0.014, 0.001), [0.004, 0.004, 0.003]);
     put(rb.head, dark, front(s * 0.020, -0.098, -0.008), [0.028, 0.005, 0.012], ball, s * -0.35);
@@ -367,7 +386,7 @@ export function buildLionSkin(
   put(rb.head, dark, front(0, -0.062, -0.006), [0.006, 0.030, 0.010]);
   rb.legs.forEach((bones, n2) => {
     const s = n2 % 2 === 0 ? 1 : -1;
-    const z = (n2 < 2 ? 0.53 : -0.66) + 0.145;
+    const z = pawZ[n2] + 0.165;
     for (const dx of [-0.062, -0.022, 0.022, 0.062])
       put(bones[bones.length - 1], claw, [s * 0.22 + dx, 0.022, z - Math.abs(dx) * 0.35], [0.008, 0.028, 0.008], cone, 0, 0, Math.PI * 0.62);
   });
@@ -491,8 +510,8 @@ export function buildLionSkin(
   // уздечка: переносный ремень, щёчные ремни, кольца и поводья к передней луке
   const band = Array.from({ length: 16 }, (_, i) => {
     const a = (i / 16) * Math.PI * 2, sx = Math.sin(a), sy = Math.cos(a);
-    const c = H(0, -0.055, 0.165);
-    let r = 0.22;
+    const c = HG(0, -0.055, 0.165);
+    let r = 0.27;
     while (r > 0.02 && bodyField(c[0] + sx * r, c[1] + sy * r, c[2]) > 0) r -= 0.004;
     return new THREE.Vector3(c[0] + sx * (r + 0.008), c[1] + sy * (r + 0.008), c[2]);
   });
@@ -500,9 +519,9 @@ export function buildLionSkin(
   const torus = new THREE.TorusGeometry(0.030, 0.007, 6, 14);
   geos.push(torus);
   for (const s of [-1, 1]) {
-    const bit = new THREE.Vector3(...H(s * 0.098, -0.080, 0.15));
+    const bit = new THREE.Vector3(...HG(s * 0.098, -0.080, 0.15));
     put(rb.head, brass, bit, [1, 1, 1], torus, 0, Math.PI / 2);
-    tube(rb.head, [bit, new THREE.Vector3(...H(s * 0.150, -0.01, 0.05)), new THREE.Vector3(...H(s * 0.170, 0.10, -0.05))], 0.009, leather);
+    tube(rb.head, [bit, new THREE.Vector3(...HG(s * 0.150, -0.01, 0.05)), new THREE.Vector3(...HG(s * 0.170, 0.10, -0.05))], 0.009, leather);
     // поводья растягиваются между головой и седлом
     const curve = new THREE.CatmullRomCurve3([bit, new THREE.Vector3(s * 0.22, 1.14, 0.98),
       new THREE.Vector3(s * 0.34, 1.16, 0.66), new THREE.Vector3(s * 0.23, seatTop + 0.08, 0.34),
@@ -523,4 +542,64 @@ export function buildLionSkin(
     root.add(rein);
     rein.bind(skeleton, rein.matrixWorld);
   }
+
+  // ---- сложенные крылья: слои перьев по бокам, позади ноги всадника ----
+  const flankField = union([...torso, ...body.filter((q) => q.bone === HP)]);
+  const flankX = (z: number, y: number) => {
+    let x = 0.6;
+    const yy = Math.min(y, 1.12);
+    while (x > 0 && flankField(x, yy, z) > 0) x -= 0.008;
+    const tail = THREE.MathUtils.clamp((-0.75 - z) / 0.4, 0, 1);
+    return THREE.MathUtils.lerp(Math.max(x, 0.12), 0.09, tail);
+  };
+  const featherMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide });
+  mats.push(featherMat);
+  return [1, -1].map((side) => {
+    const v: number[] = [], c: number[] = [], ix: number[] = [];
+    /** перо: от корня (z0,y0) к кончику (z1,y1), ширина w, слой off */
+    const feather = (z0: number, y0: number, z1: number, y1: number, w: number, off: number, col: THREE.Color) => {
+      const N = 9, start = v.length / 3;
+      const len = Math.hypot(z1 - z0, y1 - y0), pz = -(y1 - y0) / len, py = (z1 - z0) / len;
+      for (let i = 0; i <= N; i++) {
+        const t = i / N;
+        const half = w * 0.5 * Math.pow(Math.sin(Math.PI * (0.12 + t * 0.86)), 0.6);
+        for (const k of [-1, 0, 1]) {
+          const z = z0 + (z1 - z0) * t + pz * half * k;
+          const y = y0 + (y1 - y0) * t + py * half * k + Math.sin(Math.PI * t) * 0.03;
+          const q = rb.chest.worldToLocal(new THREE.Vector3(side * (flankX(z, y) + off + t * 0.012 + (k === 0 ? 0.008 : 0)), y, z));
+          v.push(q.x, q.y, q.z);
+          const shadeK = k === 0 ? 1.15 : k < 0 ? 0.78 : 0.95;
+          c.push(col.r * shadeK, col.g * shadeK, col.b * shadeK);
+        }
+      }
+      for (let i = 0; i < N; i++) for (let k = 0; k < 2; k++) {
+        const a = start + i * 3 + k, b = a + 3;
+        ix.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    };
+    const primary = new THREE.Color(0x3b2114), second = new THREE.Color(0x6a3a1c);
+    const median = new THREE.Color(0x9a5a26), lesser = new THREE.Color(0xbd8140);
+    for (let i = 0; i < 8; i++) // маховые: сходятся длинным острым концом за крупом
+      feather(-0.34 - i * 0.02, 1.18 - i * 0.045, -1.50 + i * 0.085, 1.10 - i * 0.065, 0.135, 0.040 + i * 0.002, primary);
+    for (let i = 0; i < 9; i++)
+      feather(0.08 - i * 0.06, 1.17 - i * 0.006, -0.42 - i * 0.075, 0.79 + i * 0.018, 0.155, 0.058 + i * 0.001, second);
+    for (let i = 0; i < 9; i++)
+      feather(0.15 - i * 0.07, 1.20 - i * 0.004, -0.22 - i * 0.08, 0.95 + i * 0.008, 0.135, 0.076 + i * 0.001, median);
+    for (let i = 0; i < 11; i++) // кроющие у плеча и по верхней кромке
+      feather(0.22 - i * 0.075, 1.20 + (i % 2) * 0.015, 0.02 - i * 0.09, 1.07, 0.12, 0.094 + i * 0.001, lesser);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+    g.setIndex(ix);
+    g.computeVertexNormals();
+    geos.push(g);
+    const wing = new THREE.Group();
+    wing.name = side > 0 ? 'LionFoldedWing.L' : 'LionFoldedWing.R';
+    const mesh = new THREE.Mesh(g, featherMat);
+    mesh.castShadow = !isLowPower;
+    wing.add(mesh);
+    wing.visible = false;
+    rb.chest.add(wing);
+    return wing;
+  });
 }

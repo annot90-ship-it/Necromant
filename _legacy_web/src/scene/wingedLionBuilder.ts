@@ -80,6 +80,7 @@ export interface WingedLionRig {
   legHR: LegRig;
   wingL: WingSegmentRig;
   wingR: WingSegmentRig;
+  foldedWings: THREE.Group[];
   textures: WingedLionTextureSet;
   disposableGeos: THREE.BufferGeometry[];
   disposableMats: THREE.Material[];
@@ -387,6 +388,9 @@ function buildGullEagleWing(
 // Main Turnaround-Accurate Winged Lion Constructor
 // ---------------------------------------------------------------------------
 
+// Углы звеньев хвоста в стойке: вниз от крупа и мягкий подъём к кисточке
+const TAIL_REST = [-0.75, -0.25, -0.1, 0.05, 0.15, 0.22, 0.28, 0.25];
+
 export function buildWingedLionRig(isLowPower: boolean): WingedLionRig {
   const disposableGeos: THREE.BufferGeometry[] = [];
   const disposableMats: THREE.Material[] = [];
@@ -447,11 +451,11 @@ export function buildWingedLionRig(isLowPower: boolean): WingedLionRig {
   const neck2 = group(neck1, 0, 0.24, 0.18);
   const head = group(neck2, 0, 0.14, 0.13);
   const jaw = group(head, 0, -0.08, 0.02);
-  const earL = group(head, 0.15, 0.165, -0.035);
-  const earR = group(head, -0.15, 0.165, -0.035);
+  const earL = group(head, 0.163, 0.186, -0.024);
+  const earR = group(head, -0.163, 0.186, -0.024);
 
   const makeLeg = (side: 1 | -1, front: boolean): LegRig => {
-    const hip = group(bodyPivot, side * 0.22, front ? 0.02 : 0.04, front ? 0.58 : -0.66);
+    const hip = group(bodyPivot, side * 0.22, front ? 0.04 : 0.1, front ? 0.58 : -0.66);
     const upper = group(hip);
     const lower = group(upper, 0, front ? -0.37 : -0.39, 0);
     if (front) return { hip, upper, lower, paw: group(lower, 0, -0.45, 0) };
@@ -465,20 +469,20 @@ export function buildWingedLionRig(isLowPower: boolean): WingedLionRig {
 
   const tailSegs: THREE.Group[] = [];
   let tailParent: THREE.Object3D = hipsGroup;
-  for (let i = 0; i < 4; i++) {
-    const seg = group(tailParent, 0, i === 0 ? 0.08 : 0, i === 0 ? -0.24 : -0.27);
+  for (let i = 0; i < TAIL_REST.length; i++) {
+    const seg = group(tailParent, 0, i === 0 ? 0.05 : 0, i === 0 ? -0.24 : -0.14);
     tailSegs.push(seg);
     tailParent = seg;
   }
 
   // Поза привязки = стойка из updateWingedLionAnimation
-  applyFrontLeg(legFL, 0.42, -0.1);
-  applyFrontLeg(legFR, 0.42, -0.1);
-  applyHindLeg(legHL, -0.48, 0.72, -0.1);
-  applyHindLeg(legHR, -0.48, 0.72, -0.1);
-  tailSegs.forEach((t, i) => (t.rotation.x = [-0.9, -0.15, 0.55, 0.6][i]));
+  applyFrontLeg(legFL, 0.25, -0.04);
+  applyFrontLeg(legFR, 0.25, -0.04);
+  applyHindLeg(legHL, -0.36, 0.55, -0.06);
+  applyHindLeg(legHR, -0.36, 0.55, -0.06);
+  tailSegs.forEach((t, i) => (t.rotation.x = TAIL_REST[i]));
 
-  buildLionSkin(
+  const foldedWings = buildLionSkin(
     root,
     {
       chest: chestGroup, hips: hipsGroup, neck1, neck2, head, jaw, earL, earR, tail: tailSegs,
@@ -520,6 +524,7 @@ export function buildWingedLionRig(isLowPower: boolean): WingedLionRig {
     legHR,
     wingL,
     wingR,
+    foldedWings,
     textures,
     disposableGeos,
     disposableMats,
@@ -626,7 +631,6 @@ export function updateWingedLionAnimation(
 
   let tailBaseX = -0.9;
   let tailWave = Math.sin(rig.breathPhase * 0.8) * 0.08;
-  let tailCurl = 0.58;
 
   // Gull-arch turnaround wing baseline
   let flap = 0.06;
@@ -637,7 +641,7 @@ export function updateWingedLionAnimation(
   let wristSweep = -0.04;
   let twistX = 0.08;
   let tipCurl = 0.08;
-  let wingScale = 1;
+  let folded = 0; // 1 = крылья сложены
   rig.isGliding = false;
 
   if (mode === 'Idle_Spread') {
@@ -667,7 +671,7 @@ export function updateWingedLionAnimation(
     wristDihedral = -0.02 + spread * 0.10;
     wristSweep = 0.16 - spread * 0.20;
     twistX = 1.05 - spread * 0.69;
-    wingScale = 0.66 + spread * 0.34;
+    folded = 1 - spread;
     tipCurl = 0.04 + spread * 0.06;
   } else if (mode === 'Walk') {
     rig.gaitPhase += dt * 3.8;
@@ -695,7 +699,7 @@ export function updateWingedLionAnimation(
     sweepBack = 1.30;
     elbowBend = -0.18;
     elbowSweep = 0.08;
-    wingScale = 0.66;
+    folded = 1;
     wristDihedral = -0.02;
     wristSweep = 0.16;
     twistX = 1.05;
@@ -741,7 +745,6 @@ export function updateWingedLionAnimation(
     headPitch = 0.0;
     tailBaseX = 0.02;
     tailWave = Math.sin(p) * 0.18;
-    tailCurl = 0.06;
 
     flap = 0.18 + Math.sin(p) * 0.18;
     sweepBack = 0.42 - Math.max(0, Math.sin(p)) * 0.16;
@@ -800,7 +803,6 @@ export function updateWingedLionAnimation(
     neckPitch = 0.04;
     headPitch = 0.16;
     tailBaseX = -0.52 + b * 0.10;
-    tailCurl = 0.12;
 
     const row = b * 0.13;
     flU = -0.14 + row; flL = 0.58 - row * 0.7; flP = 0.40;
@@ -843,7 +845,6 @@ export function updateWingedLionAnimation(
     neckPitch = 0.04;
     headPitch = -0.06;
     tailBaseX = 0.06;
-    tailCurl = 0.04;
 
     const tuckBob = inGlide ? 0 : Math.sin(rig.wingPhase) * 0.06;
     flU = 0.88 + tuckBob; flL = 0.56; flP = 0.44;
@@ -866,25 +867,28 @@ export function updateWingedLionAnimation(
   rig.earL.rotation.z = -twitch;
   rig.earR.rotation.z = 0;
 
+  const stream = THREE.MathUtils.clamp(tailBaseX + 0.9, 0, 1); // в полёте хвост вытягивается
   for (let i = 0; i < rig.tailSegs.length; i++) {
     const seg = rig.tailSegs[i];
-    if (i === 0) seg.rotation.x = THREE.MathUtils.lerp(seg.rotation.x, tailBaseX, k);
-    else if (i === 1) seg.rotation.x = THREE.MathUtils.lerp(seg.rotation.x, -0.15, k);
-    else seg.rotation.x = THREE.MathUtils.lerp(seg.rotation.x, tailCurl, k);
-    seg.rotation.y =
-      Math.sin(rig.breathPhase * 1.1 - i * 0.65) * 0.03 + tailWave * (0.35 + i * 0.22);
+    const x = THREE.MathUtils.lerp(TAIL_REST[i], i === 0 ? -0.1 : 0.02, stream);
+    seg.rotation.x = THREE.MathUtils.lerp(seg.rotation.x, x, k);
+    seg.rotation.y = Math.sin(rig.breathPhase * 1.1 - i * 0.45) * 0.02 + tailWave * (0.14 + i * 0.05);
   }
 
-  applyFrontLeg(rig.legFL, flU, flL, flP);
-  applyFrontLeg(rig.legFR, frU, frL, frP);
-  applyHindLeg(rig.legHL, hlU, hlL, hlA, hlP);
-  applyHindLeg(rig.legHR, hrU, hrL, hrA, hrP);
+  const onGround = mode !== 'Jump' && mode !== 'Takeoff' && !mode.startsWith('Fly') ? 1 : 0;
+  const fu = -0.17 * onGround, fl = 0.06 * onGround, hu = 0.12 * onGround, hl = -0.17 * onGround, ha = 0.04 * onGround;
+  applyFrontLeg(rig.legFL, flU + fu, flL + fl, flP);
+  applyFrontLeg(rig.legFR, frU + fu, frL + fl, frP);
+  applyHindLeg(rig.legHL, hlU + hu, hlL + hl, hlA + ha, hlP);
+  applyHindLeg(rig.legHR, hrU + hu, hrL + hl, hrA + ha, hrP);
 
-  // сложенные крылья компактнее, чтобы не накрывать седло и всадника
+  // раскрытое крыло вырастает из плеча, сложенное лежит по боку
   for (const w of [rig.wingL, rig.wingR]) {
-    w.shoulder.scale.setScalar(THREE.MathUtils.lerp(w.shoulder.scale.x, wingScale, k));
-    w.shoulder.position.y = 0.3 - (1 - w.shoulder.scale.x) * 0.5;
+    const size = THREE.MathUtils.lerp(w.shoulder.scale.x, 0.76 * (1 - folded), k);
+    w.shoulder.scale.setScalar(Math.max(0.001, size));
+    w.shoulder.visible = size > 0.3;
   }
+  for (const f of rig.foldedWings) f.visible = !rig.wingL.shoulder.visible;
   const bankTilt = rig.bodyPivot.rotation.z * 0.22;
   applyWingPose(rig.wingL, flap - bankTilt, sweepBack, elbowBend, elbowSweep, wristDihedral, wristSweep, twistX, tipCurl);
   applyWingPose(rig.wingR, flap + bankTilt, sweepBack, elbowBend, elbowSweep, wristDihedral, wristSweep, twistX, tipCurl);
