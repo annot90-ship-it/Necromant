@@ -1,3 +1,9 @@
+## Актуальный этап v1.0.58 — клипы мага (2026-12-31)
+
+- `Skeleton_Mage.glb`: удалены `General_Idle_B`, `MovementBasic_Walking_B`, `MovementBasic_Walking_C`, `MovementBasic_Running_A`. Остались `General_Idle_A`, `Walking_A`, `Running_B`. Рабочие клипы и код не менялись.
+- Резервная ветка: `backup/v1.0.57-before-mage-clips-20261231`. Проверено: кадры клипов и запуск Linux-сборки; в игре проверяет пользователь.
+- Чистка клипов миньона, арбалетчика, танка и мага завершена.
+
 ## Актуальный этап v1.0.57 — клипы танка (2026-12-31)
 
 - `Skeleton_Tank.glb`: удалены `General_Idle_B`, `MovementBasic_Walking_A`, `MovementBasic_Walking_C`, `MovementBasic_Running_A`. Остались `General_Idle_A`, `Walking_B` (игра берёт `walk_alt`), `Running_B`. Сами эти клипы и остальные не менялись. Код не менялся.
