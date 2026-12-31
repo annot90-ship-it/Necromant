@@ -41,3 +41,6 @@
 ## Winged_Lion
 ![Winged_Lion](Winged_Lion.png)
 
+## Winged_Lion_animated
+![Winged_Lion_animated](Winged_Lion_animated.png)
+
