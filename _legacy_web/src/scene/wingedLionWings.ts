@@ -835,31 +835,34 @@ export function installWowGryphonWings(
   let elR: THREE.Object3D | null = null;
   let wrR: THREE.Object3D | null = null;
 
+  const normName = (n: string) => n.replace(/\./g, '');
+
   root.traverse((obj) => {
-    if (obj.name === 'LionWingShoulder.L') shL = obj;
-    else if (obj.name === 'LionWingElbow.L') elL = obj;
-    else if (obj.name === 'LionWingWrist.L') wrL = obj;
-    else if (obj.name === 'LionWingShoulder.R') shR = obj;
-    else if (obj.name === 'LionWingElbow.R') elR = obj;
-    else if (obj.name === 'LionWingWrist.R') wrR = obj;
+    const nn = normName(obj.name || '');
+    if (nn === 'LionWingShoulderL') shL = obj;
+    else if (nn === 'LionWingElbowL') elL = obj;
+    else if (nn === 'LionWingWristL') wrL = obj;
+    else if (nn === 'LionWingShoulderR') shR = obj;
+    else if (nn === 'LionWingElbowR') elR = obj;
+    else if (nn === 'LionWingWristR') wrR = obj;
   });
 
   if (!shL || !elL || !wrL || !shR || !elR || !wrR) {
     return null;
   }
 
-  // Очищаем старые толстые перья и каркас, сохраняя иерархию суставов Shoulder -> Elbow -> Wrist
-  const stripNonJointChildren = (node: THREE.Object3D, keepNames: Set<string>) => {
-    const toRemove = node.children.filter((c) => !keepNames.has(c.name));
+  // Очищаем старые толстые перья и каркас, сохраняя иерархию суставов Shoulder -> Elbow -> Wrist по ссылке
+  const stripNonJointChildren = (node: THREE.Object3D, keepObj: THREE.Object3D | null) => {
+    const toRemove = node.children.filter((c) => c !== keepObj);
     toRemove.forEach((c) => node.remove(c));
   };
 
-  stripNonJointChildren(shL, new Set(['LionWingElbow.L']));
-  stripNonJointChildren(elL, new Set(['LionWingWrist.L']));
-  stripNonJointChildren(wrL, new Set());
-  stripNonJointChildren(shR, new Set(['LionWingElbow.R']));
-  stripNonJointChildren(elR, new Set(['LionWingWrist.R']));
-  stripNonJointChildren(wrR, new Set());
+  stripNonJointChildren(shL, elL);
+  stripNonJointChildren(elL, wrL);
+  stripNonJointChildren(wrL, null);
+  stripNonJointChildren(shR, elR);
+  stripNonJointChildren(elR, wrR);
+  stripNonJointChildren(wrR, null);
 
   const assets = getSharedWingAssets();
   const castShadow = Boolean(opts.castShadow);
