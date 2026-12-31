@@ -130,6 +130,7 @@ interface HudOverlayProps {
   onUnequipSlot: (slot: EquipSlotId) => void;
   onDiscardItem: (index: number) => void;
   renderPortrait: (yaw: number) => string | null;
+  onClearTarget?: () => void;
   onSelectSubject: (id: InspectorSubjectId) => void;
   onSelectClip: (clip: string) => void;
   onTogglePlay: () => void;
@@ -184,6 +185,7 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onUnequipSlot,
   onDiscardItem,
   renderPortrait,
+  onClearTarget,
   onSelectSubject,
   onSelectClip,
   onTogglePlay,
@@ -302,126 +304,262 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
           {mode === 'arena' && loading.ready && (
             <div className="flex items-start gap-2.5">
-              {/* Компактное окно здоровья и маны Некроманта */}
-              <div className="w-[222px] rounded-xl border-2 border-amber-500/70 bg-[#121622]/95 px-2.5 py-2 shadow-xl">
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-stone-100">ОЗ</span>
-                  <span className="font-mono-tabular text-emerald-300">
-                    {arena.playerHp} / {arena.playerMaxHp}
+              {/* Компактное окно здоровья, маны и портрета Некроманта */}
+              <div className="flex w-[268px] items-stretch gap-2 rounded-xl border-2 border-amber-400/80 bg-[#1c263b]/95 p-2 shadow-xl backdrop-blur-sm">
+                <div className="relative flex w-[56px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-amber-400/50 bg-gradient-to-b from-[#2e4369] via-[#1f2c47] to-[#161f33]">
+                  <svg
+                    viewBox="0 0 64 64"
+                    className="h-12 w-12"
+                    aria-hidden="true"
+                  >
+                    <defs>
+                      <radialGradient id="necroGlow" cx="50%" cy="35%" r="60%">
+                        <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.45" />
+                        <stop offset="100%" stopColor="#1e293b" stopOpacity="0" />
+                      </radialGradient>
+                    </defs>
+                    <circle cx="32" cy="30" r="28" fill="url(#necroGlow)" />
+                    <path d="M12 58c2-14 10-21 20-21s18 7 20 21z" fill="#334155" stroke="#94a3b8" strokeWidth="1.5" />
+                    <path d="M19 30c0-11 6-20 13-22 7 2 13 11 13 22 0 5-2 9-4 12H23c-2-3-4-7-4-12z" fill="#1e293b" stroke="#cbd5e1" strokeWidth="1.5" />
+                    <path d="M23 30c0-7 4-13 9-14 5 1 9 7 9 14 0 6-4 11-9 11s-9-5-9-11z" fill="#0f172a" />
+                    <circle cx="28" cy="29" r="2.2" fill="#38bdf8" />
+                    <circle cx="36" cy="29" r="2.2" fill="#38bdf8" />
+                    <path d="M29 36h6" stroke="#7dd3fc" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                  <span className="absolute bottom-0.5 right-0.5 rounded bg-slate-900/90 px-1 text-[9px] font-bold text-amber-300 font-mono-tabular">
+                    {arena.playerLevel}
                   </span>
                 </div>
-                <div className="mt-0.5 h-2 w-full overflow-hidden rounded-sm border border-stone-700 bg-stone-900">
-                  <div
-                    className="h-full bg-emerald-500 transition-[width] duration-150"
-                    style={{ width: `${hpPct}%` }}
-                  />
-                </div>
 
-                <div className="mt-1.5 flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-stone-100">Мана</span>
-                  <span className="font-mono-tabular text-sky-300">
-                    {arena.playerMana} / {arena.playerMaxMana}
-                  </span>
-                </div>
-                <div className="mt-0.5 h-2 w-full overflow-hidden rounded-sm border border-stone-700 bg-stone-900">
-                  <div
-                    className="h-full bg-sky-500 transition-[width] duration-150"
-                    style={{ width: `${manaPct}%` }}
-                  />
-                </div>
-
-                <div className="mt-1.5 flex items-center justify-between text-[10px] text-stone-300">
-                  <span>Опыт</span>
-                  <span className="font-mono-tabular text-amber-300">
-                    {arena.playerXp} / {arena.playerXpNext}
-                  </span>
-                </div>
-                <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-sm bg-stone-900">
-                  <div
-                    className="h-full bg-amber-400 transition-[width] duration-150"
-                    style={{ width: `${xpPct}%` }}
-                  />
-                </div>
-
-                {arena.boneShieldTimer > 0 && (
-                  <div className="mt-1.5 flex items-center justify-between rounded border border-slate-400/50 bg-slate-700/40 px-1.5 py-0.5 text-[10px] font-medium text-slate-200">
-                    <span>
-                      Костяной щит (-
-                      {Math.round(arena.stats.boneShieldReduction * 100)}%)
-                    </span>
-                    <span className="font-mono-tabular text-amber-200">
-                      {Math.ceil(arena.boneShieldTimer)} с
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-stone-100">ОЗ</span>
+                    <span className="font-mono-tabular text-emerald-300">
+                      {arena.playerHp} / {arena.playerMaxHp}
                     </span>
                   </div>
-                )}
+                  <div className="mt-0.5 h-2 w-full overflow-hidden rounded-sm border border-slate-600 bg-slate-900">
+                    <div
+                      className="h-full bg-emerald-500 transition-[width] duration-150"
+                      style={{ width: `${hpPct}%` }}
+                    />
+                  </div>
 
-                <div className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5 border-t border-stone-700/80 pt-1 text-[10px] text-stone-300 font-mono-tabular">
-                  <span>Танки: {squadCounts.warrior}/{arena.stats.tankCount}</span>
-                  <span>Мин.: {squadCounts.minion}/{arena.stats.minionCount}</span>
-                  <span>Арб.: {squadCounts.rogue}/{arena.stats.crossbowCount}</span>
-                  <span>Маги: {squadCounts.mage}/{arena.stats.mageCount}</span>
+                  <div className="mt-1 flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-stone-100">Мана</span>
+                    <span className="font-mono-tabular text-sky-300">
+                      {arena.playerMana} / {arena.playerMaxMana}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 h-2 w-full overflow-hidden rounded-sm border border-slate-600 bg-slate-900">
+                    <div
+                      className="h-full bg-sky-500 transition-[width] duration-150"
+                      style={{ width: `${manaPct}%` }}
+                    />
+                  </div>
+
+                  <div className="mt-1 flex items-center justify-between text-[10px] text-slate-200">
+                    <span>Опыт</span>
+                    <span className="font-mono-tabular text-amber-300">
+                      {arena.playerXp} / {arena.playerXpNext}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-sm bg-slate-900">
+                    <div
+                      className="h-full bg-amber-400 transition-[width] duration-150"
+                      style={{ width: `${xpPct}%` }}
+                    />
+                  </div>
+
+                  {arena.boneShieldTimer > 0 && (
+                    <div className="mt-1 flex items-center justify-between rounded border border-slate-400/50 bg-slate-700/50 px-1.5 py-0.5 text-[10px] font-medium text-slate-100">
+                      <span>
+                        Щит (-{Math.round(arena.stats.boneShieldReduction * 100)}%)
+                      </span>
+                      <span className="font-mono-tabular text-amber-200">
+                        {Math.ceil(arena.boneShieldTimer)} с
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5 border-t border-slate-600/80 pt-1 text-[10px] text-slate-200 font-mono-tabular">
+                    <span>Т: {squadCounts.warrior}/{arena.stats.tankCount}</span>
+                    <span>Мин: {squadCounts.minion}/{arena.stats.minionCount}</span>
+                    <span>Арб: {squadCounts.rogue}/{arena.stats.crossbowCount}</span>
+                    <span>Маг: {squadCounts.mage}/{arena.stats.mageCount}</span>
+                  </div>
                 </div>
               </div>
 
-              {/* Окно выбранного моба — справа от окна некроманта + полоса применяемого навыка */}
-              {arena.target && (
-                <div className="w-[228px] rounded-xl border-2 border-red-500/75 bg-[#121622]/95 px-2.5 py-2 shadow-xl">
-                  <div className="flex items-center justify-between gap-1.5 text-[11px]">
-                    <span className="truncate font-semibold text-stone-100">
-                      {arena.target.name}
-                    </span>
-                    <span
-                      className="shrink-0 text-[10px] font-semibold"
-                      style={{
-                        color: MOB_TIER_SPECS[arena.target.tier].badgeColor,
-                      }}
-                    >
-                      {MOB_TIER_SPECS[arena.target.tier].label}
-                    </span>
-                  </div>
-                  <div className="mt-1 h-2 w-full overflow-hidden rounded-sm border border-stone-700 bg-stone-900">
+              {/* Окно выбранной цели: враг (только живой), союзник, NPC или игрок */}
+              {arena.target &&
+                (arena.target.kind === 'npc' ||
+                  (arena.target.hp > 0 && arena.target.maxHp > 0)) && (() => {
+                const t = arena.target!;
+                const isNpc = t.kind === 'npc';
+                const isAlly = t.kind === 'ally';
+                const isPlayer = t.kind === 'player';
+                const borderCls = isNpc
+                  ? 'border-amber-400/85'
+                  : isAlly
+                    ? 'border-teal-400/85'
+                    : isPlayer
+                      ? 'border-sky-400/85'
+                      : 'border-red-500/85';
+                const barCls = isNpc
+                  ? 'bg-amber-400'
+                  : isAlly
+                    ? 'bg-emerald-400'
+                    : isPlayer
+                      ? 'bg-sky-400'
+                      : 'bg-red-500';
+                const avatarBg = isNpc
+                  ? 'from-amber-700/70 to-slate-800'
+                  : isAlly
+                    ? 'from-teal-700/70 to-slate-800'
+                    : isPlayer
+                      ? 'from-sky-700/70 to-slate-800'
+                      : 'from-rose-800/75 to-slate-900';
+                const safePct = Math.max(
+                  0,
+                  Math.min(100, (t.hp / Math.max(1, t.maxHp)) * 100)
+                );
+                return (
+                  <div
+                    className={`flex w-[258px] items-stretch gap-2 rounded-xl border-2 ${borderCls} bg-[#1c263b]/95 p-2 shadow-xl backdrop-blur-sm`}
+                  >
                     <div
-                      className="h-full bg-red-500 transition-[width] duration-100"
-                      style={{
-                        width: `${Math.max(
-                          0,
-                          Math.min(
-                            100,
-                            (arena.target.hp / arena.target.maxHp) * 100
-                          )
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="mt-1 flex justify-between text-[10px] text-stone-300 font-mono-tabular">
-                    <span>
-                      {arena.target.hp} / {arena.target.maxHp} ОЗ
-                    </span>
-                    <span>Дист: {arena.target.distance} м</span>
-                  </div>
-
-                  {/* Шкала умения / атаки, которое применяет враг */}
-                  {arena.target.activeSkillName && (
-                    <div className="mt-1.5 border-t border-stone-700/70 pt-1">
-                      <div className="flex items-center justify-between text-[10px] font-semibold text-amber-300">
-                        <span className="truncate">
-                          Навык: {arena.target.activeSkillName}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-sm bg-stone-900">
-                        <div
-                          className="h-full bg-amber-500 transition-[width] duration-75"
-                          style={{
-                            width: `${Math.round(
-                              arena.target.castProgressPct * 100
-                            )}%`,
-                          }}
-                        />
-                      </div>
+                      className={`relative flex w-[48px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-500/60 bg-gradient-to-b ${avatarBg}`}
+                    >
+                      <svg viewBox="0 0 48 48" className="h-9 w-9" aria-hidden="true">
+                        {isNpc ? (
+                          <>
+                            <circle cx="24" cy="18" r="7" fill="#fde68a" />
+                            <path d="M12 40c1-9 6-14 12-14s11 5 12 14z" fill="#d97706" />
+                            <path d="M15 15l9-9 9 9z" fill="#92400e" />
+                          </>
+                        ) : isAlly || isPlayer ? (
+                          <>
+                            <circle cx="24" cy="18" r="8" fill="#e2e8f0" />
+                            <circle cx="21" cy="17" r="1.8" fill={isPlayer ? '#38bdf8' : '#2dd4bf'} />
+                            <circle cx="27" cy="17" r="1.8" fill={isPlayer ? '#38bdf8' : '#2dd4bf'} />
+                            <path d="M13 40c2-8 6-12 11-12s9 4 11 12z" fill={isPlayer ? '#475569' : '#0f766e'} />
+                          </>
+                        ) : (
+                          <>
+                            <path d="M10 18l5-8 5 6h8l5-6 5 8-3 15c-2 5-6 8-11 8s-9-3-11-8z" fill="#fecaca" />
+                            <circle cx="19" cy="21" r="2.6" fill="#991b1b" />
+                            <circle cx="29" cy="21" r="2.6" fill="#991b1b" />
+                            <path d="M19 30h10" stroke="#7f1d1d" strokeWidth="2.4" strokeLinecap="round" />
+                          </>
+                        )}
+                      </svg>
                     </div>
-                  )}
-                </div>
-              )}
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1 text-[11px]">
+                        <span className="truncate font-semibold text-stone-100">
+                          {t.name}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
+                          {t.kind === 'enemy' && t.tier ? (
+                            <span
+                              className="text-[10px] font-semibold"
+                              style={{
+                                color: MOB_TIER_SPECS[t.tier].badgeColor,
+                              }}
+                            >
+                              {MOB_TIER_SPECS[t.tier].label}
+                            </span>
+                          ) : (
+                            <span
+                              className={`text-[10px] font-semibold ${
+                                isNpc
+                                  ? 'text-amber-300'
+                                  : isAlly
+                                    ? 'text-teal-300'
+                                    : 'text-sky-300'
+                              }`}
+                            >
+                              {isNpc ? 'NPC' : isAlly ? 'Союзник' : 'Вы'}
+                            </span>
+                          )}
+                          {onClearTarget && (
+                            <button
+                              type="button"
+                              onClick={onClearTarget}
+                              aria-label="Снять цель"
+                              className="flex h-4 w-4 items-center justify-center rounded bg-slate-700/80 text-[10px] leading-none text-slate-200 hover:bg-slate-600 cursor-pointer"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {t.subtitle && (
+                        <div className="truncate text-[10px] text-slate-300">
+                          {t.subtitle}
+                        </div>
+                      )}
+
+                      {!isNpc ? (
+                        <>
+                          <div className="mt-1 h-2 w-full overflow-hidden rounded-sm border border-slate-600 bg-slate-900">
+                            <div
+                              className={`h-full ${barCls} transition-[width] duration-100`}
+                              style={{ width: `${safePct}%` }}
+                            />
+                          </div>
+                          <div className="mt-1 flex justify-between text-[10px] text-slate-200 font-mono-tabular">
+                            <span>
+                              {t.hp} / {t.maxHp} ОЗ
+                            </span>
+                            <span>{t.distance} м</span>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="mt-1 space-y-1">
+                          <div className="text-[10px] leading-tight text-amber-100/90">
+                            {t.interactHint}
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] text-slate-300 font-mono-tabular">
+                            <span>Дист: {t.distance} м</span>
+                            {t.npcId === 'stable_master' && (
+                              <button
+                                type="button"
+                                onClick={onToggleStable}
+                                className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-slate-950 hover:bg-amber-400 cursor-pointer"
+                              >
+                                Открыть
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Шкала умения / атаки */}
+                      {t.activeSkillName && !isNpc && (
+                        <div className="mt-1 border-t border-slate-600/70 pt-1">
+                          <div className="flex items-center justify-between text-[10px] font-semibold text-amber-300">
+                            <span className="truncate">
+                              {t.activeSkillName}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-sm bg-slate-900">
+                            <div
+                              className="h-full bg-amber-500 transition-[width] duration-75"
+                              style={{
+                                width: `${Math.round(t.castProgressPct * 100)}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 

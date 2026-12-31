@@ -44,6 +44,20 @@ const MOUNT_GLB_URL: Partial<Record<MountId, string>> = {
   skeleton_horse: '/models/Skeleton_Horse.glb',
 };
 
+export interface SanctuaryNpcInfo {
+  id: string;
+  npcId: 'stable_master' | 'quest_giver';
+  name: string;
+  subtitle: string;
+  interactHint: string;
+  x: number;
+  z: number;
+  y: number;
+  radius: number;
+}
+
+export const QUEST_GIVER_POS = { x: 6.2, z: -12.5 };
+
 const SHOWCASE_POSITIONS: { id: MountId; x: number; z: number }[] = [
   { id: 'black_draft', x: -1.0, z: -26.5 },
   { id: 'skeleton_horse', x: 2.3, z: -26.5 },
@@ -220,6 +234,82 @@ export class MountManager {
     const beam = new THREE.Mesh(beamGeo, cloakMat);
     beam.position.set(2.4, railY + 1.35, -28.4);
     this.stableGroup.add(beam);
+
+    // Хранитель Святилища (NPC с квестом) — лёгкая фигура с золотым знаком над головой
+    const qy = groundHeightAt(QUEST_GIVER_POS.x, QUEST_GIVER_POS.z);
+    const qRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const qRobeMat = new THREE.MeshLambertMaterial({ color: 0x1e3a5f });
+    const qTrimMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+    this.showcaseDisposables.mats.push(qRingMat, qRobeMat, qTrimMat);
+
+    const qRing = new THREE.Mesh(ringGeo, qRingMat);
+    qRing.position.set(QUEST_GIVER_POS.x, qy + 0.08, QUEST_GIVER_POS.z);
+    this.stableGroup.add(qRing);
+
+    const qNpc = new THREE.Group();
+    qNpc.position.set(QUEST_GIVER_POS.x, qy, QUEST_GIVER_POS.z);
+    qNpc.rotation.y = Math.atan2(0 - QUEST_GIVER_POS.x, 0 - QUEST_GIVER_POS.z);
+
+    const qRobe = new THREE.Mesh(robeGeo, qRobeMat);
+    qRobe.position.y = 0.58;
+    qNpc.add(qRobe);
+
+    const qTorso = new THREE.Mesh(torsoGeo, qTrimMat);
+    qTorso.position.y = 1.25;
+    qNpc.add(qTorso);
+
+    const qHead = new THREE.Mesh(headGeo, skinMat);
+    qHead.position.y = 1.72;
+    qNpc.add(qHead);
+
+    const qHood = new THREE.Mesh(hatGeo, qRobeMat);
+    qHood.position.y = 1.98;
+    qNpc.add(qHood);
+
+    const qStaff = new THREE.Mesh(staffGeo, qTrimMat);
+    qStaff.position.set(-0.38, 0.98, 0.2);
+    qNpc.add(qStaff);
+
+    const qMarker = new THREE.Mesh(lampGeo, goldMat);
+    qMarker.position.y = 2.75;
+    qMarker.scale.set(1.1, 2.2, 1.1);
+    qMarker.userData.isMarker = true;
+    qNpc.add(qMarker);
+
+    this.stableGroup.add(qNpc);
+  }
+
+  public getNpcs(): SanctuaryNpcInfo[] {
+    return [
+      {
+        id: 'npc_stable_master',
+        npcId: 'stable_master',
+        name: 'Конюх',
+        subtitle: 'Мастер скакунов',
+        interactHint: 'Нажмите ещё раз или G, чтобы открыть конюшню',
+        x: STABLE_NPC_POS.x,
+        z: STABLE_NPC_POS.z,
+        y: groundHeightAt(STABLE_NPC_POS.x, STABLE_NPC_POS.z),
+        radius: 2.0,
+      },
+      {
+        id: 'npc_quest_giver',
+        npcId: 'quest_giver',
+        name: 'Хранитель Святилища',
+        subtitle: 'Наставник · Задания',
+        interactHint: 'Исследуйте биомы вокруг Святилища и победите боссов на берегу',
+        x: QUEST_GIVER_POS.x,
+        z: QUEST_GIVER_POS.z,
+        y: groundHeightAt(QUEST_GIVER_POS.x, QUEST_GIVER_POS.z),
+        radius: 2.0,
+      },
+    ];
   }
 
   private loadBaseGltf(url: string): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }> {
@@ -235,10 +325,10 @@ export class MountManager {
 
   /**
    * Отложенная последовательная загрузка витрины из 3 маунтов рядом с Конюхом в Святилище.
-   * Не скачиваем 14.5 МБ GLB одновременно, чтобы не вызывать OOM на смартфонах.
+   * Не скачиваем 14.5 МБ GLB на телефонах и слабом/программном WebGL, чтобы избежать вылетов и фризов.
    */
   public ensureShowcaseLoaded() {
-    if (this.showcaseBooted) return;
+    if (this.showcaseBooted || this.isLowPower) return;
     this.showcaseBooted = true;
 
     void (async () => {

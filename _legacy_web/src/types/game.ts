@@ -147,10 +147,17 @@ export interface CompanionSummary {
   activeClip: string;
 }
 
+export type TargetKind = 'enemy' | 'ally' | 'npc' | 'player';
+
 export interface TargetSummary {
   id: string;
+  kind: TargetKind;
   name: string;
-  tier: MobTier;
+  subtitle?: string;
+  tier?: MobTier;
+  modelId?: ModelId;
+  npcId?: 'stable_master' | 'quest_giver';
+  interactHint?: string;
   level: number;
   hp: number;
   maxHp: number;

@@ -639,7 +639,8 @@ function getZoneIndexForRadius(r: number): number {
 
 export function createArenaEnvironment(
   textures: ProceduralTextureSet,
-  shadowsEnabled: boolean
+  shadowsEnabled: boolean,
+  isLowPower = false
 ): ArenaEnvironmentHandle {
   const group = new THREE.Group();
   const geometries: THREE.BufferGeometry[] = [];
@@ -748,7 +749,7 @@ export function createArenaEnvironment(
   group.add(terrainMesh);
 
   // 2. Wide ocean surface filling all organic bays & coves
-  const oceanGeo = trackGeo(new THREE.CircleGeometry(9000, 96));
+  const oceanGeo = trackGeo(new THREE.CircleGeometry(9000, isLowPower ? 40 : 64));
   oceanGeo.rotateX(-Math.PI / 2);
   const oceanMat = trackMat(
     new THREE.MeshToonMaterial({
@@ -1198,11 +1199,12 @@ export function createArenaEnvironment(
     }
   };
 
-  addGroveCluster(75, 68, 515, 0.28, false);     // Zone 1 sunlit meadows
-  addGroveCluster(110, 560, 1460, 0.52, false);  // Zone 2 emerald wetlands
-  addGroveCluster(135, 1540, 2410, 0.65, false); // Zone 3 wooded foothills
-  addGroveCluster(95, 2520, 3320, 0.88, false);  // Zone 4 snow plateau pines
-  addGroveCluster(95, 4440, 5260, 0.92, true);   // Zone 6 coastal pines
+  const treeScale = isLowPower ? 0.36 : 0.65;
+  addGroveCluster(Math.round(75 * treeScale), 68, 515, 0.28, false);     // Zone 1 sunlit meadows
+  addGroveCluster(Math.round(110 * treeScale), 560, 1460, 0.52, false);  // Zone 2 emerald wetlands
+  addGroveCluster(Math.round(135 * treeScale), 1540, 2410, 0.65, false); // Zone 3 wooded foothills
+  addGroveCluster(Math.round(95 * treeScale), 2520, 3320, 0.88, false);  // Zone 4 snow plateau pines
+  addGroveCluster(Math.round(95 * treeScale), 4440, 5260, 0.92, true);   // Zone 6 coastal pines
 
   if (treePositions.length > 0) {
     const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.32, 0.54, 4.4, 6));
@@ -1297,7 +1299,8 @@ export function createArenaEnvironment(
 
   // 7b. Storm Peak rocky crags & scattered boulders (skip water/roads/city)
   const rockData: { x: number; z: number; y: number; sx: number; sy: number; sz: number; a: number; shade: number }[] = [];
-  for (let i = 0; i < 620; i++) {
+  const rockTargetCount = isLowPower ? 180 : 360;
+  for (let i = 0; i < rockTargetCount; i++) {
     const bucket = i % 6;
     let r: number;
     let baseShade: number;

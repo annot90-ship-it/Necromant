@@ -175,8 +175,61 @@ export function App() {
   const [arenaHud, setArenaHud] = useState<ArenaHudState>(INITIAL_ARENA);
   const arenaHudRef = useRef<ArenaHudState>(INITIAL_ARENA);
   const handleArenaHud = useCallback((nextState: ArenaHudState) => {
-    // The engine emits a throttled HUD snapshot; avoid React renders when its values are unchanged.
-    if (JSON.stringify(arenaHudRef.current) === JSON.stringify(nextState)) return;
+    const prev = arenaHudRef.current;
+    const sameTarget =
+      prev.target === nextState.target ||
+      (prev.target !== null &&
+        nextState.target !== null &&
+        prev.target.id === nextState.target.id &&
+        prev.target.kind === nextState.target.kind &&
+        prev.target.hp === nextState.target.hp &&
+        prev.target.maxHp === nextState.target.maxHp &&
+        prev.target.distance === nextState.target.distance &&
+        prev.target.activeSkillName === nextState.target.activeSkillName &&
+        prev.target.castProgressPct === nextState.target.castProgressPct);
+    const sameCompanions =
+      prev.companions.length === nextState.companions.length &&
+      prev.companions.every((c, i) => {
+        const n = nextState.companions[i];
+        return c.id === n.id && c.hp === n.hp && c.maxHp === n.maxHp && c.state === n.state;
+      });
+    if (
+      sameTarget &&
+      sameCompanions &&
+      prev.playerHp === nextState.playerHp &&
+      prev.playerMaxHp === nextState.playerMaxHp &&
+      prev.playerMana === nextState.playerMana &&
+      prev.playerMaxMana === nextState.playerMaxMana &&
+      prev.playerLevel === nextState.playerLevel &&
+      prev.playerXp === nextState.playerXp &&
+      prev.playerGold === nextState.playerGold &&
+      prev.talentPoints === nextState.talentPoints &&
+      prev.currentLevel === nextState.currentLevel &&
+      prev.inSafeZone === nextState.inSafeZone &&
+      prev.mobsAlive === nextState.mobsAlive &&
+      prev.miniBossesAlive === nextState.miniBossesAlive &&
+      prev.bossesAlive === nextState.bossesAlive &&
+      prev.defeatedCount === nextState.defeatedCount &&
+      prev.bossesDefeated === nextState.bossesDefeated &&
+      prev.mountPhase === nextState.mountPhase &&
+      prev.activeMountId === nextState.activeMountId &&
+      prev.isFlying === nextState.isFlying &&
+      prev.isGliding === nextState.isGliding &&
+      prev.flightAltitude === nextState.flightAltitude &&
+      prev.nearStable === nextState.nearStable &&
+      prev.boneShieldTimer === nextState.boneShieldTimer &&
+      prev.gameTimeHours === nextState.gameTimeHours &&
+      prev.lastLootText === nextState.lastLootText &&
+      prev.levelUpBanner === nextState.levelUpBanner &&
+      prev.gameOver === nextState.gameOver &&
+      prev.spellCooldownPct === nextState.spellCooldownPct &&
+      prev.summonCooldownPct === nextState.summonCooldownPct &&
+      prev.ownedMounts.length === nextState.ownedMounts.length &&
+      prev.unlockedExtraSlots === nextState.unlockedExtraSlots &&
+      prev.playerState === nextState.playerState
+    ) {
+      return;
+    }
     arenaHudRef.current = nextState;
     setArenaHud(nextState);
   }, []);
@@ -207,6 +260,13 @@ export function App() {
         onInspectorHud: setInspectorHud,
         onMinimap: setMinimap,
         onContextLostChange: setContextLost,
+        onOpenStable: () => {
+          setStableOpen(true);
+          setTalentsOpen(false);
+          setInventoryOpen(false);
+          setWorldMapOpen(false);
+          setWowMenuOpen(false);
+        },
       });
       engine.setFogEnabled(fogEnabled);
       engine.setVisibilityDistance(visibilityDistance);
@@ -254,6 +314,8 @@ export function App() {
           setWorldMapOpen(false);
           setStableOpen(false);
           setWowMenuOpen(false);
+        } else if (arenaHudRef.current.target) {
+          engineRef.current?.clearTarget();
         } else {
           setWowMenuOpen(true);
         }
@@ -504,6 +566,7 @@ export function App() {
         onBuyMount={handleBuyMount}
         onSelectMount={handleSelectMount}
         onToggleMount={handleToggleMount}
+        onClearTarget={() => engineRef.current?.clearTarget()}
         onTeleportLevel={(lvl: number) =>
           engineRef.current?.teleportToLevel(lvl)
         }

@@ -6,15 +6,24 @@ import { createWingedLionTextures, WingedLionTextureSet } from './wingedLionText
  * Shared mobile / software-WebGL capability check used across previews and game engine
  * so phones never stall from oversized pixel ratios, shadow maps, or eager multi-model loads.
  */
-export function detectSoftwareGl(): boolean {
+export function detectSoftwareGl(
+  existingGl?: WebGLRenderingContext | WebGL2RenderingContext | null
+): boolean {
   try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    let gl: WebGLRenderingContext | WebGL2RenderingContext | null = existingGl ?? null;
+    let ownsContext = false;
+    if (!gl) {
+      const probe = document.createElement('canvas');
+      gl = probe.getContext('webgl2') || probe.getContext('webgl');
+      ownsContext = true;
+    }
     if (!gl) return true;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    if (ownsContext) {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
     return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
   } catch {
     return true;

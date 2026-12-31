@@ -137,18 +137,18 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareGl();
     const isMobile = detectMobileDevice();
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl && !isMobile,
-      powerPreference: 'high-performance',
+      antialias: !isMobile,
+      powerPreference: isMobile ? 'low-power' : 'high-performance',
     });
+    const isSoftwareGl = detectSoftwareGl(renderer.getContext());
     renderer.setSize(width, height);
     renderer.setPixelRatio(
-      isSoftwareGl || isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.75)
+      isSoftwareGl || isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.25)
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -157,16 +157,27 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setStatusNote('Контекст WebGL потерян. Попробуйте обновить вкладку или переключить режим.');
+    };
+    const onContextRestored = () => {
+      setStatusNote('Контекст WebGL восстановлен.');
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
     const scene = new THREE.Scene();
     const bgHex = 0x283242;
     scene.background = new THREE.Color(bgHex);
     scene.fog = new THREE.Fog(bgHex, 24, 58);
 
-    let envTex: THREE.Texture | null = null;
+    const envTex: THREE.Texture | null = null;
     if (!isMobile && !isSoftwareGl) {
+      // RoomEnvironment is only needed for subtle metallic sheen on desktop hardware GPUs.
       const pmrem = new THREE.PMREMGenerator(renderer);
-      envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-      scene.environment = envTex;
+      const tex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = tex;
       pmrem.dispose();
     }
 
@@ -673,6 +684,8 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
       clearTimeout(frameId);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPtrDown);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       window.removeEventListener('pointermove', onPtrMove);
       window.removeEventListener('pointerup', onPtrUp);
       renderer.domElement.removeEventListener('contextmenu', onCtx);
@@ -683,7 +696,8 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
         scene.remove(lionInst.root);
       }
       if (riderMixer) riderMixer.stopAllAction();
-      if (envTex) envTex.dispose();
+      if (scene.environment) scene.environment.dispose();
+      if (envTex) (envTex as THREE.Texture).dispose();
       floorGeo.dispose();
       floorMat.dispose();
       shadowTex.dispose();

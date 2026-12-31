@@ -369,7 +369,7 @@ export const CharacterInventoryModal: React.FC<CharacterInventoryModalProps> = (
               </div>
 
               <div className="flex flex-col items-center gap-2">
-                <div className="relative flex h-[280px] w-full items-center justify-center overflow-hidden rounded-lg border border-stone-700/80 bg-[#111724]">
+                <div className="relative flex h-[280px] w-full items-center justify-center overflow-hidden rounded-lg border border-slate-600/80 bg-gradient-to-b from-[#2a3b5c] via-[#1c2840] to-[#131b2c]">
                   {portraitSrc ? (
                     <img
                       src={portraitSrc}
@@ -377,7 +377,20 @@ export const CharacterInventoryModal: React.FC<CharacterInventoryModalProps> = (
                       className="h-full w-full object-contain"
                     />
                   ) : (
-                    <span className="text-xs text-stone-500">Загрузка...</span>
+                    <div className="flex flex-col items-center gap-2 text-slate-300">
+                      <svg viewBox="0 0 80 120" className="h-44 w-32" aria-hidden="true">
+                        <path d="M12 114c4-32 14-48 28-48s24 16 28 48z" fill="#334155" stroke="#94a3b8" strokeWidth="2" />
+                        <path d="M22 48c0-18 8-32 18-36 10 4 18 18 18 36 0 10-4 17-8 21H30c-4-4-8-11-8-21z" fill="#1e293b" stroke="#cbd5e1" strokeWidth="2" />
+                        <path d="M28 48c0-11 5-20 12-22 7 2 12 11 12 22 0 10-5 17-12 17s-12-7-12-17z" fill="#0f172a" />
+                        <circle cx="35" cy="46" r="3" fill="#38bdf8" />
+                        <circle cx="45" cy="46" r="3" fill="#38bdf8" />
+                        <path d="M62 20v90" stroke="#94a3b8" strokeWidth="3.5" strokeLinecap="round" />
+                        <circle cx="62" cy="18" r="7" fill="#38bdf8" opacity="0.9" />
+                      </svg>
+                      <span className="text-[11px] font-medium text-sky-200">
+                        Некромант
+                      </span>
+                    </div>
                   )}
                   <button
                     type="button"

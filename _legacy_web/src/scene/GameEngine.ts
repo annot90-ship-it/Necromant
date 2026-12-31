@@ -17,7 +17,7 @@ import {
   TALENT_DEFS,
 } from './constants';
 import { MountManager } from './mountManager';
-import { detectMobileDevice } from './wingedLionBuilder';
+import { detectMobileDevice, detectSoftwareGl } from './wingedLionBuilder';
 import {
   createArenaEnvironment,
   groundHeightAt,
@@ -66,6 +66,7 @@ import {
   MountId,
   TalentId,
   TalentRanks,
+  TargetKind,
   TargetSummary,
 } from '../types/game';
 
@@ -464,9 +465,12 @@ export class GameEngine {
   private playerStaffObjects: THREE.Object3D[] = [];
   private mountWorldShift = { x: 0, z: 0 };
 
-  // Прицеливание и выбор цели
+  // Прицеливание и выбор цели (враги, союзники, NPC, игрок)
   private selectedTargetId: string | null = null;
+  private selectedTargetKind: TargetKind | null = null;
   private hoveredMobId: string | null = null;
+  private hoveredEntityId: string | null = null;
+  private hoveredEntityKind: TargetKind | null = null;
   private cursorGroundPos = new THREE.Vector3(0, 0, 12);
   private aimReticleMesh: THREE.Mesh;
   private targetHighlightMesh: THREE.Mesh;
@@ -513,12 +517,15 @@ export class GameEngine {
   private portraitTarget: THREE.WebGLRenderTarget | null = null;
   private portraitModel: THREE.Object3D | null = null;
   private portraitCanvas: HTMLCanvasElement | null = null;
+  private portraitPixels: Uint8Array | null = null;
+  private portraitImageData: ImageData | null = null;
 
   private onLoading: (state: LoadingState) => void;
   private onArenaHud: (state: ArenaHudState) => void;
   private onInspectorHud: (state: InspectorState) => void;
   private onMinimap: (snapshot: MinimapSnapshot) => void;
   private onContextLostChange: (lost: boolean) => void;
+  private onOpenStable?: () => void;
 
   constructor(
     container: HTMLElement,
@@ -528,6 +535,7 @@ export class GameEngine {
       onInspectorHud: (state: InspectorState) => void;
       onMinimap: (snapshot: MinimapSnapshot) => void;
       onContextLostChange: (lost: boolean) => void;
+      onOpenStable?: () => void;
     }
   ) {
     this.container = container;
@@ -536,9 +544,16 @@ export class GameEngine {
     this.onInspectorHud = callbacks.onInspectorHud;
     this.onMinimap = callbacks.onMinimap;
     this.onContextLostChange = callbacks.onContextLostChange;
+    this.onOpenStable = callbacks.onOpenStable;
 
-    this.isSoftwareGl = GameEngine.detectSoftwareWebGL();
     this.isMobileDevice = detectMobileDevice();
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: false,
+      powerPreference: this.isMobileDevice ? 'low-power' : 'high-performance',
+    });
+    // Detect software GL from the actual renderer context instead of probing with a throwaway context.
+    this.isSoftwareGl = detectSoftwareGl(this.renderer.getContext());
 
     this.mountManager = new MountManager(
       this.arenaGroup,
@@ -549,10 +564,6 @@ export class GameEngine {
       }
     );
 
-    this.renderer = new THREE.WebGLRenderer({
-      antialias: false,
-      powerPreference: 'high-performance',
-    });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.24;
@@ -601,7 +612,11 @@ export class GameEngine {
     const maxAniso = this.isMobileDevice ? 1 : Math.min(2, this.renderer.capabilities.getMaxAnisotropy());
     this.textures = createProceduralTextures(maxAniso);
     this.mobFactory.setGradientMap(this.textures.toonGradient);
-    this.arenaEnv = createArenaEnvironment(this.textures, false);
+    this.arenaEnv = createArenaEnvironment(
+      this.textures,
+      false,
+      this.isSoftwareGl || this.isMobileDevice
+    );
     this.scene.add(this.arenaEnv.group);
 
     this.scene.add(this.arenaGroup);
@@ -657,18 +672,21 @@ export class GameEngine {
     this.bootAssets();
   }
 
-  private static detectSoftwareWebGL(): boolean {
-    try {
-      const canvas = document.createElement('canvas');
-      const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-      if (!gl) return true;
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-      const gpu = String(gl.getParameter(param));
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-    } catch {
-      return true;
+  public clearTarget() {
+    const hadTarget = Boolean(
+      this.selectedTargetId ||
+        this.selectedTargetKind ||
+        this.hoveredMobId ||
+        this.hoveredEntityId
+    );
+    this.selectedTargetId = null;
+    this.selectedTargetKind = null;
+    this.hoveredMobId = null;
+    this.hoveredEntityId = null;
+    this.hoveredEntityKind = null;
+    this.targetHighlightMesh.visible = false;
+    if (hadTarget) {
+      this.emitArenaHud();
     }
   }
 
@@ -882,20 +900,10 @@ export class GameEngine {
       this.lastTime = performance.now();
       this.scheduleNextTick();
 
-      this.natureRuntime = loadNatureAsync(
-        this.arenaGroup,
-        buildNaturePlacements(groundHeightAt),
-        this.textures.toonGradient,
-        this.isMobileDevice
-      );
-      this.natureRuntime.updateVisibleZone(1);
-
-      // Background non-blocking warm-up of optional FBX mob models (skipped if remote GitHub is slow/offline)
-      if (!this.isMobileDevice) {
-        this.fbxMobRegistry
-          .loadAll(() => {}, this.textures.toonGradient)
-          .catch(() => {});
-      }
+      // Skip heavy remote GitHub FBX downloads (20 nature + 15 monster FBX files) that freeze
+      // low-end laptops and crash mobile browsers; procedural trees, rocks, and mobs are already active.
+      void loadNatureAsync;
+      void buildNaturePlacements;
     } catch (err) {
       if (this.destroyed) return;
       const msg =
@@ -918,13 +926,20 @@ export class GameEngine {
     const asset = this.registry.getAsset('necromancer');
     if (!asset) return null;
 
+    const w = 240;
+    const h = 310;
+
     if (!this.portraitScene) {
       this.portraitScene = new THREE.Scene();
-      this.portraitScene.background = new THREE.Color(0x111724);
-      const hemi = new THREE.HemisphereLight(0xa5b4fc, 0x1f2937, 1.15);
-      const dir = new THREE.DirectionalLight(0xffedd5, 1.8);
-      dir.position.set(2, 4, 3);
-      this.portraitScene.add(hemi, dir);
+      this.portraitScene.background = new THREE.Color(0x1f293d);
+      const hemi = new THREE.HemisphereLight(0xdbeafe, 0x334155, 1.85);
+      const key = new THREE.DirectionalLight(0xfff1dc, 2.35);
+      key.position.set(2.2, 4.2, 3.8);
+      const fill = new THREE.DirectionalLight(0x93c5fd, 1.35);
+      fill.position.set(-2.5, 2.4, 2.8);
+      const rim = new THREE.DirectionalLight(0xfde68a, 1.25);
+      rim.position.set(-1.5, 3.0, -3.2);
+      this.portraitScene.add(hemi, key, fill, rim);
 
       const inst = this.registry.spawnInstance('necromancer');
       const idle =
@@ -936,47 +951,84 @@ export class GameEngine {
       this.portraitModel = inst.root;
       this.portraitScene.add(inst.root);
 
-      this.portraitCam = new THREE.PerspectiveCamera(34, 240 / 310, 0.1, 20);
-      this.portraitCam.position.set(0, 1.25, 3.6);
-      this.portraitCam.lookAt(0, 1.0, 0);
+      this.portraitCam = new THREE.PerspectiveCamera(34, w / h, 0.1, 20);
+      this.portraitCam.position.set(0, 1.28, 3.55);
+      this.portraitCam.lookAt(0, 1.02, 0);
 
-      this.portraitTarget = new THREE.WebGLRenderTarget(240, 310);
+      this.portraitTarget = new THREE.WebGLRenderTarget(w, h, {
+        depthBuffer: true,
+        stencilBuffer: false,
+      });
       this.portraitCanvas = document.createElement('canvas');
-      this.portraitCanvas.width = 240;
-      this.portraitCanvas.height = 310;
+      this.portraitCanvas.width = w;
+      this.portraitCanvas.height = h;
+      this.portraitPixels = new Uint8Array(w * h * 4);
     }
 
     if (
       !this.portraitModel ||
       !this.portraitCam ||
       !this.portraitTarget ||
-      !this.portraitCanvas
+      !this.portraitCanvas ||
+      !this.portraitPixels
     ) {
       return null;
     }
 
     this.portraitModel.rotation.y = yaw;
     const prevTarget = this.renderer.getRenderTarget();
-    this.renderer.setRenderTarget(this.portraitTarget);
-    this.renderer.render(this.portraitScene, this.portraitCam);
-    this.renderer.setRenderTarget(prevTarget);
+    const prevToneMapping = this.renderer.toneMapping;
+    const prevClearAlpha = this.renderer.getClearAlpha();
+    try {
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      this.renderer.setRenderTarget(this.portraitTarget);
+      this.renderer.setClearAlpha(1);
+      this.renderer.clear(true, true, false);
+      this.renderer.render(this.portraitScene, this.portraitCam);
+      this.renderer.readRenderTargetPixels(
+        this.portraitTarget,
+        0,
+        0,
+        w,
+        h,
+        this.portraitPixels
+      );
+    } catch {
+      return null;
+    } finally {
+      this.renderer.setRenderTarget(prevTarget);
+      this.renderer.toneMapping = prevToneMapping;
+      this.renderer.setClearAlpha(prevClearAlpha);
+    }
 
-    const w = 240;
-    const h = 310;
-    const pixels = new Uint8Array(w * h * 4);
-    this.renderer.readRenderTargetPixels(this.portraitTarget, 0, 0, w, h, pixels);
+    // Reject black/broken offscreen captures on mobile/software WebGL so the SVG portrait fallback shows.
+    let brightSamples = 0;
+    let totalSamples = 0;
+    for (let i = 0; i < this.portraitPixels.length; i += 4 * 97) {
+      const lum =
+        this.portraitPixels[i] +
+        this.portraitPixels[i + 1] +
+        this.portraitPixels[i + 2];
+      if (lum > 45) brightSamples++;
+      totalSamples++;
+    }
+    if (totalSamples === 0 || brightSamples / totalSamples < 0.08) {
+      return null;
+    }
 
     const ctx = this.portraitCanvas.getContext('2d');
     if (!ctx) return null;
-    const img = ctx.createImageData(w, h);
+    if (!this.portraitImageData) {
+      this.portraitImageData = ctx.createImageData(w, h);
+    }
+    const imgData = this.portraitImageData.data;
+    const pixels = this.portraitPixels;
     for (let y = 0; y < h; y++) {
       const srcRow = (h - 1 - y) * w * 4;
       const dstRow = y * w * 4;
-      for (let x = 0; x < w * 4; x++) {
-        img.data[dstRow + x] = pixels[srcRow + x];
-      }
+      imgData.set(pixels.subarray(srcRow, srcRow + w * 4), dstRow);
     }
-    ctx.putImageData(img, 0, 0);
+    ctx.putImageData(this.portraitImageData, 0, 0);
     return this.portraitCanvas.toDataURL('image/png');
   }
 
@@ -1331,7 +1383,10 @@ export class GameEngine {
       p.mesh.visible = false;
     });
     this.selectedTargetId = null;
+    this.selectedTargetKind = null;
     this.hoveredMobId = null;
+    this.hoveredEntityId = null;
+    this.hoveredEntityKind = null;
     this.targetHighlightMesh.visible = false;
   }
 
@@ -1390,31 +1445,32 @@ export class GameEngine {
     // Плотное равномерное расселение без проплешин для удвоенных гигантских зон (радиус 2916м)
     const goldenAngle = 2.399963229728653;
 
+    const isLow = this.isMobileDevice || this.isSoftwareGl;
     for (const spec of MOB_LEVEL_SPECS) {
       const span = spec.maxRadius - spec.minRadius;
       const isLargeZone = spec.level >= 2;
       const tierBands: { tier: MobTier; count: number; r0: number; r1: number }[] = [
         {
           tier: 'light',
-          count: this.isMobileDevice ? (isLargeZone ? 8 : 6) : (isLargeZone ? 40 : 24),
+          count: isLow ? (isLargeZone ? 6 : 5) : (isLargeZone ? 12 : 9),
           r0: spec.minRadius + span * 0.04,
           r1: spec.minRadius + span * 0.28,
         },
         {
           tier: 'medium',
-          count: this.isMobileDevice ? (isLargeZone ? 6 : 5) : (isLargeZone ? 34 : 20),
+          count: isLow ? (isLargeZone ? 5 : 4) : (isLargeZone ? 10 : 8),
           r0: spec.minRadius + span * 0.29,
           r1: spec.minRadius + span * 0.54,
         },
         {
           tier: 'heavy',
-          count: this.isMobileDevice ? (isLargeZone ? 5 : 4) : (isLargeZone ? 28 : 17),
+          count: isLow ? (isLargeZone ? 4 : 3) : (isLargeZone ? 8 : 6),
           r0: spec.minRadius + span * 0.55,
           r1: spec.minRadius + span * 0.77,
         },
         {
           tier: 'elite',
-          count: this.isMobileDevice ? (isLargeZone ? 4 : 3) : (isLargeZone ? 22 : 14),
+          count: isLow ? (isLargeZone ? 3 : 2) : (isLargeZone ? 6 : 5),
           r0: spec.minRadius + span * 0.78,
           r1: spec.minRadius + span * 0.90,
         },
@@ -1440,7 +1496,7 @@ export class GameEngine {
       }
 
       // Мини-боссы по внешнему периметру зоны
-      const mbCount = this.isMobileDevice ? Math.min(2, spec.miniBossCount) : spec.miniBossCount;
+      const mbCount = isLow ? Math.min(2, spec.miniBossCount) : Math.min(3, spec.miniBossCount);
       const mbRadius = spec.minRadius + span * 0.94;
       for (let i = 0; i < mbCount; i++) {
         const angle = Math.PI * 0.5 + (i / mbCount) * Math.PI * 2 + 0.14;
@@ -1452,11 +1508,11 @@ export class GameEngine {
       }
     }
 
-    // 7-я зона (Пляж острова): Боссы всех видов + элитные стражи (урезано на смартфонах для стабильной памяти)
+    // 7-я зона (Пляж острова): Боссы всех видов + элитные стражи
     const bossPool: MobTypeId[] = [];
-    const desiredBosses = this.isMobileDevice ? 6 : 14;
+    const desiredBosses = isLow ? 6 : 8;
     for (let i = 0; i < desiredBosses; i++) {
-      bossPool.push(ALL_MOB_TYPES[Math.floor(Math.random() * ALL_MOB_TYPES.length)]);
+      bossPool.push(ALL_MOB_TYPES[i % ALL_MOB_TYPES.length]);
     }
     const bossCount = bossPool.length;
     const bossMidR = (BOSS_ZONE_MIN_RADIUS + BOSS_ZONE_MAX_RADIUS) * 0.5;
@@ -1471,9 +1527,9 @@ export class GameEngine {
       this.mobs.push(this.createMobEntity(typeId, 'boss', 7, bx, bz));
     });
 
-    const guardCount = this.isMobileDevice ? 6 : 24;
+    const guardCount = isLow ? 6 : 12;
     for (let i = 0; i < guardCount; i++) {
-      const typeId = ALL_MOB_TYPES[Math.floor(Math.random() * ALL_MOB_TYPES.length)];
+      const typeId = ALL_MOB_TYPES[i % ALL_MOB_TYPES.length];
       const angle = Math.PI * 0.5 + ((i + 0.5) / guardCount) * Math.PI * 2;
       const r =
         BOSS_ZONE_MIN_RADIUS +
@@ -1865,12 +1921,15 @@ export class GameEngine {
     const sin = Math.sin(this.player.yaw);
     for (const c of this.companions) {
       if (c.dead) continue;
+      c.aiTarget = null;
+      c.pendingTargetId = null;
       const sx =
         this.player.root.position.x + sin * c.formLocalZ + cos * c.formLocalX;
       const sz =
         this.player.root.position.z + cos * c.formLocalZ - sin * c.formLocalX;
       c.root.position.set(sx, groundHeightAt(sx, sz), sz);
     }
+    this.clearTarget();
     this.spawnPulseRing(0, targetR, 0x2dd4bf, 3.6);
     this.emitArenaHud();
     this.emitMinimap();
@@ -1890,16 +1949,26 @@ export class GameEngine {
     this.playAllyClip(this.player, 'Spell1', true, 1.45);
     soundSynth.playSkullCast();
 
+    const selectedEnemy =
+      this.selectedTargetKind === 'enemy' && this.selectedTargetId
+        ? this.mobs.find(
+            (m) =>
+              m.id === this.selectedTargetId &&
+              !m.dead &&
+              m.hp > 0 &&
+              m.root.visible
+          )
+        : null;
     const targetMob =
-      (this.selectedTargetId &&
-        this.mobs.find(
-          (m) => m.id === this.selectedTargetId && !m.dead && m.root.visible
-        )) ||
+      selectedEnemy ||
       this.findNearestMob(this.cursorGroundPos, 4.5) ||
       this.findNearestMob(this.player.root.position, 24);
 
     if (targetMob) {
-      this.selectedTargetId = targetMob.id;
+      if (this.selectedTargetKind === 'enemy' || !this.selectedTargetKind) {
+        this.selectedTargetId = targetMob.id;
+        this.selectedTargetKind = 'enemy';
+      }
       const dx = targetMob.root.position.x - this.player.root.position.x;
       const dz = targetMob.root.position.z - this.player.root.position.z;
       this.player.yaw = Math.atan2(dx, dz);
@@ -2086,17 +2155,27 @@ export class GameEngine {
         this.playAllyClip(this.player, 'Spell1', true, 1.65);
         soundSynth.playWandShot();
 
+        const selectedEnemy =
+          this.selectedTargetKind === 'enemy' && this.selectedTargetId
+            ? this.mobs.find(
+                (m) =>
+                  m.id === this.selectedTargetId &&
+                  !m.dead &&
+                  m.hp > 0 &&
+                  m.root.visible
+              )
+            : null;
         const targetMob =
-          (this.selectedTargetId &&
-            this.mobs.find(
-              (m) => m.id === this.selectedTargetId && !m.dead && m.root.visible
-            )) ||
+          selectedEnemy ||
           this.findNearestMob(this.cursorGroundPos, 4.5) ||
           this.findNearestMob(this.player.root.position, 24);
         const dmg = Math.round(this.stats.spellPower * 0.72);
 
         if (targetMob) {
-          this.selectedTargetId = targetMob.id;
+          if (this.selectedTargetKind === 'enemy' || !this.selectedTargetKind) {
+            this.selectedTargetId = targetMob.id;
+            this.selectedTargetKind = 'enemy';
+          }
           const dx = targetMob.root.position.x - this.player.root.position.x;
           const dz = targetMob.root.position.z - this.player.root.position.z;
           this.player.yaw = Math.atan2(dx, dz);
@@ -2447,7 +2526,16 @@ export class GameEngine {
       target.dead = true;
       target.stateLabel = 'dead';
       target.pendingTargetId = null;
+      if (this.selectedTargetId === target.id) {
+        this.selectedTargetId = null;
+        this.selectedTargetKind = null;
+      }
+      if (this.hoveredEntityId === target.id) {
+        this.hoveredEntityId = null;
+        this.hoveredEntityKind = null;
+      }
       this.playAllyClip(target, spec.deathClip, true, 1.0);
+      this.emitArenaHud();
       return;
     }
 
@@ -2552,6 +2640,9 @@ export class GameEngine {
 
     if (mob.hp <= 0) {
       mob.dead = true;
+      mob.hp = 0;
+      mob.activeSkillName = null;
+      mob.windupTimer = 0;
       mob.respawnTimer =
         mob.tier === 'boss' ? 35 : mob.tier === 'miniboss' ? 25 : 18;
       mob.rig.root.rotation.x = -Math.PI * 0.45;
@@ -2561,11 +2652,26 @@ export class GameEngine {
       if (mob.tier === 'boss') {
         this.bossesDefeated++;
       }
-      if (this.selectedTargetId === mob.id) {
+      const clearedTarget =
+        (this.selectedTargetKind === 'enemy' && this.selectedTargetId === mob.id) ||
+        this.hoveredMobId === mob.id;
+      if (this.selectedTargetKind === 'enemy' && this.selectedTargetId === mob.id) {
         this.selectedTargetId = null;
+        this.selectedTargetKind = null;
+      }
+      if (this.hoveredMobId === mob.id) {
+        this.hoveredMobId = null;
+      }
+      if (this.hoveredEntityKind === 'enemy' && this.hoveredEntityId === mob.id) {
+        this.hoveredEntityId = null;
+        this.hoveredEntityKind = null;
       }
       soundSynth.playMobDeath();
       this.grantXpAndLoot(mob);
+      if (clearedTarget) {
+        this.targetHighlightMesh.visible = false;
+        this.emitArenaHud();
+      }
     }
   }
 
@@ -2574,7 +2680,8 @@ export class GameEngine {
     tx: number,
     tz: number,
     dt: number,
-    useRun: boolean
+    useRun: boolean,
+    speedMultiplier = 1.0
   ) {
     const dx = tx - actor.root.position.x;
     const dz = tz - actor.root.position.z;
@@ -2582,7 +2689,7 @@ export class GameEngine {
     if (dist < 0.05) return;
 
     const spec = MODEL_SPECS[actor.modelId];
-    const moveSpeed = useRun ? actor.runSpeed : actor.speed;
+    const moveSpeed = (useRun ? actor.runSpeed : actor.speed) * speedMultiplier;
     const step = Math.min(dist, moveSpeed * dt);
     actor.root.position.x += (dx / dist) * step;
     actor.root.position.z += (dz / dist) * step;
@@ -2609,11 +2716,20 @@ export class GameEngine {
       actor,
       useRun ? spec.defaultRunClip : spec.defaultWalkClip,
       false,
-      useRun ? 1.15 : 1.0
+      useRun ? Math.min(1.85, 1.15 * speedMultiplier) : 1.0
     );
   }
 
-  private thinkAlly(actor: AllyActor, playerInSafeZone: boolean) {
+  private thinkAlly(
+    actor: AllyActor,
+    playerInSafeZone: boolean,
+    forceFollowPlayer = false
+  ) {
+    if (forceFollowPlayer) {
+      actor.aiTarget = null;
+      actor.pendingTargetId = null;
+      return;
+    }
     const isRangedUnit = actor.modelId === 'rogue' || actor.modelId === 'mage';
     const target = playerInSafeZone
       ? null
@@ -2647,12 +2763,30 @@ export class GameEngine {
     playerInSafeZone: boolean,
     pCos: number,
     pSin: number,
-    dt: number
+    dt: number,
+    isMounted = false,
+    isMountTransition = false
   ) {
+    const distFromPlayer = Math.hypot(
+      actor.root.position.x - player.root.position.x,
+      actor.root.position.z - player.root.position.z
+    );
+
+    // Smoothly disengage skeletons from distant fights during mount/dismount or when mounted and pulling away.
+    // Never teleport/snap them during the mount portal animation.
+    const leashDist = isMounted ? 12.0 : 22.0;
+    if (isMountTransition || distFromPlayer > leashDist) {
+      actor.aiTarget = null;
+      actor.pendingTargetId = null;
+      actor.windupTimer = 0;
+    }
+
     const selectedTarget =
       !playerInSafeZone &&
+      !isMountTransition &&
       actor.aiTarget &&
       !actor.aiTarget.dead &&
+      actor.aiTarget.hp > 0 &&
       actor.aiTarget.root.visible
         ? actor.aiTarget
         : null;
@@ -2673,8 +2807,13 @@ export class GameEngine {
       }
 
       if (!isRangedUnit) {
-        // Melee minions keep chasing the last selected target between AI ticks.
-        this.steerAllyToward(actor, selectedTarget.root.position.x, selectedTarget.root.position.z, dt, dist > 4.0);
+        this.steerAllyToward(
+          actor,
+          selectedTarget.root.position.x,
+          selectedTarget.root.position.z,
+          dt,
+          dist > 4.0
+        );
         return;
       }
     }
@@ -2691,11 +2830,24 @@ export class GameEngine {
       tx - actor.root.position.x,
       tz - actor.root.position.z
     );
-    // Keep the original ranged-unit formation dead zone while melee/no-target units use 0.6m.
-    const formationThreshold = selectedTarget && isRangedUnit ? 0.7 : 0.6;
+    const formationThreshold = selectedTarget && isRangedUnit ? 0.7 : 0.65;
 
     if (distToSlot > formationThreshold) {
-      this.steerAllyToward(actor, tx, tz, dt, distToSlot > 3.8);
+      const mountBoost = isMounted
+        ? distToSlot > 8
+          ? 2.15
+          : 1.7
+        : distToSlot > 12
+          ? 1.45
+          : 1.0;
+      this.steerAllyToward(
+        actor,
+        tx,
+        tz,
+        dt,
+        distToSlot > 3.2 || isMounted,
+        mountBoost
+      );
     } else {
       actor.yaw +=
         normalizeAngleDiff(player.yaw, actor.yaw) * Math.min(1, dt * 6);
@@ -3058,6 +3210,22 @@ export class GameEngine {
     // movement and terrain grounding remain frame-by-frame and use the math sampler.
     const pCos = player ? Math.cos(player.yaw) : 1;
     const pSin = player ? Math.sin(player.yaw) : 0;
+    const playerMountPhase = this.mountManager.phase;
+    const playerIsMounted = playerMountPhase === 'mounted';
+    const playerInMountTransition =
+      playerMountPhase === 'summoning' || playerMountPhase === 'dismissing';
+    const playerMovingOnMount =
+      playerIsMounted &&
+      Boolean(
+        this.keys['KeyW'] ||
+          this.keys['KeyS'] ||
+          this.keys['KeyA'] ||
+          this.keys['KeyD'] ||
+          this.keys['ArrowUp'] ||
+          this.keys['ArrowDown'] ||
+          this.keys['ArrowLeft'] ||
+          this.keys['ArrowRight']
+      );
 
     for (const ally of this.companions) {
       this.updateAllyCommon(ally, dt);
@@ -3065,6 +3233,13 @@ export class GameEngine {
 
       if (playerInSafeZone && ally.hp < ally.maxHp) {
         ally.hp = Math.min(ally.maxHp, ally.hp + 12 * dt);
+      }
+
+      if (playerInMountTransition) {
+        // Cancel pending combat swings cleanly when mounting/dismounting so skeletons regroup smoothly.
+        ally.aiTarget = null;
+        ally.pendingTargetId = null;
+        ally.windupTimer = 0;
       }
 
       if (ally.windupTimer > 0) {
@@ -3115,7 +3290,11 @@ export class GameEngine {
         ally.aiThinkTimer += 0.15;
         if (ally.aiThinkTimer <= 0) ally.aiThinkTimer = 0.15;
         if (ally.actionLockTimer <= 0) {
-          this.thinkAlly(ally, playerInSafeZone);
+          this.thinkAlly(
+            ally,
+            playerInSafeZone,
+            playerInMountTransition || playerMovingOnMount
+          );
         }
       }
 
@@ -3126,7 +3305,9 @@ export class GameEngine {
         playerInSafeZone,
         pCos,
         pSin,
-        dt
+        dt,
+        playerIsMounted,
+        playerInMountTransition
       );
     }
 
@@ -3147,8 +3328,15 @@ export class GameEngine {
 
       if (!isVisible) {
         // Do not retain a target reference to a mob which has left the active world radius.
-        if (this.selectedTargetId === mob.id) this.selectedTargetId = null;
+        if (this.selectedTargetKind === 'enemy' && this.selectedTargetId === mob.id) {
+          this.selectedTargetId = null;
+          this.selectedTargetKind = null;
+        }
         if (this.hoveredMobId === mob.id) this.hoveredMobId = null;
+        if (this.hoveredEntityKind === 'enemy' && this.hoveredEntityId === mob.id) {
+          this.hoveredEntityId = null;
+          this.hoveredEntityKind = null;
+        }
         // Respawn time is just a counter; expensive AI and animation stay fully paused.
         if (mob.dead && mob.respawnTimer > 0) {
           mob.respawnTimer = Math.max(0, mob.respawnTimer - dt);
@@ -3184,6 +3372,12 @@ export class GameEngine {
           }
           mob.ringMesh.visible = true;
           mob.root.visible = isVisible;
+          // Ensure a respawned enemy never hijacks the target frame.
+          if (this.selectedTargetKind === 'enemy' && this.selectedTargetId === mob.id) {
+            this.selectedTargetId = null;
+            this.selectedTargetKind = null;
+          }
+          if (this.hoveredMobId === mob.id) this.hoveredMobId = null;
         }
         continue;
       }
@@ -3457,29 +3651,59 @@ export class GameEngine {
       }
     }
 
-    // 6. Кольцо выделенной цели и прицел
-    const targetMob =
-      (this.selectedTargetId &&
-        this.mobs.find(
-          (m) => m.id === this.selectedTargetId && !m.dead && m.root.visible
-        )) ||
-      (this.hoveredMobId &&
-        this.mobs.find(
-          (m) => m.id === this.hoveredMobId && !m.dead && m.root.visible
-        )) ||
-      null;
-    if (targetMob && targetMob.root.visible) {
-      this.targetHighlightMesh.visible = true;
-      this.targetHighlightMesh.position.set(
-        targetMob.root.position.x,
-        targetMob.root.position.y + 0.08,
-        targetMob.root.position.z
-      );
-      const scale = MOB_TIER_SPECS[targetMob.tier].scaleMult * 1.1;
-      this.targetHighlightMesh.scale.setScalar(scale);
-    } else {
-      this.targetHighlightMesh.visible = false;
+    // 6. Кольцо выделенной цели (красное — враг, бирюзовое — союзник, золотое — NPC)
+    const hlMat = this.targetHighlightMesh.material as THREE.MeshBasicMaterial;
+    let hlPlaced = false;
+    const activeKind = this.selectedTargetKind;
+    const activeId = this.selectedTargetId;
+
+    if (activeKind === 'enemy' && activeId) {
+      const m = this.mobs.find((x) => x.id === activeId && !x.dead && x.hp > 0 && x.root.visible);
+      if (m) {
+        this.targetHighlightMesh.position.set(m.root.position.x, m.root.position.y + 0.08, m.root.position.z);
+        this.targetHighlightMesh.scale.setScalar(MOB_TIER_SPECS[m.tier].scaleMult * 1.1);
+        hlMat.color.setHex(0xef4444);
+        hlPlaced = true;
+      } else {
+        this.selectedTargetId = null;
+        this.selectedTargetKind = null;
+      }
+    } else if (activeKind === 'ally' && activeId) {
+      const a = this.companions.find((x) => x.id === activeId && !x.dead);
+      if (a) {
+        this.targetHighlightMesh.position.set(a.root.position.x, a.root.position.y + 0.08, a.root.position.z);
+        this.targetHighlightMesh.scale.setScalar(0.95);
+        hlMat.color.setHex(0x2dd4bf);
+        hlPlaced = true;
+      } else {
+        this.selectedTargetId = null;
+        this.selectedTargetKind = null;
+      }
+    } else if (activeKind === 'npc' && activeId) {
+      const npc = this.mountManager.getNpcs().find((x) => x.id === activeId);
+      if (npc) {
+        this.targetHighlightMesh.position.set(npc.x, npc.y + 0.08, npc.z);
+        this.targetHighlightMesh.scale.setScalar(1.25);
+        hlMat.color.setHex(0xfbbf24);
+        hlPlaced = true;
+      }
+    } else if (activeKind === 'player' && player && !player.dead) {
+      this.targetHighlightMesh.position.set(player.root.position.x, player.root.position.y + 0.08, player.root.position.z);
+      this.targetHighlightMesh.scale.setScalar(1.0);
+      hlMat.color.setHex(0x38bdf8);
+      hlPlaced = true;
+    } else if (this.hoveredMobId) {
+      const hm = this.mobs.find((x) => x.id === this.hoveredMobId && !x.dead && x.hp > 0 && x.root.visible);
+      if (hm) {
+        this.targetHighlightMesh.position.set(hm.root.position.x, hm.root.position.y + 0.08, hm.root.position.z);
+        this.targetHighlightMesh.scale.setScalar(MOB_TIER_SPECS[hm.tier].scaleMult * 1.1);
+        hlMat.color.setHex(0xf87171);
+        hlPlaced = true;
+      } else {
+        this.hoveredMobId = null;
+      }
     }
+    this.targetHighlightMesh.visible = hlPlaced;
 
     // 7. Камера следования с плавным/мгновенным вращением ПКМ
     if (player) {
@@ -3609,8 +3833,15 @@ export class GameEngine {
         });
       }
     }
+    const maxMinimapDistSq = 150 * 150;
     for (const m of this.mobs) {
       if (m.dead) continue;
+      const isBossLike = m.tier === 'boss' || m.tier === 'miniboss';
+      if (!isBossLike) {
+        const dx = m.root.position.x - px;
+        const dz = m.root.position.z - pz;
+        if (dx * dx + dz * dz > maxMinimapDistSq) continue;
+      }
       entities.push({
         x: m.root.position.x,
         z: m.root.position.z,
@@ -3650,22 +3881,105 @@ export class GameEngine {
       activeClip: c.currentClip,
     }));
 
-    const targetMob =
-      (this.selectedTargetId &&
-        this.mobs.find((m) => m.id === this.selectedTargetId && !m.dead && m.root.visible)) ||
-      (this.hoveredMobId &&
-        this.mobs.find((m) => m.id === this.hoveredMobId && !m.dead && m.root.visible)) ||
-      null;
+    let target: TargetSummary | null = null;
+    if (p) {
+      if (this.selectedTargetKind === 'npc' && this.selectedTargetId) {
+        const npc = this.mountManager.getNpcs().find((x) => x.id === this.selectedTargetId);
+        if (npc) {
+          target = {
+            id: npc.id,
+            kind: 'npc',
+            name: npc.name,
+            subtitle: npc.subtitle,
+            npcId: npc.npcId,
+            interactHint: npc.interactHint,
+            level: 1,
+            hp: 100,
+            maxHp: 100,
+            distance: Math.round(Math.hypot(npc.x - p.root.position.x, npc.z - p.root.position.z)),
+            activeSkillName: null,
+            castProgressPct: 0,
+          };
+        } else {
+          this.selectedTargetId = null;
+          this.selectedTargetKind = null;
+        }
+      } else if (this.selectedTargetKind === 'ally' && this.selectedTargetId) {
+        const ally = this.companions.find((c) => c.id === this.selectedTargetId && !c.dead && c.hp > 0);
+        if (ally) {
+          target = {
+            id: ally.id,
+            kind: 'ally',
+            name: MODEL_SPECS[ally.modelId].name,
+            subtitle: 'Союзник · Отряд нежити',
+            modelId: ally.modelId,
+            level: this.playerLevel,
+            hp: Math.round(ally.hp),
+            maxHp: Math.max(1, ally.maxHp),
+            distance: Math.round(
+              Math.hypot(
+                ally.root.position.x - p.root.position.x,
+                ally.root.position.z - p.root.position.z
+              )
+            ),
+            activeSkillName: ally.stateLabel === 'attacking' ? 'Атака' : null,
+            castProgressPct: ally.stateLabel === 'attacking' ? 0.5 : 0,
+          };
+        } else {
+          this.selectedTargetId = null;
+          this.selectedTargetKind = null;
+        }
+      } else if (this.selectedTargetKind === 'player' && !p.dead) {
+        target = {
+          id: p.id,
+          kind: 'player',
+          name: 'Некромант',
+          subtitle: 'Повелитель нежити',
+          modelId: 'necromancer',
+          level: this.playerLevel,
+          hp: Math.round(p.hp),
+          maxHp: Math.max(1, p.maxHp),
+          distance: 0,
+          activeSkillName: null,
+          castProgressPct: 0,
+        };
+      } else {
+        const targetMob =
+          (this.selectedTargetKind === 'enemy' &&
+            this.selectedTargetId &&
+            this.mobs.find(
+              (m) =>
+                m.id === this.selectedTargetId &&
+                !m.dead &&
+                m.hp > 0 &&
+                m.maxHp > 0 &&
+                m.root.visible
+            )) ||
+          (this.hoveredMobId &&
+            this.mobs.find(
+              (m) =>
+                m.id === this.hoveredMobId &&
+                !m.dead &&
+                m.hp > 0 &&
+                m.maxHp > 0 &&
+                m.root.visible
+            )) ||
+          null;
 
-    const target: TargetSummary | null =
-      targetMob && p
-        ? {
+        if (!targetMob && this.selectedTargetKind === 'enemy') {
+          this.selectedTargetId = null;
+          this.selectedTargetKind = null;
+        }
+
+        if (targetMob) {
+          target = {
             id: targetMob.id,
+            kind: 'enemy',
             name: targetMob.name,
             tier: targetMob.tier,
             level: targetMob.level,
-            hp: Math.round(targetMob.hp),
-            maxHp: targetMob.maxHp,
+            hp: Math.max(0, Math.round(targetMob.hp)),
+            maxHp: Math.max(1, targetMob.maxHp),
             distance: Math.round(
               Math.hypot(
                 targetMob.root.position.x - p.root.position.x,
@@ -3684,8 +3998,20 @@ export class GameEngine {
                     )
                   )
                 : 0,
-          }
-        : null;
+          };
+        }
+      }
+    }
+
+    let mobsAlive = 0;
+    let miniBossesAlive = 0;
+    let bossesAlive = 0;
+    for (const m of this.mobs) {
+      if (m.dead) continue;
+      if (m.tier === 'boss') bossesAlive++;
+      else if (m.tier === 'miniboss') miniBossesAlive++;
+      else mobsAlive++;
+    }
 
     this.onArenaHud({
       playerHp: p ? Math.round(p.hp) : 0,
@@ -3715,13 +4041,9 @@ export class GameEngine {
       currentLevel: zone.level,
       currentZoneName: zone.name,
       inSafeZone: zone.inSafeZone,
-      mobsAlive: this.mobs.filter(
-        (m) => !m.dead && m.tier !== 'miniboss' && m.tier !== 'boss'
-      ).length,
-      miniBossesAlive: this.mobs.filter(
-        (m) => !m.dead && m.tier === 'miniboss'
-      ).length,
-      bossesAlive: this.mobs.filter((m) => !m.dead && m.tier === 'boss').length,
+      mobsAlive,
+      miniBossesAlive,
+      bossesAlive,
       defeatedCount: this.defeatedCount,
       bossesDefeated: this.bossesDefeated,
       companions,
@@ -3807,35 +4129,108 @@ export class GameEngine {
     _mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(_mouse, this.camera);
-    const hits = this.raycaster.intersectObject(this.arenaEnv.terrainMesh, false);
-    const ok =
-      hits.length > 0
-        ? Boolean(_v2.copy(hits[0].point))
-        : Boolean(this.raycaster.ray.intersectPlane(_groundPlane, _v2));
+    // Fast mathematical ground intersection + height refinement instead of raycasting 14k+ triangles.
+    const baseY = this.player ? groundHeightAt(this.player.root.position.x, this.player.root.position.z) : 0;
+    _groundPlane.constant = -baseY;
+    const ok = Boolean(this.raycaster.ray.intersectPlane(_groundPlane, _v2));
 
     if (ok) {
+      for (let step = 0; step < 2; step++) {
+        const gh = groundHeightAt(_v2.x, _v2.z);
+        _groundPlane.constant = -gh;
+        this.raycaster.ray.intersectPlane(_groundPlane, _v2);
+      }
       this.cursorGroundPos.copy(_v2);
+
+      // Check entities in priority order: NPCs -> Enemies -> Allies -> Player self
+      const reticleMat = this.aimReticleMesh.material as THREE.MeshBasicMaterial;
+      let hitNpc = null;
+      let bestNpcDistSq = Infinity;
+      for (const npc of this.mountManager.getNpcs()) {
+        const dx = npc.x - _v2.x;
+        const dz = npc.z - _v2.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq <= npc.radius * npc.radius && dSq < bestNpcDistSq) {
+          bestNpcDistSq = dSq;
+          hitNpc = npc;
+        }
+      }
+
+      if (hitNpc) {
+        this.hoveredMobId = null;
+        this.hoveredEntityId = hitNpc.id;
+        this.hoveredEntityKind = 'npc';
+        this.aimReticleMesh.position.set(hitNpc.x, hitNpc.y + 0.08, hitNpc.z);
+        reticleMat.color.setHex(0xfbbf24);
+        return;
+      }
+
       const mob = this.findNearestMob(_v2, 2.3);
-      this.hoveredMobId = mob ? mob.id : null;
       if (mob) {
+        this.hoveredMobId = mob.id;
+        this.hoveredEntityId = mob.id;
+        this.hoveredEntityKind = 'enemy';
         this.aimReticleMesh.position.set(
           mob.root.position.x,
           mob.root.position.y + 0.08,
           mob.root.position.z
         );
-        (this.aimReticleMesh.material as THREE.MeshBasicMaterial).color.setHex(
-          0xf43f5e
-        );
-      } else {
-        this.aimReticleMesh.position.set(
-          _v2.x,
-          groundHeightAt(_v2.x, _v2.z) + 0.08,
-          _v2.z
-        );
-        (this.aimReticleMesh.material as THREE.MeshBasicMaterial).color.setHex(
-          0x38bdf8
-        );
+        reticleMat.color.setHex(0xf43f5e);
+        return;
       }
+
+      let hitAlly: AllyActor | null = null;
+      let bestAllyDistSq = 1.6 * 1.6;
+      for (const c of this.companions) {
+        if (c.dead) continue;
+        const dx = c.root.position.x - _v2.x;
+        const dz = c.root.position.z - _v2.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestAllyDistSq) {
+          bestAllyDistSq = dSq;
+          hitAlly = c;
+        }
+      }
+
+      if (hitAlly) {
+        this.hoveredMobId = null;
+        this.hoveredEntityId = hitAlly.id;
+        this.hoveredEntityKind = 'ally';
+        this.aimReticleMesh.position.set(
+          hitAlly.root.position.x,
+          hitAlly.root.position.y + 0.08,
+          hitAlly.root.position.z
+        );
+        reticleMat.color.setHex(0x2dd4bf);
+        return;
+      }
+
+      if (this.player && !this.player.dead) {
+        const pdx = this.player.root.position.x - _v2.x;
+        const pdz = this.player.root.position.z - _v2.z;
+        if (pdx * pdx + pdz * pdz <= 1.2 * 1.2) {
+          this.hoveredMobId = null;
+          this.hoveredEntityId = this.player.id;
+          this.hoveredEntityKind = 'player';
+          this.aimReticleMesh.position.set(
+            this.player.root.position.x,
+            this.player.root.position.y + 0.08,
+            this.player.root.position.z
+          );
+          reticleMat.color.setHex(0x38bdf8);
+          return;
+        }
+      }
+
+      this.hoveredMobId = null;
+      this.hoveredEntityId = null;
+      this.hoveredEntityKind = null;
+      this.aimReticleMesh.position.set(
+        _v2.x,
+        groundHeightAt(_v2.x, _v2.z) + 0.08,
+        _v2.z
+      );
+      reticleMat.color.setHex(0x38bdf8);
     }
   }
 
@@ -3869,14 +4264,44 @@ export class GameEngine {
         // fallback if capture unavailable
       }
     } else if (e.button === 0) {
-      // Левая кнопка мыши — прицелиться и выстрелить синим черепом
       this.updateAimFromPointer(e.clientX, e.clientY);
+
+      if (this.hoveredEntityKind === 'npc' && this.hoveredEntityId) {
+        const wasAlreadySelected =
+          this.selectedTargetKind === 'npc' &&
+          this.selectedTargetId === this.hoveredEntityId;
+        this.selectedTargetId = this.hoveredEntityId;
+        this.selectedTargetKind = 'npc';
+        this.emitArenaHud();
+        if (wasAlreadySelected && this.hoveredEntityId === 'npc_stable_master') {
+          this.onOpenStable?.();
+        }
+        return;
+      }
+
+      if (this.hoveredEntityKind === 'ally' && this.hoveredEntityId) {
+        this.selectedTargetId = this.hoveredEntityId;
+        this.selectedTargetKind = 'ally';
+        this.emitArenaHud();
+        return;
+      }
+
+      if (this.hoveredEntityKind === 'player' && this.hoveredEntityId) {
+        this.selectedTargetId = this.hoveredEntityId;
+        this.selectedTargetKind = 'player';
+        this.emitArenaHud();
+        return;
+      }
+
       if (this.hoveredMobId) {
         this.selectedTargetId = this.hoveredMobId;
-      } else {
-        this.selectedTargetId = null;
+        this.selectedTargetKind = 'enemy';
+        this.triggerSpellCast();
+        return;
       }
-      this.triggerSpellCast();
+
+      // Clicking empty ground clears any selected target cleanly.
+      this.clearTarget();
     }
   };
 

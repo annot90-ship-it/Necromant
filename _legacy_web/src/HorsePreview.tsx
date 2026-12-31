@@ -152,17 +152,19 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
-    const isSoftwareGl = detectSoftwareGl();
     const isMobile = detectMobileDevice();
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl && !isMobile,
-      powerPreference: 'high-performance',
+      antialias: !isMobile,
+      powerPreference: isMobile ? 'low-power' : 'high-performance',
     });
+    const isSoftwareGl = detectSoftwareGl(renderer.getContext());
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75));
+    renderer.setPixelRatio(
+      isSoftwareGl || isMobile ? 1 : Math.min(window.devicePixelRatio || 1, 1.25)
+    );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.45;
@@ -170,15 +172,23 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setErrorMsg('Контекст WebGL потерян. Обновите страницу или перейдите в лёгкий режим.');
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+
     const scene = new THREE.Scene();
     const bgHex = 0x242934;
     scene.background = new THREE.Color(bgHex);
     scene.fog = new THREE.Fog(bgHex, 12, 30);
 
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTex;
-    pmrem.dispose();
+    if (!isSoftwareGl && !isMobile) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = envTex;
+      pmrem.dispose();
+    }
 
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.05, 65);
     camera.position.set(...SINGLE_PRESETS[0].pos);
@@ -788,9 +798,10 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       controls.dispose();
       portal.dispose();
-      envTex.dispose();
+      if (scene.environment) scene.environment.dispose();
       floorGeo.dispose();
       floorMat.dispose();
       shadowTex.dispose();
