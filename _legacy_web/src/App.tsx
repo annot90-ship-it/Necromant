@@ -23,6 +23,7 @@ import {
   InspectorSubjectId,
   LoadingState,
   MinimapSnapshot,
+  MountId,
   TalentId,
 } from './types/game';
 
@@ -93,6 +94,14 @@ const INITIAL_ARENA: ArenaHudState = {
   lastLootText: null,
   levelUpBanner: null,
   gameOver: false,
+  playerGold: 50,
+  ownedMounts: [],
+  activeMountId: null,
+  mountPhase: 'none',
+  isFlying: false,
+  isGliding: false,
+  flightAltitude: 0,
+  nearStable: true,
 };
 
 const INITIAL_MINIMAP: MinimapSnapshot = {
@@ -148,12 +157,13 @@ export function App() {
   const [talentsOpen, setTalentsOpen] = useState(false);
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [worldMapOpen, setWorldMapOpen] = useState(false);
+  const [stableOpen, setStableOpen] = useState(false);
   const [wowMenuOpen, setWowMenuOpen] = useState(false);
   const [contextLost, setContextLost] = useState(false);
 
   const modalOpenRef = useRef(false);
   modalOpenRef.current =
-    talentsOpen || inventoryOpen || worldMapOpen || wowMenuOpen;
+    talentsOpen || inventoryOpen || worldMapOpen || stableOpen || wowMenuOpen;
 
   const [loading, setLoading] = useState<LoadingState>({
     ready: false,
@@ -242,6 +252,7 @@ export function App() {
           setTalentsOpen(false);
           setInventoryOpen(false);
           setWorldMapOpen(false);
+          setStableOpen(false);
           setWowMenuOpen(false);
         } else {
           setWowMenuOpen(true);
@@ -255,16 +266,28 @@ export function App() {
         setTalentsOpen((prev) => !prev);
         setInventoryOpen(false);
         setWorldMapOpen(false);
+        setStableOpen(false);
         setWowMenuOpen(false);
-      } else if (e.code === 'KeyI' || e.code === 'KeyC') {
+      } else if (
+        e.code === 'KeyI' ||
+        (e.code === 'KeyC' && !arenaHudRef.current.isFlying)
+      ) {
         setInventoryOpen((prev) => !prev);
         setTalentsOpen(false);
         setWorldMapOpen(false);
+        setStableOpen(false);
         setWowMenuOpen(false);
       } else if (e.code === 'KeyM') {
         setWorldMapOpen((prev) => !prev);
         setTalentsOpen(false);
         setInventoryOpen(false);
+        setStableOpen(false);
+        setWowMenuOpen(false);
+      } else if (e.code === 'KeyG') {
+        setStableOpen((prev) => !prev);
+        setTalentsOpen(false);
+        setInventoryOpen(false);
+        setWorldMapOpen(false);
         setWowMenuOpen(false);
       } else {
         // Проверка нажатия клавиш панели умений (по пользовательскому названию клавиши или 1..0)
@@ -393,6 +416,18 @@ export function App() {
     return engineRef.current?.renderNecromancerPortrait(yaw) ?? null;
   }, []);
 
+  const handleBuyMount = useCallback((id: MountId) => {
+    engineRef.current?.buyMount(id);
+  }, []);
+
+  const handleSelectMount = useCallback((id: MountId) => {
+    engineRef.current?.selectMount(id);
+  }, []);
+
+  const handleToggleMount = useCallback((id?: MountId) => {
+    engineRef.current?.toggleMount(id);
+  }, []);
+
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#132944]">
       <div
@@ -431,6 +466,7 @@ export function App() {
           setTalentsOpen((v) => !v);
           setInventoryOpen(false);
           setWorldMapOpen(false);
+          setStableOpen(false);
           setWowMenuOpen(false);
         }}
         inventoryOpen={inventoryOpen}
@@ -438,6 +474,7 @@ export function App() {
           setInventoryOpen((v) => !v);
           setTalentsOpen(false);
           setWorldMapOpen(false);
+          setStableOpen(false);
           setWowMenuOpen(false);
         }}
         worldMapOpen={worldMapOpen}
@@ -445,6 +482,15 @@ export function App() {
           setWorldMapOpen((v) => !v);
           setTalentsOpen(false);
           setInventoryOpen(false);
+          setStableOpen(false);
+          setWowMenuOpen(false);
+        }}
+        stableOpen={stableOpen}
+        onToggleStable={() => {
+          setStableOpen((v) => !v);
+          setTalentsOpen(false);
+          setInventoryOpen(false);
+          setWorldMapOpen(false);
           setWowMenuOpen(false);
         }}
         wowMenuOpen={wowMenuOpen}
@@ -453,7 +499,11 @@ export function App() {
           setTalentsOpen(false);
           setInventoryOpen(false);
           setWorldMapOpen(false);
+          setStableOpen(false);
         }}
+        onBuyMount={handleBuyMount}
+        onSelectMount={handleSelectMount}
+        onToggleMount={handleToggleMount}
         onTeleportLevel={(lvl: number) =>
           engineRef.current?.teleportToLevel(lvl)
         }

@@ -11,7 +11,9 @@ import {
   Play,
   RotateCcw,
   Sparkles,
+  Wind,
 } from 'lucide-react';
+import { detectMobileDevice, detectSoftwareGl } from './scene/wingedLionBuilder';
 
 type PresetId = 'full' | 'front' | 'rapier' | 'stirrups' | 'reins' | 'head34';
 
@@ -66,21 +68,6 @@ const SPEEDS = [0.5, 1, 1.5] as const;
 const _targetPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
 
-function detectSoftwareGl(): boolean {
-  try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
-
 function createRadialShadowTexture(): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -106,11 +93,13 @@ function createRadialShadowTexture(): THREE.CanvasTexture {
 }
 
 interface CavalryPreviewProps {
+  onOpenGriffon?: () => void;
   onOpenHorses?: () => void;
   onOpenGame?: () => void;
 }
 
 export const CavalryPreview: React.FC<CavalryPreviewProps> = ({
+  onOpenGriffon,
   onOpenHorses,
   onOpenGame,
 }) => {
@@ -143,19 +132,20 @@ export const CavalryPreview: React.FC<CavalryPreviewProps> = ({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareGl();
+    const isMobile = detectMobileDevice();
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: !isSoftwareGl && !isMobile,
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.42;
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobile;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
@@ -187,9 +177,9 @@ export const CavalryPreview: React.FC<CavalryPreviewProps> = ({
 
     const key = new THREE.DirectionalLight(0xfff0d8, 2.75);
     key.position.set(4.8, 7.6, 5.4);
-    if (!isSoftwareGl) {
+    if (!isSoftwareGl && !isMobile) {
       key.castShadow = true;
-      key.shadow.mapSize.set(2048, 2048);
+      key.shadow.mapSize.set(1024, 1024);
       key.shadow.camera.near = 1;
       key.shadow.camera.far = 24;
       key.shadow.camera.left = -5;
@@ -564,6 +554,16 @@ export const CavalryPreview: React.FC<CavalryPreviewProps> = ({
           <RotateCcw className="h-3.5 w-3.5" />
           Сброс
         </button>
+        {onOpenGriffon && (
+          <button
+            type="button"
+            onClick={onOpenGriffon}
+            className="flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-[#121620]/90 px-3 py-2 text-xs text-amber-200 hover:bg-amber-500/20 cursor-pointer"
+          >
+            <Wind className="h-3.5 w-3.5" />
+            Грифон
+          </button>
+        )}
         {onOpenHorses && (
           <button
             type="button"

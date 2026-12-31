@@ -12,9 +12,12 @@ import {
   MOB_SPEC_MAP,
   MOB_TIER_SPECS,
   MODEL_SPECS,
+  MOUNT_CATALOG,
   SAFE_ZONE_RADIUS,
   TALENT_DEFS,
 } from './constants';
+import { MountManager } from './mountManager';
+import { detectMobileDevice } from './wingedLionBuilder';
 import {
   createArenaEnvironment,
   groundHeightAt,
@@ -31,7 +34,6 @@ import {
 import { MobFactory, MobRigNodes } from './mobFactory';
 import { CharacterAssetRegistry } from './modelLoader';
 import {
-  FBX_MOB_DEFS,
   FbxMobRegistry,
   getFbxMobVariant,
   SpawnedFbxMob,
@@ -61,6 +63,7 @@ import {
   MobTier,
   MobTypeId,
   ModelId,
+  MountId,
   TalentId,
   TalentRanks,
   TargetSummary,
@@ -388,6 +391,7 @@ export class GameEngine {
   private orbitControls: OrbitControls;
   private keyLight: THREE.DirectionalLight;
   private isSoftwareGl: boolean;
+  private isMobileDevice: boolean;
   private fogEnabled = true;
   private visibilityDistance = 68;
   private gameTimeHours = 9.5;
@@ -397,6 +401,11 @@ export class GameEngine {
   private mobFactory = new MobFactory();
   private fbxMobRegistry = new FbxMobRegistry();
   private natureRuntime: NatureRuntimeHandle | null = null;
+  private mountManager: MountManager;
+  private sharedLootBagMat = new THREE.MeshBasicMaterial({ color: 0xa855f7 });
+  private sharedLootGoldMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+  private playerGold = 50; // Starting gold so players can buy & test horses/griffon right away!
+  private prevCamOrbitYaw = 0;
 
   private arenaGroup = new THREE.Group();
   private inspectorGroup = new THREE.Group();
@@ -527,6 +536,16 @@ export class GameEngine {
     this.onContextLostChange = callbacks.onContextLostChange;
 
     this.isSoftwareGl = GameEngine.detectSoftwareWebGL();
+    this.isMobileDevice = detectMobileDevice();
+
+    this.mountManager = new MountManager(
+      this.arenaGroup,
+      this.isSoftwareGl || this.isMobileDevice,
+      (msg) => {
+        this.lastLootText = msg;
+        this.lootToastTimer = 3.5;
+      }
+    );
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: false,
@@ -682,6 +701,39 @@ export class GameEngine {
     );
   }
 
+  public buyMount(id: MountId) {
+    if (this.mountManager.ownedMounts.includes(id)) return;
+    const spec = MOUNT_CATALOG.find((m) => m.id === id);
+    if (!spec) return;
+    if (this.playerGold < spec.priceGold) {
+      this.lastLootText = `Нужно ${spec.priceGold} зол. (есть ${this.playerGold})`;
+      this.lootToastTimer = 3.0;
+      return;
+    }
+    this.playerGold -= spec.priceGold;
+    this.mountManager.ownedMounts.push(id);
+    this.mountManager.activeMountId = id;
+    this.lastLootText = `Куплен скакун: ${spec.name}! Нажмите V для призыва.`;
+    this.lootToastTimer = 4.0;
+    soundSynth.playLevelUp();
+    this.emitArenaHud();
+  }
+
+  public selectMount(id: MountId) {
+    if (!this.mountManager.ownedMounts.includes(id)) return;
+    if (this.mountManager.phase === 'mounted' && this.mountManager.activeMountId !== id) {
+      this.mountManager.startDismiss();
+    }
+    this.mountManager.activeMountId = id;
+    this.emitArenaHud();
+  }
+
+  public toggleMount(id?: MountId) {
+    if (!this.player || this.player.dead) return;
+    this.mountManager.toggleSummonOrDismiss(id);
+    this.emitArenaHud();
+  }
+
   private initPools() {
     // Pre-warmed pools: firing only reuses an inactive object; no per-shot Mesh/PointLight allocation.
     const skullTemplate = createBlueSkullMesh(this.textures.toonGradient);
@@ -788,13 +840,12 @@ export class GameEngine {
 
   private async bootAssets() {
     const characterAssetCount = Object.keys(MODEL_SPECS).length;
-    const totalAssetCount = characterAssetCount + FBX_MOB_DEFS.length;
     try {
       this.onLoading({
         ready: false,
         progress: 0,
         loadedCount: 0,
-        totalCount: totalAssetCount,
+        totalCount: characterAssetCount,
         error: null,
       });
       await this.registry.loadAll(
@@ -803,9 +854,9 @@ export class GameEngine {
           if (this.destroyed) return;
           this.onLoading({
             ready: false,
-            progress: Math.round((loaded / totalAssetCount) * 100),
+            progress: Math.round((loaded / characterAssetCount) * 100),
             loadedCount: loaded,
-            totalCount: totalAssetCount,
+            totalCount: characterAssetCount,
             error: null,
           });
         },
@@ -813,39 +864,17 @@ export class GameEngine {
       );
       if (this.destroyed) return;
 
-      await this.fbxMobRegistry.loadAll(
-        (loaded) => {
-          if (this.destroyed) return;
-          const completed = characterAssetCount + loaded;
-          this.onLoading({
-            ready: false,
-            progress: Math.round((completed / totalAssetCount) * 100),
-            loadedCount: completed,
-            totalCount: totalAssetCount,
-            error: null,
-          });
-        },
-        this.textures.toonGradient
-      );
-      if (this.destroyed) return;
-
-      // Коллайдеры растительности доступны сразу; сами FBX-экземпляры дорисуются
-      // асинхронно и не блокируют запуск игровой симуляции.
-      this.natureRuntime = loadNatureAsync(
-        this.arenaGroup,
-        buildNaturePlacements(groundHeightAt),
-        this.textures.toonGradient
-      );
-      this.natureRuntime.updateVisibleZone(1);
-
+      // Mobile optimization: boot immediately with procedural mobs & KayKit models!
+      // Stream heavy remote FBX monsters & nature assets asynchronously in background so phones never stall.
       this.setupArenaInitial();
       this.loadInspectorSubject(this.inspectorSubject);
+      this.mountManager.ensureShowcaseLoaded();
 
       this.onLoading({
         ready: true,
         progress: 100,
-        loadedCount: totalAssetCount,
-        totalCount: totalAssetCount,
+        loadedCount: characterAssetCount,
+        totalCount: characterAssetCount,
         error: null,
       });
 
@@ -854,6 +883,20 @@ export class GameEngine {
       this.emitMinimap();
       this.lastTime = performance.now();
       this.scheduleNextTick();
+
+      this.natureRuntime = loadNatureAsync(
+        this.arenaGroup,
+        buildNaturePlacements(groundHeightAt),
+        this.textures.toonGradient
+      );
+      this.natureRuntime.updateVisibleZone(1);
+
+      // Background non-blocking warm-up of optional FBX mob models (skipped if remote GitHub is slow/offline)
+      if (!this.isMobileDevice) {
+        this.fbxMobRegistry
+          .loadAll(() => {}, this.textures.toonGradient)
+          .catch(() => {});
+      }
     } catch (err) {
       if (this.destroyed) return;
       const msg =
@@ -864,7 +907,7 @@ export class GameEngine {
         ready: false,
         progress: 0,
         loadedCount: 0,
-        totalCount: totalAssetCount,
+        totalCount: characterAssetCount,
         error: msg,
       });
     }
@@ -1323,6 +1366,8 @@ export class GameEngine {
     this.playerJumpOffset = 0;
     this.playerJumpVel = 0;
     this.playerGrounded = true;
+    this.playerGold = 50;
+    this.mountManager.forceReset();
 
     this.player = this.createAlly('necromancer', 'player', 0, 0, 0, 0);
     // Навешиваем модель Костяного щита (позвоночник и рёбра) за спину некроманта
@@ -2458,14 +2503,17 @@ export class GameEngine {
       );
     }
 
-    // Выпадение сумок и шмота
+    // Золото за убийство
+    const goldGain =
+      mob.tier === 'boss' ? 18 : mob.tier === 'miniboss' ? 8 : mob.tier === 'elite' ? 4 : 2;
+    this.playerGold += goldGain;
+
+    // Выпадение сумок и шмота (общие кэшированные материалы без утечек на телефонах)
     const drops = generateDropsForKill(mob.level, mob.tier);
     if (drops.length > 0) {
       const hasBag = drops.some((d) => d.kind === 'boss_bag');
       const group = new THREE.Group();
-      const mat = new THREE.MeshBasicMaterial({
-        color: hasBag ? 0xa855f7 : 0xf59e0b,
-      });
+      const mat = hasBag ? this.sharedLootBagMat : this.sharedLootGoldMat;
       const gem = new THREE.Mesh(this.sharedLootGeo, mat);
       gem.position.y = 0.45;
       group.add(gem);
@@ -2835,8 +2883,15 @@ export class GameEngine {
           player.hp = Math.min(player.maxHp, player.hp + 20 * dt);
         }
 
-        // Вертикальная физика прыжка (Пробел)
-        if (!this.playerGrounded) {
+        const mountPhase = this.mountManager.phase;
+        const mountSpec = this.mountManager.getActiveSpec();
+        const isPortalLocked =
+          mountPhase === 'summoning' || mountPhase === 'dismissing';
+        const isMounted = mountPhase === 'mounted';
+        const isFlying = isMounted && this.mountManager.isFlying;
+
+        // Вертикальная физика прыжка (Пробел) — отключена во время полёта на грифоне
+        if (!isFlying && !this.playerGrounded) {
           this.playerJumpOffset += this.playerJumpVel * dt;
           this.playerJumpVel -= 30.0 * dt;
           if (this.playerJumpOffset <= 0) {
@@ -2848,12 +2903,18 @@ export class GameEngine {
 
         let ix = 0;
         let iz = 0;
-        if (this.keys['KeyW'] || this.keys['ArrowUp']) iz -= 1;
-        if (this.keys['KeyS'] || this.keys['ArrowDown']) iz += 1;
-        if (this.keys['KeyA'] || this.keys['ArrowLeft']) ix -= 1;
-        if (this.keys['KeyD'] || this.keys['ArrowRight']) ix += 1;
+        if (!isPortalLocked) {
+          if (this.keys['KeyW'] || this.keys['ArrowUp']) iz -= 1;
+          if (this.keys['KeyS'] || this.keys['ArrowDown']) iz += 1;
+          if (this.keys['KeyA'] || this.keys['ArrowLeft']) ix -= 1;
+          if (this.keys['KeyD'] || this.keys['ArrowRight']) ix += 1;
+        }
 
-        if (ix !== 0 || iz !== 0) {
+        const sprint =
+          this.keys['ShiftLeft'] || this.keys['ShiftRight'] ? 1.35 : 1.0;
+        const isMoving = ix !== 0 || iz !== 0;
+
+        if (isMoving) {
           const cos = Math.cos(this.camOrbitYaw);
           const sin = Math.sin(this.camOrbitYaw);
           const wx = ix * cos + iz * sin;
@@ -2861,41 +2922,98 @@ export class GameEngine {
           const len = Math.hypot(wx, wz) || 1;
           const nx = wx / len;
           const nz = wz / len;
-          const sprint =
-            this.keys['ShiftLeft'] || this.keys['ShiftRight'] ? 1.35 : 1.0;
           const shieldBoost = this.boneShieldTimer > 0 ? 1.18 : 1.0;
+          const mountSpeedMult = isMounted && mountSpec
+            ? isFlying
+              ? mountSpec.flySpeedMult
+              : mountSpec.speedMult
+            : 1.0;
 
-          player.root.position.x += nx * player.speed * sprint * shieldBoost * dt;
-          player.root.position.z += nz * player.speed * sprint * shieldBoost * dt;
+          player.root.position.x +=
+            nx * player.speed * sprint * shieldBoost * mountSpeedMult * dt;
+          player.root.position.z +=
+            nz * player.speed * sprint * shieldBoost * mountSpeedMult * dt;
           const r = Math.hypot(player.root.position.x, player.root.position.z);
           if (r > ARENA_RADIUS - 1.5) {
             const s = (ARENA_RADIUS - 1.5) / r;
             player.root.position.x *= s;
             player.root.position.z *= s;
           }
-          // Физика камней, шпилей и колонн святилища — пройти сквозь них нельзя
-          this.resolveWorldObstacleCollision(player.root.position, 0.58);
+          // На земле — коллизия камней и стен; в полёте — свободно над препятствиями!
+          if (!isFlying || this.mountManager.flightAltitude < 2.2) {
+            this.resolveWorldObstacleCollision(player.root.position, 0.58);
+          }
 
           const targetYaw = Math.atan2(nx, nz);
           player.yaw +=
-            normalizeAngleDiff(targetYaw, player.yaw) * Math.min(1, dt * 12);
+            normalizeAngleDiff(targetYaw, player.yaw) * Math.min(1, dt * (isFlying ? 7.5 : 12));
           player.root.rotation.y = player.yaw;
 
-          if (player.actionLockTimer <= 0) {
+          if (!isMounted && player.actionLockTimer <= 0) {
             player.stateLabel = 'running';
             this.playAllyClip(player, 'Run', false, sprint > 1 ? 1.15 : 0.92);
           }
-        } else if (player.actionLockTimer <= 0) {
+        } else if (!isMounted && !isPortalLocked && player.actionLockTimer <= 0) {
           player.stateLabel = 'idle';
           this.playAllyClip(player, 'Idle_Weapon', false, 1.0);
         }
 
+        // Вертикальная тяга в полёте: Пробел — вверх, X — вниз, ПКМ наклон камеры меняет высоту при движении вперёд!
+        let climbInput = 0;
+        if (isFlying) {
+          if (this.keys['Space']) climbInput += 1.0;
+          if (this.keys['KeyX'] || this.keys['KeyC']) climbInput -= 1.0;
+          if (isMoving && this.isRotatingCamera) {
+            // При зажатой ПКМ: смотреть вверх (низкий pitch) = набор высоты, вниз = пике!
+            const pitchBias = (0.28 - this.camOrbitPitch) * 2.2;
+            climbInput += THREE.MathUtils.clamp(pitchBias, -1.2, 1.2);
+          }
+        }
+
+        const turnDelta = normalizeAngleDiff(this.camOrbitYaw, this.prevCamOrbitYaw);
+        this.prevCamOrbitYaw = this.camOrbitYaw;
+        const turnRate = THREE.MathUtils.clamp(turnDelta / Math.max(0.008, dt) * 0.25, -1, 1);
+
+        const baseGroundY = this.getGroundedEntityY(
+          player.root.position.x,
+          player.root.position.z,
+          0.35
+        );
+
+        // Обновление маунтов, портала справа и полёта крылатого льва
+        this.mountManager.update(
+          dt,
+          player.root.position.x,
+          baseGroundY,
+          player.root.position.z,
+          player.yaw,
+          isMoving,
+          sprint > 1.05 || (isMounted && isMoving && !this.keys['KeyS']),
+          !this.playerGrounded && !isFlying,
+          climbInput,
+          this.camOrbitPitch - 0.28,
+          turnRate
+        );
+
+        // Применение смещения и клипа всадника во время портала справа / посадки / полёта
+        if (this.mountManager.currentRiderClipOverride) {
+          const clip = this.mountManager.currentRiderClipOverride;
+          const isOnce = clip === 'Mount' || clip === 'Dismount';
+          this.playAllyClip(player, clip, isOnce, 1.0);
+        }
+
+        const offX = this.mountManager.riderLocalOffsetX;
+        player.modelRoot.position.set(offX, this.mountManager.riderLocalOffsetY, 0);
+        player.modelRoot.rotation.x = this.mountManager.riderPitchX;
+        player.modelRoot.rotation.z = this.mountManager.riderRollZ;
+        if (this.mountManager.phase === 'none') {
+          player.modelRoot.position.set(0, 0, 0);
+          player.modelRoot.rotation.x = 0;
+          player.modelRoot.rotation.z = 0;
+        }
+
         player.root.position.y =
-          this.getGroundedEntityY(
-            player.root.position.x,
-            player.root.position.z,
-            0.35
-          ) + this.playerJumpOffset;
+          baseGroundY + (isFlying ? 0 : this.playerJumpOffset);
       }
     }
 
@@ -2975,8 +3093,9 @@ export class GameEngine {
       );
     }
 
-    // 3. Wild enemies are fully culled beyond 45m: no AI, mixer, or terrain work.
-    const mobActiveRadiusSq = 45 * 45;
+    // 3. Wild enemies are culled beyond 45m (34m on mobile phones for silky FPS).
+    const activeRadius = this.isMobileDevice ? 34 : 45;
+    const mobActiveRadiusSq = activeRadius * activeRadius;
     const px = player ? player.root.position.x : 0;
     const pz = player ? player.root.position.z : 0;
 
@@ -3297,11 +3416,6 @@ export class GameEngine {
           this.lootToastTimer = 3.0;
         }
         this.arenaGroup.remove(l.mesh);
-        l.mesh.traverse((c) => {
-          if ((c as THREE.Mesh).isMesh) {
-            ((c as THREE.Mesh).material as THREE.Material).dispose();
-          }
-        });
         this.groundLoots.splice(i, 1);
       }
     }
@@ -3333,16 +3447,17 @@ export class GameEngine {
     // 7. Камера следования с плавным/мгновенным вращением ПКМ
     if (player) {
       const py = groundHeightAt(player.root.position.x, player.root.position.z);
+      const airCamLift = this.mountManager.isFlying ? this.mountManager.flightAltitude : 0;
       const horizDist = this.camDistance * Math.cos(this.camOrbitPitch);
       const vertHeight = this.camDistance * Math.sin(this.camOrbitPitch);
       const desiredX = px + Math.sin(this.camOrbitYaw) * horizDist;
       const desiredZ = pz + Math.cos(this.camOrbitYaw) * horizDist;
-      const desiredY = py + vertHeight + 1.4;
+      const desiredY = py + airCamLift + vertHeight + 1.4;
 
       const alpha = this.isRotatingCamera ? 1 : 1 - Math.exp(-12.0 * dt);
       _v3.set(desiredX, desiredY, desiredZ);
       this.camera.position.lerp(_v3, alpha);
-      _v1.set(px, py + 1.2 + this.playerJumpOffset * 0.45, pz);
+      _v1.set(px, py + airCamLift + 1.45 + this.playerJumpOffset * 0.45, pz);
       this.camera.lookAt(_v1);
     }
   }
@@ -3543,6 +3658,14 @@ export class GameEngine {
       playerLevel: this.playerLevel,
       playerXp: this.playerXp,
       playerXpNext: this.playerXpNext,
+      playerGold: this.playerGold,
+      ownedMounts: [...this.mountManager.ownedMounts],
+      activeMountId: this.mountManager.activeMountId,
+      mountPhase: this.mountManager.phase,
+      isFlying: this.mountManager.isFlying,
+      isGliding: this.mountManager.isGliding,
+      flightAltitude: Math.round(this.mountManager.flightAltitude * 10) / 10,
+      nearStable: p ? this.mountManager.isNearStable(p.root.position.x, p.root.position.z) : true,
       talentPoints: this.talentPoints,
       talents: { ...this.talents },
       stats: { ...this.stats },
@@ -3612,11 +3735,23 @@ export class GameEngine {
     if (this.mode !== 'arena') return;
     if (e.code === 'Space') {
       e.preventDefault();
-      if (this.playerGrounded && this.player && !this.player.dead) {
+      if (
+        this.mountManager.phase === 'mounted' &&
+        this.mountManager.activeMountId === 'winged_lion'
+      ) {
+        // Space takes off into WoW-style flight on the Winged Lion-Griffon!
+        if (!this.mountManager.isFlying) {
+          this.mountManager.isFlying = true;
+          this.mountManager.flightAltitude = Math.max(0.8, this.mountManager.flightAltitude);
+          soundSynth.playJump();
+        }
+      } else if (this.playerGrounded && this.player && !this.player.dead) {
         this.playerGrounded = false;
         this.playerJumpVel = 11.2;
         soundSynth.playJump();
       }
+    } else if (e.code === 'KeyV') {
+      this.toggleMount();
     } else if (e.code === 'KeyF') {
       this.triggerStaffAttack();
     } else if (e.code === 'KeyE') {
@@ -3855,6 +3990,9 @@ export class GameEngine {
     this.sharedShadowMat.dispose();
     this.sharedRingGeo.dispose();
     this.sharedBossRingGeo.dispose();
+    this.mountManager.dispose();
+    this.sharedLootBagMat.dispose();
+    this.sharedLootGoldMat.dispose();
     this.sharedLootGeo.dispose();
     this.aimReticleMesh.geometry.dispose();
     (this.aimReticleMesh.material as THREE.Material).dispose();

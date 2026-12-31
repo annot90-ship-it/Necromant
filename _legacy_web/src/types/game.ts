@@ -215,6 +215,25 @@ export interface ActionSlotConfig {
   abilityId: AbilityId;
 }
 
+export type MountId = 'black_draft' | 'skeleton_horse' | 'winged_lion';
+
+export type MountPhase =
+  | 'none'
+  | 'summoning'
+  | 'mounted'
+  | 'dismissing';
+
+export interface MountCatalogEntry {
+  id: MountId;
+  name: string;
+  priceGold: number;
+  canFly: boolean;
+  speedMult: number;
+  flySpeedMult: number;
+  description: string;
+  accentHex: string;
+}
+
 export interface ArenaHudState {
   playerHp: number;
   playerMaxHp: number;
@@ -223,6 +242,14 @@ export interface ArenaHudState {
   playerLevel: number;
   playerXp: number;
   playerXpNext: number;
+  playerGold: number;
+  ownedMounts: MountId[];
+  activeMountId: MountId | null;
+  mountPhase: MountPhase;
+  isFlying: boolean;
+  isGliding: boolean;
+  flightAltitude: number;
+  nearStable: boolean;
   talentPoints: number;
   talents: TalentRanks;
   stats: ComputedStats;

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { HorsePreview } from './HorsePreview';
 import { CavalryPreview } from './CavalryPreview';
+import { WingedLionPreview } from './WingedLionPreview';
 import './index.css';
 
 interface ErrorBoundaryState {
@@ -45,24 +46,35 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
-type PreviewTab = 'cavalry' | 'horses' | 'game';
+type PreviewTab = 'griffon' | 'horses' | 'cavalry' | 'game';
 
 const RootView: React.FC = () => {
-  const [tab, setTab] = useState<PreviewTab>('cavalry');
+  const [tab, setTab] = useState<PreviewTab>('griffon');
   if (tab === 'game') {
     return <App />;
   }
   if (tab === 'horses') {
     return (
       <HorsePreview
+        onOpenGriffon={() => setTab('griffon')}
         onOpenCavalry={() => setTab('cavalry')}
         onOpenGame={() => setTab('game')}
       />
     );
   }
+  if (tab === 'cavalry') {
+    return (
+      <CavalryPreview
+        onOpenGriffon={() => setTab('griffon')}
+        onOpenHorses={() => setTab('horses')}
+        onOpenGame={() => setTab('game')}
+      />
+    );
+  }
   return (
-    <CavalryPreview
+    <WingedLionPreview
       onOpenHorses={() => setTab('horses')}
+      onOpenCavalry={() => setTab('cavalry')}
       onOpenGame={() => setTab('game')}
     />
   );

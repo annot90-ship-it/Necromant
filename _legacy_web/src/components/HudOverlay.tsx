@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Backpack,
+  Coins,
   GitBranch,
   Map as MapIcon,
   Menu,
@@ -9,6 +10,7 @@ import {
   RotateCcw,
   Shield,
   Swords,
+  Wind,
 } from 'lucide-react';
 import {
   MOB_LEVEL_SPECS,
@@ -31,11 +33,13 @@ import {
   MinimapSnapshot,
   MobTypeId,
   ModelId,
+  MountId,
   TalentId,
 } from '../types/game';
 import { ActionBar } from './ActionBar';
 import { CharacterInventoryModal } from './CharacterInventoryModal';
 import { Minimap } from './Minimap';
+import { StableModal } from './StableModal';
 import { TalentTreeModal } from './TalentTreeModal';
 import { WowMenuModal } from './WowMenuModal';
 
@@ -110,8 +114,13 @@ interface HudOverlayProps {
   onToggleInventory: () => void;
   worldMapOpen: boolean;
   onToggleWorldMap: () => void;
+  stableOpen: boolean;
+  onToggleStable: () => void;
   wowMenuOpen: boolean;
   onToggleWowMenu: () => void;
+  onBuyMount: (id: MountId) => void;
+  onSelectMount: (id: MountId) => void;
+  onToggleMount: (id?: MountId) => void;
   onTeleportLevel: (level: number) => void;
   onResetArena: () => void;
   onAllocateTalent: (id: TalentId) => void;
@@ -159,8 +168,13 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
   onToggleInventory,
   worldMapOpen,
   onToggleWorldMap,
+  stableOpen,
+  onToggleStable,
   wowMenuOpen,
   onToggleWowMenu,
+  onBuyMount,
+  onSelectMount,
+  onToggleMount,
   onTeleportLevel,
   onResetArena,
   onAllocateTalent,
@@ -421,9 +435,22 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
           )}
         </div>
 
-        {/* Центр сверху: Уведомления о повышении уровня и добыче */}
+        {/* Центр сверху: Уведомления о повышении уровня, добыче и статусе полёта */}
         {mode === 'arena' && loading.ready && (
           <div className="flex flex-col items-center gap-1.5 pt-1">
+            {arena.isFlying && (
+              <div className="flex items-center gap-2 rounded-lg border border-sky-400/70 bg-[#0d1c2e]/90 px-3 py-1 text-xs font-semibold text-sky-200 shadow-lg font-mono-tabular">
+                <Wind className="h-3.5 w-3.5 text-sky-300" />
+                <span>
+                  Полёт · {arena.flightAltitude.toFixed(1)} м
+                  {arena.isGliding ? ' · Парение' : ''}
+                </span>
+                <span className="hidden sm:inline text-[10px] font-normal text-sky-300/80">
+                  Пробел↑ · X↓ · ПКМ+W
+                </span>
+              </div>
+            )}
+
             {arena.levelUpBanner && (
               <div className="rounded-lg border-2 border-amber-400 bg-[#1c160b]/95 px-4 py-1.5 text-xs font-semibold text-amber-200 shadow-xl">
                 {arena.levelUpBanner}
@@ -607,6 +634,59 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
                       </span>
                     )}
                   </button>
+
+                  <button
+                    type="button"
+                    title="Конюшня Святилища — покупка и выбор скакуна (G)"
+                    onClick={() => {
+                      soundSynth.playUiClick();
+                      onToggleStable();
+                    }}
+                    className={`flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition-colors cursor-pointer ${
+                      stableOpen
+                        ? 'bg-amber-500 text-slate-950'
+                        : arena.nearStable
+                          ? 'border border-amber-400/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30'
+                          : 'text-stone-200 hover:bg-stone-800'
+                    }`}
+                  >
+                    <Coins className="h-3.5 w-3.5 text-amber-400" />
+                    <span className="hidden md:inline">Конюшня</span>
+                    <span className="font-mono-tabular text-[10px] text-amber-300">
+                      {arena.playerGold}
+                    </span>
+                  </button>
+
+                  {arena.ownedMounts.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={
+                        arena.mountPhase === 'summoning' ||
+                        arena.mountPhase === 'dismissing'
+                      }
+                      title="Сесть / слезть с ездового животного (V)"
+                      onClick={() => {
+                        soundSynth.playUiClick();
+                        onToggleMount();
+                      }}
+                      className={`flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+                        arena.mountPhase === 'mounted'
+                          ? 'bg-sky-500/25 border border-sky-400/60 text-sky-200 hover:bg-sky-500/35'
+                          : 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30'
+                      }`}
+                    >
+                      <Wind className="h-3.5 w-3.5" />
+                      <span className="hidden md:inline">
+                        {arena.mountPhase === 'mounted'
+                          ? 'Слезть (V)'
+                          : arena.mountPhase === 'summoning'
+                            ? 'Призыв...'
+                            : arena.mountPhase === 'dismissing'
+                              ? 'Спуск...'
+                              : 'Сесть (V)'}
+                      </span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -844,6 +924,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
         onUnequipSlot={onUnequipSlot}
         onDiscardItem={onDiscardItem}
         renderPortrait={renderPortrait}
+      />
+
+      <StableModal
+        open={stableOpen}
+        onClose={onToggleStable}
+        playerGold={arena.playerGold}
+        ownedMounts={arena.ownedMounts}
+        activeMountId={arena.activeMountId}
+        mountPhase={arena.mountPhase}
+        onBuyMount={onBuyMount}
+        onSelectMount={onSelectMount}
+        onToggleMountSummon={onToggleMount}
       />
 
       <WowMenuModal

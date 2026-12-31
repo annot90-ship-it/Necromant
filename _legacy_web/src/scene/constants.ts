@@ -801,3 +801,39 @@ export const DEFAULT_ACTION_SLOTS: import('../types/game').ActionSlotConfig[] = 
   { slotIndex: 8, keyLabel: '9', customLabel: 'Костяной щит', abilityId: 'bone_shield' },
   { slotIndex: 9, keyLabel: '0', customLabel: 'Весь отряд', abilityId: 'summon_squad' },
 ];
+
+export const STABLE_NPC_POS = { x: -4.2, z: -24.5 };
+
+export const MOUNT_CATALOG: import('../types/game').MountCatalogEntry[] = [
+  {
+    id: 'black_draft',
+    name: 'Вороной тяжеловоз',
+    priceGold: 10,
+    canFly: false,
+    speedMult: 1.85,
+    flySpeedMult: 1.0,
+    description: 'Быстрый наземный скакун. Призыв через портал справа с плавной посадкой.',
+    accentHex: '#a855f7',
+  },
+  {
+    id: 'skeleton_horse',
+    name: 'Костяной конь',
+    priceGold: 10,
+    canFly: false,
+    speedMult: 1.9,
+    flySpeedMult: 1.0,
+    description: 'Призрачный скакун нежити с огненными глазами. Портал справа и посадка в седло.',
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'winged_lion',
+    name: 'Крылатый лев',
+    priceGold: 15,
+    canFly: true,
+    speedMult: 1.82,
+    flySpeedMult: 2.38,
+    description: 'Анатомический крылатый лев с когтистыми лапами, гривой и орлиными крыльями: Пробел — взлёт, X — снижение, ПКМ+W — полёт.',
+    accentHex: '#fbbf24',
+  },
+];
+

@@ -4,15 +4,30 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { ChevronDown, ChevronUp, Gamepad2, RotateCcw } from 'lucide-react';
+import { ChevronDown, ChevronUp, Gamepad2, RotateCcw, Wind } from 'lucide-react';
+import {
+  createMountPortal,
+  evaluatePortalSequence,
+  MOUNT_SCALE,
+  MOUNT_SEAT_LIFT,
+  PORTAL_SIDE_OFFSET,
+  RIDER_WORLD_SCALE,
+} from './scene/mountPortal';
+import { detectMobileDevice, detectSoftwareGl } from './scene/wingedLionBuilder';
 
 type ViewMode = 'skel_after' | 'skel_before' | 'black_after' | 'black_before' | 'side_by_side';
 type PresetId = 'full' | 'front' | 'stirrups' | 'reins' | 'head34' | 'hooves';
 
-const HORSE_SCALE = 2.50 / 2.46;       // ~1.016 -> exact 2.50 m height to top of horse head
-const RIDER_WORLD_SCALE = 1.70 / 2.948; // ~0.5767 -> exact 1.70 m standing Necromancer
-const SEAT_LIFT = (HORSE_SCALE - 2.00 / 2.46) * 1.8408; // ~+0.374 m so rider sits on the raised 2.50 m saddle
+const HORSE_SCALE = MOUNT_SCALE;
+const SEAT_LIFT = MOUNT_SEAT_LIFT;
 const SIDE_OFFSET = 0.96;
+
+const MODEL_URLS: Record<'black_after' | 'black_before' | 'skel_after' | 'skel_before', string> = {
+  black_after: '/models/Black_Draft_Horse.glb',
+  black_before: '/models/Black_Draft_Horse_orig.glb',
+  skel_after: '/models/Skeleton_Horse.glb',
+  skel_before: '/models/Skeleton_Horse_orig.glb',
+};
 
 interface CameraPreset {
   id: PresetId;
@@ -78,21 +93,6 @@ type ModelKey = 'black_after' | 'black_before' | 'skel_after' | 'skel_before';
 const _targetPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
 
-function detectSoftwareGl(): boolean {
-  try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-    const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-  } catch {
-    return true;
-  }
-}
-
 function createRadialShadowTexture(): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -120,11 +120,16 @@ interface LoadedHorse {
 }
 
 interface HorsePreviewProps {
+  onOpenGriffon?: () => void;
   onOpenGame?: () => void;
   onOpenCavalry?: () => void;
 }
 
-export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCavalry }) => {
+export const HorsePreview: React.FC<HorsePreviewProps> = ({
+  onOpenGriffon,
+  onOpenGame,
+  onOpenCavalry,
+}) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [mode, setMode] = useState<ViewMode>('skel_after');
   const [activePreset, setActivePreset] = useState<PresetId>('full');
@@ -148,19 +153,20 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareGl();
+    const isMobile = detectMobileDevice();
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: !isSoftwareGl && !isMobile,
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.45;
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobile;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
@@ -192,9 +198,9 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
 
     const key = new THREE.DirectionalLight(0xfff1dc, 2.65);
     key.position.set(4.5, 7.0, 5.2);
-    if (!isSoftwareGl) {
+    if (!isSoftwareGl && !isMobile) {
       key.castShadow = true;
-      key.shadow.mapSize.set(2048, 2048);
+      key.shadow.mapSize.set(1024, 1024);
       key.shadow.camera.near = 1;
       key.shadow.camera.far = 20;
       key.shadow.camera.left = -4.5;
@@ -262,12 +268,19 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
     shadowRight.visible = false;
     scene.add(shadowRight);
 
+    const portal = createMountPortal(0x38bdf8, 0xa855f7);
+    scene.add(portal.group);
+
     const loader = new GLTFLoader();
     const loaded: Partial<Record<ModelKey, LoadedHorse>> = {};
+    const loadingPromises = new Map<ModelKey, Promise<void>>();
     const riders: Partial<Record<'black_after' | 'skel_after', LoadedHorse>> = {};
+    let riderTemplatePromise: Promise<void> | null = null;
     let currentMode: ViewMode = 'skel_after';
     let currentAnimName = 'Idle';
     let currentShowRider = true;
+    let portalTimer = 0;
+    let portalActiveRiderClip = '';
     let disposed = false;
 
     let cameraTransitionActive = false;
@@ -282,9 +295,16 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
       currentMode = m;
       currentAnimName = animName;
       currentShowRider = riderOn;
-      const horseAnimName = animName === 'Mount' || animName === 'Dismount' ? 'Idle' : animName;
+      portalTimer = 0;
+      portalActiveRiderClip = '';
+      const isPortalAnim = animName === 'Summon' || animName === 'Dismiss';
+      const horseAnimName =
+        animName === 'Mount' || animName === 'Dismount' || isPortalAnim ? 'Idle' : animName;
       const riderAnimName = HORSE_TO_RIDER_ANIM[animName] ?? 'Mounted_Idle';
-      const showRift = animName === 'Summon' || animName === 'Dismiss';
+
+      if (!isPortalAnim) {
+        portal.setState(0, 0);
+      }
 
       (['black_after', 'black_before', 'skel_after', 'skel_before'] as ModelKey[]).forEach((k) => {
         const entry = loaded[k];
@@ -304,10 +324,12 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
           posX = 0;
         }
         entry.root.visible = vis;
-        entry.root.position.x = posX;
+        entry.root.position.set(isPortalAnim && m !== 'side_by_side' ? PORTAL_SIDE_OFFSET : posX, 0, 0);
+        entry.root.scale.setScalar(HORSE_SCALE);
         if (vis) {
+          // Hide embedded center SummonRift: our unified right-side portal replaces it
           entry.riftObjects.forEach((obj) => {
-            obj.visible = showRift;
+            obj.visible = false;
           });
           entry.actions.forEach((act, nm) => {
             if (nm === horseAnimName) {
@@ -324,22 +346,36 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
           const rEntry = riders[k];
           if (rEntry) {
             rEntry.root.visible = vis && riderOn;
-            rEntry.root.position.x = posX;
-            rEntry.root.position.y = animName === 'Mount' ? 0 : SEAT_LIFT;
+            rEntry.root.position.x = isPortalAnim && m !== 'side_by_side' ? 0 : posX;
+            rEntry.root.position.y = animName === 'Mount' || animName === 'Summon' ? 0 : SEAT_LIFT;
             if (vis && riderOn) {
-              const hideStaffExplicit = riderAnimName.startsWith('Mounted_');
+              const targetClip =
+                animName === 'Summon'
+                  ? 'Idle_Weapon'
+                  : animName === 'Dismiss'
+                    ? 'Dismount'
+                    : riderAnimName;
+              const hideStaffExplicit = targetClip.startsWith('Mounted_');
               rEntry.staffObjects?.forEach((obj) => {
                 obj.visible = !hideStaffExplicit;
               });
               rEntry.actions.forEach((act, nm) => {
-                if (nm === riderAnimName) {
+                if (nm === targetClip) {
                   act.reset();
                   act.time = 0;
+                  act.setLoop(
+                    targetClip === 'Mount' || targetClip === 'Dismount'
+                      ? THREE.LoopOnce
+                      : THREE.LoopRepeat,
+                    targetClip === 'Mount' || targetClip === 'Dismount' ? 1 : Infinity
+                  );
+                  act.clampWhenFinished = targetClip === 'Mount' || targetClip === 'Dismount';
                   act.play();
                 } else {
                   act.stop();
                 }
               });
+              portalActiveRiderClip = targetClip;
             }
           }
         }
@@ -478,33 +514,55 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
         );
       });
 
-    Promise.all([
-      loadOne('black_after', '/models/Black_Draft_Horse.glb'),
-      loadOne('black_before', '/models/Black_Draft_Horse_orig.glb'),
-      loadOne('skel_after', '/models/Skeleton_Horse.glb'),
-      loadOne('skel_before', '/models/Skeleton_Horse_orig.glb'),
-      loadRider(),
-    ])
-      .then(() => {
+    const ensureHorseLoaded = (keyName: ModelKey) => {
+      if (loaded[keyName]) return Promise.resolve();
+      const existing = loadingPromises.get(keyName);
+      if (existing) return existing;
+      const p = loadOne(keyName, MODEL_URLS[keyName]);
+      loadingPromises.set(keyName, p);
+      return p;
+    };
+
+    const ensureRiderLoaded = () => {
+      if (!riderTemplatePromise) riderTemplatePromise = loadRider();
+      return riderTemplatePromise;
+    };
+
+    const ensureModeLoaded = (m: ViewMode) => {
+      const needKeys: ModelKey[] =
+        m === 'side_by_side' ? ['black_after', 'skel_after'] : [m];
+      const allReady = needKeys.every((k) => Boolean(loaded[k])) && Boolean(riders.skel_after);
+      if (!allReady) setLoading(true);
+      return Promise.all([
+        ...needKeys.map((k) => ensureHorseLoaded(k)),
+        ensureRiderLoaded(),
+      ]).then(() => {
         if (disposed) return;
-        const baseClips = loaded.skel_after?.clips ?? [];
-        const uiClips = [...baseClips];
-        const jumpIdx = uiClips.indexOf('Jump');
-        const insertAt = jumpIdx >= 0 ? jumpIdx + 1 : uiClips.length;
-        uiClips.splice(insertAt, 0, 'Mount', 'Dismount');
-        setAnimations(uiClips);
-        setActiveAnim('Idle');
-        syncVisibilityAndAnim('skel_after', 'Idle', true);
-        if (!isSoftwareGl) {
+        const baseClips =
+          loaded.skel_after?.clips ??
+          loaded[needKeys[0]]?.clips ??
+          [];
+        if (baseClips.length > 0) {
+          const uiClips = [...baseClips];
+          const jumpIdx = uiClips.indexOf('Jump');
+          const insertAt = jumpIdx >= 0 ? jumpIdx + 1 : uiClips.length;
+          uiClips.splice(insertAt, 0, 'Mount', 'Dismount');
+          setAnimations(uiClips);
+        }
+        syncVisibilityAndAnim(m, currentAnimName, currentShowRider);
+        if (!isSoftwareGl && !allReady) {
           renderer.compile(scene, camera);
         }
         setLoading(false);
-      })
-      .catch((err) => {
-        if (disposed) return;
-        setErrorMsg(`Не удалось загрузить модели: ${String(err?.message ?? err)}`);
-        setLoading(false);
       });
+    };
+
+    // Lazy-load ONLY the initially visible horse + Necromancer (cuts mobile memory ~70%!)
+    ensureModeLoaded('skel_after').catch((err) => {
+      if (disposed) return;
+      setErrorMsg(`Не удалось загрузить модели: ${String(err?.message ?? err)}`);
+      setLoading(false);
+    });
 
     const getPresetObj = (id: PresetId, m: ViewMode): CameraPreset => {
       if (m === 'side_by_side') return SIDE_BY_SIDE_PRESETS[id];
@@ -513,7 +571,10 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
 
     controlsApiRef.current = {
       setMode: (m) => {
-        syncVisibilityAndAnim(m, currentAnimName, currentShowRider);
+        currentMode = m;
+        ensureModeLoaded(m).catch((err) => {
+          if (!disposed) setErrorMsg(`Не удалось загрузить модель: ${String(err?.message ?? err)}`);
+        });
         const p = getPresetObj('full', m);
         _targetPos.set(...p.pos);
         _targetLook.set(...p.target);
@@ -559,57 +620,132 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
       frameId = window.setTimeout(poll, 5);
     }
 
+    let portalElapsed = 0;
+
     function tick() {
       if (disposed) return;
       const dt = Math.min(clock.getDelta(), 0.05);
+      portalElapsed += dt;
+
+      const usingPortal =
+        (currentAnimName === 'Summon' || currentAnimName === 'Dismiss') &&
+        currentMode !== 'side_by_side';
+
+      let portalPose: ReturnType<typeof evaluatePortalSequence> | null = null;
+      if (usingPortal) {
+        portalTimer += dt;
+        portalPose = evaluatePortalSequence(
+          currentAnimName === 'Summon' ? 'summon' : 'dismiss',
+          portalTimer,
+          SEAT_LIFT,
+          PORTAL_SIDE_OFFSET
+        );
+        portal.group.position.set(PORTAL_SIDE_OFFSET, 0, 0);
+        portal.setState(
+          portalPose.portalOpen,
+          portalElapsed,
+          currentMode === 'black_after' || currentMode === 'black_before' ? 0xa855f7 : 0x38bdf8
+        );
+        if (portalPose.done) {
+          portalTimer = 0;
+        }
+      } else {
+        portal.setState(0, portalElapsed);
+      }
 
       (['black_after', 'black_before', 'skel_after', 'skel_before'] as ModelKey[]).forEach((k) => {
         const entry = loaded[k];
-        if (entry && entry.root.visible) {
-          entry.mixer.update(dt);
-        }
-      });
-      (['black_after', 'skel_after'] as const).forEach((k) => {
-        const rEntry = riders[k];
-        if (rEntry && rEntry.root.visible) {
-          rEntry.mixer.update(dt);
-          if (currentAnimName === 'Mount') {
-            const act = rEntry.actions.get('Mount');
-            const dur = act ? Math.max(0.01, act.getClip().duration) : 1.4;
-            const frac = act ? Math.min(1, Math.max(0, act.time / dur)) : 1;
-            const u = Math.min(1, Math.max(0, frac / 0.5));
-            rEntry.root.position.y = SEAT_LIFT * u * u * (3 - 2 * u);
-          } else if (currentAnimName === 'Dismount') {
-            const act = rEntry.actions.get('Dismount');
-            const dur = act ? Math.max(0.01, act.getClip().duration) : 1.4;
-            const frac = act ? Math.min(1, Math.max(0, act.time / dur)) : 0;
-            const u = Math.min(1, Math.max(0, (frac - 0.15) / 0.5));
-            rEntry.root.position.y = SEAT_LIFT * (1 - u * u * (3 - 2 * u));
-          } else if (currentAnimName === 'Rear') {
-            const hEntry = loaded[k];
-            const hAct = hEntry?.actions.get('Rear');
-            const dur = hAct ? Math.max(0.01, hAct.getClip().duration) : 1.35;
-            const u = hAct ? Math.min(1, Math.max(0, hAct.time / dur)) : 0;
-            let renv = 0;
-            if (u < 0.28) {
-              const s = u / 0.28;
-              renv = s * s * (3 - 2 * s);
-            } else if (u < 0.74) {
-              renv = 1 + 0.04 * Math.sin(((u - 0.28) / 0.46) * Math.PI * 2);
-            } else {
-              const s = (u - 0.74) / 0.26;
-              renv = 1 - s * s * (3 - 2 * s);
-            }
-            rEntry.root.position.y = SEAT_LIFT + 0.225 * HORSE_SCALE * renv;
-            rEntry.root.position.z = -0.322 * HORSE_SCALE * renv;
-            rEntry.root.rotation.x = (-16 * Math.PI / 180) * renv;
+        if (!entry) return;
+        const shouldShowBase =
+          currentMode === 'side_by_side'
+            ? k === 'black_after' || k === 'skel_after'
+            : k === currentMode;
+        if (shouldShowBase) {
+          if (portalPose && k === currentMode) {
+            entry.root.visible = portalPose.mountVisible;
+            entry.root.position.set(portalPose.mountOffsetX, portalPose.mountOffsetY, 0);
+            entry.root.scale.set(HORSE_SCALE, HORSE_SCALE * portalPose.mountScaleY, HORSE_SCALE);
           } else {
-            rEntry.root.position.y = SEAT_LIFT;
-            rEntry.root.position.z = 0;
-            rEntry.root.rotation.x = 0;
+            entry.root.visible = true;
+            entry.root.scale.setScalar(HORSE_SCALE);
+          }
+          if (entry.root.visible) {
+            entry.mixer.update(dt);
           }
         }
       });
+
+      (['black_after', 'skel_after'] as const).forEach((k) => {
+        const rEntry = riders[k];
+        if (!rEntry) return;
+        const shouldShow =
+          currentShowRider &&
+          (currentMode === 'side_by_side' ? true : k === currentMode);
+        rEntry.root.visible = shouldShow;
+        if (!shouldShow) return;
+
+        rEntry.mixer.update(dt);
+        if (portalPose && k === currentMode) {
+          rEntry.root.position.set(portalPose.riderOffsetX, portalPose.riderOffsetY, 0);
+          rEntry.root.rotation.set(0, 0, 0);
+          if (portalPose.riderClip !== portalActiveRiderClip) {
+            portalActiveRiderClip = portalPose.riderClip;
+            const hideStaff = portalPose.riderClip.startsWith('Mounted_');
+            rEntry.staffObjects?.forEach((o) => {
+              o.visible = !hideStaff;
+            });
+            rEntry.actions.forEach((act, nm) => {
+              if (nm === portalPose!.riderClip) {
+                act.reset();
+                const once =
+                  portalPose!.riderClip === 'Mount' ||
+                  portalPose!.riderClip === 'Dismount';
+                act.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, once ? 1 : Infinity);
+                act.clampWhenFinished = once;
+                act.play();
+              } else {
+                act.stop();
+              }
+            });
+          }
+        } else if (currentAnimName === 'Mount') {
+          const act = rEntry.actions.get('Mount');
+          const dur = act ? Math.max(0.01, act.getClip().duration) : 1.4;
+          const frac = act ? Math.min(1, Math.max(0, act.time / dur)) : 1;
+          const u = Math.min(1, Math.max(0, frac / 0.5));
+          rEntry.root.position.y = SEAT_LIFT * u * u * (3 - 2 * u);
+        } else if (currentAnimName === 'Dismount') {
+          const act = rEntry.actions.get('Dismount');
+          const dur = act ? Math.max(0.01, act.getClip().duration) : 1.4;
+          const frac = act ? Math.min(1, Math.max(0, act.time / dur)) : 0;
+          const u = Math.min(1, Math.max(0, (frac - 0.15) / 0.5));
+          rEntry.root.position.y = SEAT_LIFT * (1 - u * u * (3 - 2 * u));
+        } else if (currentAnimName === 'Rear') {
+          const hEntry = loaded[k];
+          const hAct = hEntry?.actions.get('Rear');
+          const dur = hAct ? Math.max(0.01, hAct.getClip().duration) : 1.35;
+          const u = hAct ? Math.min(1, Math.max(0, hAct.time / dur)) : 0;
+          let renv = 0;
+          if (u < 0.28) {
+            const s = u / 0.28;
+            renv = s * s * (3 - 2 * s);
+          } else if (u < 0.74) {
+            renv = 1 + 0.04 * Math.sin(((u - 0.28) / 0.46) * Math.PI * 2);
+          } else {
+            const s = (u - 0.74) / 0.26;
+            renv = 1 - s * s * (3 - 2 * s);
+          }
+          rEntry.root.position.y = SEAT_LIFT + 0.225 * HORSE_SCALE * renv;
+          rEntry.root.position.z = -0.322 * HORSE_SCALE * renv;
+          rEntry.root.rotation.x = (-16 * Math.PI / 180) * renv;
+        } else {
+          rEntry.root.position.y = SEAT_LIFT;
+          rEntry.root.position.z = 0;
+          rEntry.root.rotation.x = 0;
+        }
+      });
+
+      shadowCenter.position.x = usingPortal ? PORTAL_SIDE_OFFSET : 0;
 
       if (cameraTransitionActive) {
         const k = isSoftwareGl ? 1.0 : 1 - Math.exp(-8 * dt);
@@ -652,6 +788,7 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
       clearTimeout(frameId);
       window.removeEventListener('resize', onResize);
       controls.dispose();
+      portal.dispose();
       envTex.dispose();
       floorGeo.dispose();
       floorMat.dispose();
@@ -713,8 +850,8 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
       </div>
 
       {/* Subtle top-right actions */}
-      {(onOpenGame || onOpenCavalry) && (
-        <div className="absolute top-4 right-4 flex items-center gap-2">
+      {(onOpenGame || onOpenCavalry || onOpenGriffon) && (
+        <div className="absolute top-4 right-4 flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
             onClick={() => {
@@ -726,6 +863,16 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({ onOpenGame, onOpenCa
             <RotateCcw className="h-3.5 w-3.5" />
             Сброс
           </button>
+          {onOpenGriffon && (
+            <button
+              type="button"
+              onClick={onOpenGriffon}
+              className="flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-[#141720]/88 px-3 py-2 text-xs text-amber-200 hover:bg-amber-500/20 cursor-pointer"
+            >
+              <Wind className="h-3.5 w-3.5" />
+              Грифон
+            </button>
+          )}
           {onOpenCavalry && (
             <button
               type="button"
