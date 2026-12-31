@@ -812,7 +812,7 @@ export const MOUNT_CATALOG: import('../types/game').MountCatalogEntry[] = [
     canFly: false,
     speedMult: 1.85,
     flySpeedMult: 1.0,
-    description: 'Быстрый наземный скакун. Призыв через портал справа с плавной посадкой.',
+    description: 'Быстрый наземный скакун. Призыв через портал справа, сход влево перед отзывом.',
     accentHex: '#a855f7',
   },
   {
@@ -822,7 +822,7 @@ export const MOUNT_CATALOG: import('../types/game').MountCatalogEntry[] = [
     canFly: false,
     speedMult: 1.9,
     flySpeedMult: 1.0,
-    description: 'Призрачный скакун нежити с огненными глазами. Портал справа и посадка в седло.',
+    description: 'Призрачный скакун нежити с огненными глазами. Портал справа и безопасный сход влево.',
     accentHex: '#38bdf8',
   },
   {
@@ -832,7 +832,7 @@ export const MOUNT_CATALOG: import('../types/game').MountCatalogEntry[] = [
     canFly: true,
     speedMult: 1.82,
     flySpeedMult: 2.38,
-    description: 'Анатомический крылатый лев с когтистыми лапами, гривой и орлиными крыльями: Пробел — взлёт, X — снижение, ПКМ+W — полёт.',
+    description: 'Анимированный крылатый лев (Winged_Lion_animated.glb): портал справа, сход влево, Пробел — взлёт, X — снижение.',
     accentHex: '#fbbf24',
   },
 ];

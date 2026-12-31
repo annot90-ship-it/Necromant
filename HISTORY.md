@@ -1,3 +1,17 @@
+## Этап v1.0.59 — интеграция Winged_Lion_animated.glb, призыв справа и сход влево (2026-12-31)
+
+- В веб-клиент (`_legacy_web/`) интегрирована новая переработанная модель `Winged_Lion_animated.glb` (11 анимаций: `Idle`, `Idle_Folded`, `Walk`, `Run`, `TakeOff`, `Fly`, `Glide`, `Hover`, `Land`, `Summon`, `Dismiss`): скопирована из `assets/models/Winged_Lion_animated.glb` в `_legacy_web/public/models/Winged_Lion_animated.glb`.
+- Добавлен загрузчик и контроллер `_legacy_web/src/scene/wingedLionGlb.ts` (кэширование, клонирование через `SkeletonUtils.clone`, живое отслеживание точки седла `RiderSeat`, клипы `Summon_Portal`/`Dismiss_Portal` без двойного root-motion).
+- Переработана общая хореография портала в `_legacy_web/src/scene/mountPortal.ts` (используется всеми 3 скакунами — вороным тяжеловозом, костяным конём и крылатым львом):
+  - **Призыв**: портал и скакун появляются **справа** от некроманта (`-0.798 м` по локальной оси X, точно согласовано с запечённым смещением `Body.translation.x` в `Mount`/`Dismount` у `Necromancer.gltf`). Некромант ждёт на месте и садится в седло сбоку вправо.
+  - **Отзыв**: скакун остаётся на месте, некромант спешивается **влево** (`+0.798 м`), и только после этого под скакуном открывается портал и скакун уходит вниз.
+- Обновлены `_legacy_web/src/scene/mountManager.ts`, `_legacy_web/src/scene/GameEngine.ts` (сдвиг мировой позиции при завершении посадки/схода без телепорта, исправлен сброс однократных клипов `Mount`/`Dismount` на каждом кадре, скрытие посоха в седле, выбор маунта через `requestSelectMount`, взлёт через `beginFlight`), `_legacy_web/src/WingedLionPreview.tsx` (переведён на `Winged_Lion_animated.glb`), `_legacy_web/src/HorsePreview.tsx` (портал и тень привязаны к `portalOffsetX`/`mountOffsetX`) и описания в `_legacy_web/src/scene/constants.ts`.
+- В C++ коде `src/GameWorld.cpp` (в нём нет крылатого льва, только обе лошади) исправлена та же хореография посадки справа / схода влево для `horse_draft` и `horse_skeleton`: спавн и кольцо призыва справа (`-MOUNT_SIDE_OFFSET`), сдвиг корня `m_player_anim` при `Mount`, перенос `m_player_pos` в седло справа по окончании посадки и перенос `m_player_pos` влево при отцеплении `m_dismiss_horse_root` на месте коня (кольцо отзыва под конём).
+- Дополнительно исправлено выпрыгивание некроманта из седла при взлёте (`TakeOff`) крылатого льва в `_legacy_web/src/WingedLionPreview.tsx` и `_legacy_web/src/scene/mountManager.ts`: вместо `Mounted_Jump` (со встроенным прыжком ~0,5 м под лошадь) теперь используется `Mounted_Idle` с лёгким наклоном вперёд (`+0.1` рад).
+- Крылатый лев равномерно увеличен до **2,00 м по пику головы (ушей)** в стойке `Idle` относительно некроманта 1,70 м (`WINGED_LION_SCALE = 2.0 / 1.7226 ≈ 1.161`, верх гривы ~2,05 м; посадка в седло пересчитана автоматически по `RiderSeat`). Масштаб лошадей (`2,50 м`) не менялся.
+- Старый файл `_legacy_web/src/scene/wingedLionBuilder.ts` не удалялся, так как из него продолжают импортироваться утилиты `detectSoftwareGl` и `detectMobileDevice`.
+- Ограничения среды: в контейнере отсутствуют `.git`, CMake/MSVC и Irrlicht SDK 1.8.5 — резервная git-ветка, сборка Windows x64 (`Necromancer.exe`) и ручная визуальная проверка в окне игры здесь не выполнялись.
+
 ## Этап v1.0.58 — клипы мага (2026-12-31)
 
 - `Skeleton_Mage.glb`: удалены `General_Idle_B`, `MovementBasic_Walking_B`, `MovementBasic_Walking_C`, `MovementBasic_Running_A`. Остались `General_Idle_A`, `Walking_A`, `Running_B`. Рабочие клипы и код не менялись.

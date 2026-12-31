@@ -58,6 +58,10 @@ float wrap_deg_360(float deg) {
     return r;
 }
 
+// Боковое смещение, запечённое в клипы Mount/Dismount модели Necromancer.gltf:
+// Body.translation.x = 1.384 * (1.70 / 2.948) = ~0.798 м (в LH после yaw+180°: -X = справа, +X = слева).
+constexpr float MOUNT_SIDE_OFFSET = 1.384f * (1.70f / 2.948f);
+
 float effective_ground_y(float x, float z) {
     const float ty = WorldData::get_terrain_height(x, z);
     const float r2 = x * x + z * z;
@@ -2962,6 +2966,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             const float sq = m_landing_squash / 0.16f;
             target_sm.set(1.0f + sq * 0.06f, 1.0f - sq * 0.10f, 1.0f + sq * 0.06f);
         }
+        float mount_seat_side = 0.0f;
         float mount_seat_lift = 0.0f;
         float mount_seat_back = 0.0f;
         float rear_pitch_lean = 0.0f;
@@ -2977,6 +2982,8 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
                 const float frac = clampf((m_mount_phase_timer - 1.20f) / 1.40f, 0.0f, 1.0f);
                 const float u = clampf(frac / 0.50f, 0.0f, 1.0f);
                 lift_k = u * u * (3.0f - 2.0f * u);
+                // Корень клипа Mount ставим в седло справа (-MOUNT_SIDE_OFFSET): старт (+0.798) совпадает с позицией стояния (0).
+                mount_seat_side = -MOUNT_SIDE_OFFSET;
             } else if (m_mount_phase == MountPhase::Dismounting && !m_dismount_horse_anim_started) {
                 const float frac = clampf(m_mount_phase_timer / 1.40f, 0.0f, 1.0f);
                 const float u = clampf((frac - 0.15f) / 0.50f, 0.0f, 1.0f);
@@ -3003,7 +3010,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             }
         }
         m_player_anim->setRotation(compose_model_rotation(0.0f, m_necro_asset, p_adj, target_pitch + rear_pitch_lean, target_roll));
-        m_player_anim->setPosition(irr::core::vector3df(0.0f, m_player_base_y + target_y_off + mount_seat_lift, mount_seat_back));
+        m_player_anim->setPosition(irr::core::vector3df(mount_seat_side, m_player_base_y + target_y_off + mount_seat_lift, mount_seat_back));
         m_player_anim->setScale(target_sm * m_player_base_scale);
 
         const bool rider_owns_pose = (m_mount_phase == MountPhase::Mounted) ||
@@ -6440,8 +6447,9 @@ void GameWorld::set_model_adjustment(const std::string& model_id, const ModelAdj
             sn->setRotation(compose_model_rotation(stable_yaw_deg, ha, adj));
         }
         if (m_active_mount_node && m_active_mount_id == (is_draft ? "draft" : "skeleton")) {
+            const float mount_x = (m_mount_phase == MountPhase::Mounting) ? -MOUNT_SIDE_OFFSET : 0.0f;
             m_active_mount_node->setScale(irr::core::vector3df(sc));
-            m_active_mount_node->setPosition(irr::core::vector3df(0.0f, adj.ground_offset, 0.0f));
+            m_active_mount_node->setPosition(irr::core::vector3df(mount_x, adj.ground_offset, 0.0f));
             m_active_mount_node->setRotation(compose_model_rotation(0.0f, ha, adj));
         }
         return;
@@ -6671,9 +6679,10 @@ bool GameWorld::replace_model_file(const std::string& model_id, const std::strin
             play_horse_clip(sn, dst, asset_id, sclip, "idle", 1.0f, true);
         }
         if (m_active_mount_node && m_active_mount_id == (is_draft ? "draft" : "skeleton")) {
+            const float mount_x = (m_mount_phase == MountPhase::Mounting) ? -MOUNT_SIDE_OFFSET : 0.0f;
             m_active_mount_node->setMesh(fresh.mesh);
             m_active_mount_node->setScale(irr::core::vector3df(sc));
-            m_active_mount_node->setPosition(irr::core::vector3df(0.0f, hadj.ground_offset, 0.0f));
+            m_active_mount_node->setPosition(irr::core::vector3df(mount_x, hadj.ground_offset, 0.0f));
             m_active_mount_node->setRotation(compose_model_rotation(0.0f, fresh, hadj));
             play_horse_clip(m_active_mount_node, dst, asset_id, m_active_mount_clip,
                             m_active_mount_clip.empty() ? "idle" : m_active_mount_clip, 1.0f, true);
@@ -6999,13 +7008,15 @@ void GameWorld::toggle_mount(const std::string& horse_id) {
     force_dismount_instant();
 
     const std::string model_id = is_draft ? "horse_draft" : "horse_skeleton";
+    const irr::core::vector3df right_dir(std::cos(m_model_yaw), 0.0f, -std::sin(m_model_yaw));
     m_active_mount_id = horse_id;
     m_active_mount_node = m_smgr->addAnimatedMeshSceneNode(ha.mesh, m_player_visual);
     if (m_active_mount_node) {
         const ModelAdjustment hadj = get_model_adjustment(model_id);
         const float sc = (2.50f / 2.46f) * hadj.scale;
         m_active_mount_node->setScale(irr::core::vector3df(sc, sc, sc));
-        m_active_mount_node->setPosition(irr::core::vector3df(0.0f, hadj.ground_offset, 0.0f));
+        // Спавним коня и портал справа от некроманта (-X в локальной системе после yaw+180°).
+        m_active_mount_node->setPosition(irr::core::vector3df(-MOUNT_SIDE_OFFSET, hadj.ground_offset, 0.0f));
         m_active_mount_node->setRotation(compose_model_rotation(0.0f, ha, hadj));
         play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "summon", 1.0f, true);
     }
@@ -7014,9 +7025,9 @@ void GameWorld::toggle_mount(const std::string& horse_id) {
     m_mount_rider_anim_started = false;
     m_dismount_horse_anim_started = false;
     if (m_audio) m_audio->play_cast();
-    spawn_pulse_ring(m_player_pos + irr::core::vector3df(0.0f, 0.08f, 0.0f),
+    spawn_pulse_ring(m_player_pos + right_dir * MOUNT_SIDE_OFFSET + irr::core::vector3df(0.0f, 0.08f, 0.0f),
                      is_draft ? color_f(0.88f, 0.66f, 0.24f, 0.85f) : color_f(0.28f, 0.86f, 1.0f, 0.85f), 2.8f);
-    push_toast(is_draft ? "Призыв: Вороной тяжеловоз..." : "Призыв: Костяной конь...");
+    push_toast(is_draft ? "Призыв справа: Вороной тяжеловоз..." : "Призыв справа: Костяной конь...");
 }
 
 void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_now, bool is_sprinting, bool is_turning) {
@@ -7051,6 +7062,20 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
             play_player_clip("mount", 1.0f, true);
         }
         if (m_mount_phase_timer >= 2.60f) {
+            const irr::core::vector3df right_dir(std::cos(m_model_yaw), 0.0f, -std::sin(m_model_yaw));
+            m_player_pos.X += right_dir.X * MOUNT_SIDE_OFFSET;
+            m_player_pos.Z += right_dir.Z * MOUNT_SIDE_OFFSET;
+            m_player_pos.Y = effective_ground_y(m_player_pos.X, m_player_pos.Z);
+            if (m_player_root) m_player_root->setPosition(m_player_pos);
+            if (m_active_mount_node) {
+                const ModelAdjustment hadj = get_model_adjustment(model_id);
+                m_active_mount_node->setPosition(irr::core::vector3df(0.0f, hadj.ground_offset, 0.0f));
+            }
+            if (m_player_anim) {
+                const float horse_sc = (2.50f / 2.46f) * get_model_adjustment(model_id).scale;
+                const float full_lift = (horse_sc - (2.00f / 2.46f)) * 1.8408f + get_model_adjustment(model_id).ground_offset;
+                m_player_anim->setPosition(irr::core::vector3df(0.0f, m_player_base_y + full_lift, 0.0f));
+            }
             m_mount_phase = MountPhase::Mounted;
             m_mount_phase_timer = 0.0f;
             m_horse_rear_timer = 0.0f;
@@ -7069,7 +7094,16 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
             m_mount_phase_timer += delta;
             if (m_mount_phase_timer >= 1.40f) {
                 m_dismount_horse_anim_started = true;
-                // Detach horse into world space at dismount spot so rider can move away immediately while horse plays Dismiss.
+                const irr::core::vector3df horse_pos = m_player_pos;
+                const irr::core::vector3df left_dir(-std::cos(m_model_yaw), 0.0f, std::sin(m_model_yaw));
+                // Конь остаётся на месте, а некромант после клипа Dismount стоит слева (+MOUNT_SIDE_OFFSET по локальной X).
+                m_player_pos.X = horse_pos.X + left_dir.X * MOUNT_SIDE_OFFSET;
+                m_player_pos.Z = horse_pos.Z + left_dir.Z * MOUNT_SIDE_OFFSET;
+                m_player_pos.Y = effective_ground_y(m_player_pos.X, m_player_pos.Z);
+                if (m_player_root) m_player_root->setPosition(m_player_pos);
+                if (m_player_anim) {
+                    m_player_anim->setPosition(irr::core::vector3df(0.0f, m_player_base_y, 0.0f));
+                }
                 if (m_active_mount_node && m_smgr) {
                     if (m_dismiss_horse_root) {
                         m_dismiss_horse_root->remove();
@@ -7077,7 +7111,7 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
                         m_dismiss_horse_node = nullptr;
                     }
                     m_dismiss_horse_root = m_smgr->addEmptySceneNode();
-                    m_dismiss_horse_root->setPosition(m_player_pos);
+                    m_dismiss_horse_root->setPosition(horse_pos);
                     m_dismiss_horse_root->setRotation(irr::core::vector3df(0.0f, m_model_yaw * (180.0f / PI_F) + 180.0f, 0.0f));
                     m_active_mount_node->setParent(m_dismiss_horse_root);
                     m_dismiss_horse_node = m_active_mount_node;
@@ -7094,7 +7128,7 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
                     m_mounted_cast_timer = 0.0f;
                     clear_swim_bone_pose(m_player_anim, m_mounted_cast_joint_active);
                     sync_mount_minion_visibility();
-                    spawn_pulse_ring(m_player_pos + irr::core::vector3df(0.0f, 0.08f, 0.0f),
+                    spawn_pulse_ring(horse_pos + irr::core::vector3df(0.0f, 0.08f, 0.0f),
                                      is_draft ? color_f(0.88f, 0.66f, 0.24f, 0.72f) : color_f(0.28f, 0.86f, 1.0f, 0.72f), 2.5f);
                 } else {
                     m_mount_phase = MountPhase::None;

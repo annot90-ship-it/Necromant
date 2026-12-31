@@ -461,6 +461,8 @@ export class GameEngine {
   private abilityCooldowns: Record<string, number> = {};
   private boneShieldTimer = 0;
   private boneShieldMesh: THREE.Group | null = null;
+  private playerStaffObjects: THREE.Object3D[] = [];
+  private mountWorldShift = { x: 0, z: 0 };
 
   // Прицеливание и выбор цели
   private selectedTargetId: string | null = null;
@@ -721,10 +723,7 @@ export class GameEngine {
 
   public selectMount(id: MountId) {
     if (!this.mountManager.ownedMounts.includes(id)) return;
-    if (this.mountManager.phase === 'mounted' && this.mountManager.activeMountId !== id) {
-      this.mountManager.startDismiss();
-    }
-    this.mountManager.activeMountId = id;
+    this.mountManager.requestSelectMount(id);
     this.emitArenaHud();
   }
 
@@ -1370,6 +1369,12 @@ export class GameEngine {
     this.mountManager.forceReset();
 
     this.player = this.createAlly('necromancer', 'player', 0, 0, 0, 0);
+    this.playerStaffObjects = [];
+    this.player.modelRoot.traverse((obj) => {
+      if (obj.name && obj.name.toLowerCase().includes('staff')) {
+        this.playerStaffObjects.push(obj);
+      }
+    });
     // Навешиваем модель Костяного щита (позвоночник и рёбра) за спину некроманта
     this.boneShieldMesh = createBoneShieldMesh(this.textures.toonGradient);
     this.boneShieldMesh.position.set(0, 1.15, -0.34);
@@ -2995,11 +3000,38 @@ export class GameEngine {
           turnRate
         );
 
+        // Применяем одноразовый сдвиг мировой позиции при завершении посадки справа / схода влево (без рывка)
+        let syncedGroundY = baseGroundY;
+        if (this.mountManager.consumeWorldShift(this.mountWorldShift)) {
+          player.root.position.x += this.mountWorldShift.x;
+          player.root.position.z += this.mountWorldShift.z;
+          const sr = Math.hypot(player.root.position.x, player.root.position.z);
+          if (sr > ARENA_RADIUS - 1.5) {
+            const sc = (ARENA_RADIUS - 1.5) / sr;
+            player.root.position.x *= sc;
+            player.root.position.z *= sc;
+          }
+          if (!isFlying) {
+            this.resolveWorldObstacleCollision(player.root.position, 0.58);
+          }
+          syncedGroundY = this.getGroundedEntityY(
+            player.root.position.x,
+            player.root.position.z,
+            0.35
+          );
+        }
+
         // Применение смещения и клипа всадника во время портала справа / посадки / полёта
-        if (this.mountManager.currentRiderClipOverride) {
-          const clip = this.mountManager.currentRiderClipOverride;
-          const isOnce = clip === 'Mount' || clip === 'Dismount';
-          this.playAllyClip(player, clip, isOnce, 1.0);
+        const riderOverride = this.mountManager.currentRiderClipOverride;
+        if (riderOverride && player.currentClip !== riderOverride) {
+          const isOnce = riderOverride === 'Mount' || riderOverride === 'Dismount';
+          this.playAllyClip(player, riderOverride, isOnce, 1.0);
+        }
+
+        // Прячем посох, пока некромант сидит в седле
+        const hideStaff = Boolean(riderOverride && riderOverride.startsWith('Mounted_'));
+        for (const obj of this.playerStaffObjects) {
+          if (obj.visible === hideStaff) obj.visible = !hideStaff;
         }
 
         const offX = this.mountManager.riderLocalOffsetX;
@@ -3013,7 +3045,7 @@ export class GameEngine {
         }
 
         player.root.position.y =
-          baseGroundY + (isFlying ? 0 : this.playerJumpOffset);
+          syncedGroundY + (isFlying ? 0 : this.playerJumpOffset);
       }
     }
 
@@ -3741,8 +3773,7 @@ export class GameEngine {
       ) {
         // Space takes off into WoW-style flight on the Winged Lion-Griffon!
         if (!this.mountManager.isFlying) {
-          this.mountManager.isFlying = true;
-          this.mountManager.flightAltitude = Math.max(0.8, this.mountManager.flightAltitude);
+          this.mountManager.beginFlight();
           soundSynth.playJump();
         }
       } else if (this.playerGrounded && this.player && !this.player.dead) {

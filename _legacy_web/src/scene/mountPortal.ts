@@ -13,37 +13,45 @@ import * as THREE from 'three';
 export const MOUNT_SCALE = 2.5 / 2.46; // Exact 2.50 m mount height matching repo spec v1.0.40
 export const RIDER_WORLD_SCALE = 1.7 / 2.948; // Exact 1.70 m Necromancer standing height
 export const MOUNT_SEAT_LIFT = (MOUNT_SCALE - 2.0 / 2.46) * 1.8408; // ~+0.374 m saddle lift
-export const PORTAL_SIDE_OFFSET = -1.32; // Rider's RIGHT side in local +Z-forward coordinates
+// Точное боковое смещение, запечённое в клипы Mount/Dismount модели Necromancer.gltf:
+// Body.translation.x = 1.384 * RIDER_WORLD_SCALE = 0.798 м (в +Z-forward системе +X = слева, -X = справа).
+export const NECRO_MOUNT_CLIP_SIDE_OFFSET = 1.384 * RIDER_WORLD_SCALE; // ~0.798 m
+export const NECRO_MOUNTED_PELVIS_Y = (2.627 - 0.113) * RIDER_WORLD_SCALE; // ~1.450 m при riderOffsetY=0
+export const PORTAL_SIDE_OFFSET = -NECRO_MOUNT_CLIP_SIDE_OFFSET; // -0.798 м (справа от некроманта)
 
 export type PortalSequencePhase = 'none' | 'summon' | 'dismiss';
 
 export interface PortalSequencePose {
   phase: PortalSequencePhase;
-  /** Mount horizontal offset in rider's local frame (0 = centered under rider, -1.32 = right side) */
+  /** Горизонтальное смещение портала в локальной системе (-0.798 справа при призыве, 0 под маунтом при отзыве) */
+  portalOffsetX: number;
+  /** Горизонтальное смещение маунта в локальной системе (-0.798 справа при призыве, 0 на месте при отзыве) */
   mountOffsetX: number;
-  /** Mount vertical offset (negative when rising from / sinking into the portal) */
+  /** Вертикальное смещение маунта (отрицательное при выходе/уходе в портал) */
   mountOffsetY: number;
-  /** Mount visibility / scale emergence factor [0..1] */
+  /** Видимость и вертикальный масштаб маунта */
   mountVisible: boolean;
   mountScaleY: number;
-  /** Rider horizontal offset in local frame (0 = standing spot, -1.32 = seated on mount on right) */
+  /** Горизонтальное смещение корня всадника (согласовано с Body.x внутри клипов Mount/Dismount) */
   riderOffsetX: number;
-  /** Rider vertical lift [0..SEAT_LIFT] */
+  /** Вертикальный подъём всадника [0..seatLift] */
   riderOffsetY: number;
-  /** Rider clip to play during the sequence */
+  /** Клип всадника во время последовательности */
   riderClip: 'Idle_Weapon' | 'Mount' | 'Dismount' | 'Mounted_Idle';
-  /** Normalized time [0..1] for Mount/Dismount rider clip */
+  /** Нормализованное время [0..1] для клипов Mount/Dismount */
   riderClipNormalized: number;
-  /** Whether the horse/griffon animation should play Idle (true) or hold emergence pose */
-  mountSpreadWings: number; // [0..1] subtle reveal flourish for winged mounts
-  /** Portal open factor [0..1] at x = PORTAL_SIDE_OFFSET */
+  /** Множитель раскрытия крыльев при появлении (для совместимости) */
+  mountSpreadWings: number;
+  /** Фактор открытия портала [0..1] */
   portalOpen: number;
-  /** Whether the full sequence has finished */
+  /** Смещение игрока по локальной оси X при завершении, чтобы убрать рывок/телепорт */
+  finishLocalShiftX: number;
+  /** Завершена ли последовательность */
   done: boolean;
 }
 
-export const SUMMON_SEQUENCE_DURATION = 3.5; // 0-0.5 portal opens, 0.4-1.75 rise, 1.95-3.35 vault right onto saddle
-export const DISMISS_SEQUENCE_DURATION = 3.2; // 0-1.4 dismount left, 1.3-1.8 portal opens, 1.65-2.85 sink, 2.85-3.2 close
+export const SUMMON_SEQUENCE_DURATION = 3.5; // 0-0.55 портал справа, 0.35-1.75 подъём, 1.90-3.30 посадка справа в седло
+export const DISMISS_SEQUENCE_DURATION = 3.2; // 0-1.40 сход влево, 1.25-1.75 портал под маунтом, 1.65-2.85 уход вниз, 2.75-3.20 закрытие
 
 function smoothstep01(t: number): number {
   const u = Math.max(0, Math.min(1, t));
@@ -55,8 +63,8 @@ function remap01(v: number, a: number, b: number): number {
 }
 
 /**
- * Evaluates exact coordinated positions & clips for the right-side portal summon/dismiss choreography.
- * Used identically for the Winged Lion-Griffon, Black Draft Horse, and Skeleton Horse.
+ * Единая хореография призыва справа и схода влево (чтобы некромант никогда не оказывался под маунтом/порталом).
+ * Используется для всех 3 скакунов: крылатого льва, вороного тяжеловоза и костяного коня.
  */
 export function evaluatePortalSequence(
   phase: PortalSequencePhase,
@@ -66,12 +74,12 @@ export function evaluatePortalSequence(
 ): PortalSequencePose {
   if (phase === 'summon') {
     const t = Math.max(0, elapsed);
-    // 1. Portal opens on rider's right side (0.0 -> 0.55s) and closes gently (1.85 -> 2.45s)
+    // 1. Портал открывается СПРАВА от стоящего некроманта (0.0 -> 0.55s) и закрывается (1.85 -> 2.45s)
     const openIn = smoothstep01(remap01(t, 0.0, 0.55));
     const closeOut = 1 - smoothstep01(remap01(t, 1.85, 2.45));
     const portalOpen = openIn * closeOut;
 
-    // 2. Mount rises upward out of the portal on the right side (0.40 -> 1.75s)
+    // 2. Маунт поднимается из портала СПРАВА (0.35 -> 1.75s)
     const rise = smoothstep01(remap01(t, 0.4, 1.75));
     const mountVisible = t >= 0.35;
     const mountOffsetY = -2.45 * (1 - rise);
@@ -79,7 +87,9 @@ export function evaluatePortalSequence(
     const mountSpreadWings =
       smoothstep01(remap01(t, 0.75, 1.45)) * (1 - smoothstep01(remap01(t, 1.75, 2.4)));
 
-    // 3. Rider waits facing forward (0 -> 1.90s), then plays Mount vaulting sideways onto saddle (1.90 -> 3.30s)
+    // 3. Некромант стоит на x=0 (Idle_Weapon), затем в 1.90..3.30s играет Mount (1.40s)
+    // с корнем в x=sideOffset (-0.798): тело в начале клипа оказывается в (-0.798 + 0.798 = 0),
+    // то есть ровно на месте стояния, и плавно перемахивает ВПРАВО в седло (x = -0.798).
     const mountStart = 1.9;
     const mountEnd = 3.3;
     let riderOffsetX = 0;
@@ -90,12 +100,9 @@ export function evaluatePortalSequence(
     if (t >= mountStart && t < mountEnd) {
       riderClip = 'Mount';
       riderClipNormalized = remap01(t, mountStart, mountEnd);
-      // Vault curve: step sideways onto right side + arc upward cleanly over saddle
-      const moveX = smoothstep01(remap01(riderClipNormalized, 0.08, 0.72));
-      const liftY = smoothstep01(remap01(riderClipNormalized, 0.12, 0.62));
-      const hopArc = Math.sin(remap01(riderClipNormalized, 0.1, 0.8) * Math.PI) * 0.24;
-      riderOffsetX = sideOffset * moveX;
-      riderOffsetY = seatLift * liftY + hopArc;
+      const liftY = smoothstep01(remap01(riderClipNormalized, 0.08, 0.65));
+      riderOffsetX = sideOffset;
+      riderOffsetY = seatLift * liftY;
     } else if (t >= mountEnd) {
       riderClip = 'Mounted_Idle';
       riderClipNormalized = 1;
@@ -105,6 +112,7 @@ export function evaluatePortalSequence(
 
     return {
       phase,
+      portalOffsetX: sideOffset,
       mountOffsetX: sideOffset,
       mountOffsetY,
       mountVisible,
@@ -115,15 +123,18 @@ export function evaluatePortalSequence(
       riderClipNormalized,
       mountSpreadWings,
       portalOpen,
+      finishLocalShiftX: sideOffset,
       done: t >= SUMMON_SEQUENCE_DURATION,
     };
   }
 
   if (phase === 'dismiss') {
     const t = Math.max(0, elapsed);
-    // 1. Rider plays Dismount stepping off to the mount's LEFT (x: sideOffset -> 0) so mount stays on rider's RIGHT
+    // 1. Маунт ОСТАЁТСЯ на месте (x = 0). Некромант играет Dismount (1.40s) с корнем в x = 0:
+    // клип сам переносит его тело из седла (0) ВЛЕВО на (+0.798 м = -sideOffset).
+    // После 1.40s некромант стоит на -sideOffset (+0.798 м слева от маунта) в Idle_Weapon.
     const dismountEnd = 1.4;
-    let riderOffsetX = 0;
+    let riderOffsetX = -sideOffset;
     let riderOffsetY = 0;
     let riderClip: PortalSequencePose['riderClip'] = 'Idle_Weapon';
     let riderClipNormalized = 1;
@@ -131,19 +142,17 @@ export function evaluatePortalSequence(
     if (t < dismountEnd) {
       riderClip = 'Dismount';
       riderClipNormalized = remap01(t, 0.0, dismountEnd);
-      const moveX = smoothstep01(remap01(riderClipNormalized, 0.18, 0.86));
-      const dropY = smoothstep01(remap01(riderClipNormalized, 0.22, 0.78));
-      const hopArc = Math.sin(remap01(riderClipNormalized, 0.18, 0.82) * Math.PI) * 0.18;
-      riderOffsetX = sideOffset * (1 - moveX);
-      riderOffsetY = seatLift * (1 - dropY) + hopArc;
+      const dropY = smoothstep01(remap01(riderClipNormalized, 0.15, 0.72));
+      riderOffsetX = 0;
+      riderOffsetY = seatLift * (1 - dropY);
     }
 
-    // 2. Portal opens right beneath the mount (1.25 -> 1.75s), closes after sink (2.75 -> 3.20s)
+    // 2. Портал открывается под МАУНТОМ (x = 0, в стороне от некроманта, стоящего слева на +0.798 м)
     const openIn = smoothstep01(remap01(t, 1.25, 1.75));
     const closeOut = 1 - smoothstep01(remap01(t, 2.75, 3.2));
     const portalOpen = openIn * closeOut;
 
-    // 3. Mount sinks smoothly down into the portal (1.65 -> 2.85s)
+    // 3. Маунт плавно уходит вниз в портал (1.65 -> 2.85s)
     const sink = smoothstep01(remap01(t, 1.65, 2.85));
     const mountVisible = t < 2.9;
     const mountOffsetY = -2.45 * sink;
@@ -151,7 +160,8 @@ export function evaluatePortalSequence(
 
     return {
       phase,
-      mountOffsetX: sideOffset,
+      portalOffsetX: 0,
+      mountOffsetX: 0,
       mountOffsetY,
       mountVisible,
       mountScaleY,
@@ -161,12 +171,14 @@ export function evaluatePortalSequence(
       riderClipNormalized,
       mountSpreadWings: 0,
       portalOpen,
+      finishLocalShiftX: -sideOffset,
       done: t >= DISMISS_SEQUENCE_DURATION,
     };
   }
 
   return {
     phase: 'none',
+    portalOffsetX: 0,
     mountOffsetX: 0,
     mountOffsetY: 0,
     mountVisible: true,
@@ -177,6 +189,7 @@ export function evaluatePortalSequence(
     riderClipNormalized: 0,
     mountSpreadWings: 0,
     portalOpen: 0,
+    finishLocalShiftX: 0,
     done: false,
   };
 }

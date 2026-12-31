@@ -1,3 +1,13 @@
+## Актуальный этап v1.0.59 — интеграция Winged_Lion_animated.glb, призыв справа и сход влево (2026-12-31)
+
+- `assets/models/Winged_Lion_animated.glb` скопирован в `_legacy_web/public/models/Winged_Lion_animated.glb` и подключён вместо процедурного крылатого льва через `_legacy_web/src/scene/wingedLionGlb.ts`, `mountManager.ts`, `GameEngine.ts` и `WingedLionPreview.tsx`.
+- Исправлена хореография портала для всех 3 маунтов в веб-клиенте (`mountPortal.ts`, `mountManager.ts`, `HorsePreview.tsx`, `WingedLionPreview.tsx`) и для обеих лошадей в C++ клиенте (`src/GameWorld.cpp`): призыв и портал справа от некроманта (`-0.798 м` локальной X), посадка в седло справа, при отзыве некромант спешивается влево (`+0.798 м`), а портал открывается под остающимся на месте скакуном.
+- Исправлен баг в `GameEngine.ts`, из-за которого клипы `Mount` и `Dismount` сбрасывались на первый кадр каждый тик; добавлено скрытие посоха в седле и сдвиг позиции игрока без рывка при завершении посадки/схода.
+- На взлёте (`TakeOff`) крылатого льва в `WingedLionPreview.tsx` и `mountManager.ts` `Mounted_Jump` заменён на `Mounted_Idle` с лёгким наклоном вперёд, чтобы некромант не выпрыгивал из седла.
+- Для крылатого льва задан равномерный масштаб `WINGED_LION_SCALE = 2.0 / 1.7226` (~1,161): ровно 2,00 м по пику головы (ушей) в `Idle` при росте некроманта 1,70 м; высота седла пересчитывается по `RiderSeat`. Лошади остались 2,50 м.
+- Среда AI Studio не содержит `.git` и MSVC/Irrlicht SDK — сборка Windows x64 (`Necromancer.exe`) не проверялась.
+- Следующий шаг: проверить в Windows x64 Actions сборку `v1.0.59` и визуально протестировать призыв справа / посадку / сход влево / отзыв для обоих коней (в Windows и веб-версии) и для нового `Winged_Lion_animated.glb` (в веб-версии, включая взлёт/полёт/посадку).
+
 ## Актуальный этап v1.0.58 — клипы мага (2026-12-31)
 
 - `Skeleton_Mage.glb`: удалены `General_Idle_B`, `MovementBasic_Walking_B`, `MovementBasic_Walking_C`, `MovementBasic_Running_A`. Остались `General_Idle_A`, `Walking_A`, `Running_B`. Рабочие клипы и код не менялись.

@@ -13,19 +13,21 @@ import {
   Sparkles,
   Wind,
 } from 'lucide-react';
+import { detectMobileDevice, detectSoftwareGl } from './scene/wingedLionBuilder';
 import {
-  buildWingedLionRig,
-  detectMobileDevice,
-  detectSoftwareGl,
-  disposeWingedLionRig,
-  updateWingedLionAnimation,
-  WingedLionAnimMode,
-  WingedLionRig,
-} from './scene/wingedLionBuilder';
+  computeWingedLionBodyPitchX,
+  computeWingedLionSeatOffsetY,
+  instantiateWingedLion,
+  loadWingedLionTemplate,
+  playWingedLionClip,
+  WINGED_LION_GLB_URL,
+  WINGED_LION_SCALE,
+  WingedLionGlbClipName,
+  WingedLionGlbInstance,
+} from './scene/wingedLionGlb';
 import {
   createMountPortal,
   evaluatePortalSequence,
-  MOUNT_SCALE,
   PORTAL_SIDE_OFFSET,
   RIDER_WORLD_SCALE,
 } from './scene/mountPortal';
@@ -49,34 +51,38 @@ const CAMERA_PRESETS: CameraPreset[] = [
   { id: 'paws', label: 'Лапы', pos: [1.75, 0.48, 1.35], target: [0.0, 0.24, 0.05] },
 ];
 
-const ANIM_OPTIONS: { id: WingedLionAnimMode; label: string; group: 'ground' | 'air' | 'portal' }[] = [
-  { id: 'Idle_Spread', label: 'Крылья раскрыты', group: 'ground' },
-  { id: 'Idle', label: 'Покой (сложены)', group: 'ground' },
+type PreviewAnimId = WingedLionGlbClipName | 'Summon_Raw' | 'Dismiss_Raw';
+
+const ANIM_OPTIONS: { id: PreviewAnimId; label: string; group: 'ground' | 'air' | 'portal' }[] = [
+  { id: 'Idle', label: 'Покой (крылья раскрыты)', group: 'ground' },
+  { id: 'Idle_Folded', label: 'Покой (сложены)', group: 'ground' },
   { id: 'Walk', label: 'Шаг', group: 'ground' },
-  { id: 'Trot', label: 'Рысь', group: 'ground' },
-  { id: 'Gallop', label: 'Прыжки / бег', group: 'ground' },
-  { id: 'Jump', label: 'Прыжок', group: 'ground' },
-  { id: 'Takeoff', label: 'Взлёт', group: 'air' },
-  { id: 'Fly_Hover', label: 'Зависание', group: 'air' },
-  { id: 'Fly_Forward', label: 'Полёт (мах+парение)', group: 'air' },
-  { id: 'Fly_Glide', label: 'Парение', group: 'air' },
+  { id: 'Run', label: 'Бег', group: 'ground' },
+  { id: 'TakeOff', label: 'Взлёт', group: 'air' },
+  { id: 'Fly', label: 'Полёт', group: 'air' },
+  { id: 'Glide', label: 'Парение', group: 'air' },
+  { id: 'Hover', label: 'Зависание', group: 'air' },
+  { id: 'Land', label: 'Посадка', group: 'air' },
   { id: 'Summon', label: 'Призыв (портал справа)', group: 'portal' },
-  { id: 'Dismiss', label: 'Сход + отзыв', group: 'portal' },
+  { id: 'Dismiss', label: 'Сход влево + отзыв', group: 'portal' },
+  { id: 'Summon_Raw', label: 'GLB Summon', group: 'portal' },
+  { id: 'Dismiss_Raw', label: 'GLB Dismiss', group: 'portal' },
 ];
 
-const ANIM_TO_RIDER_CLIP: Record<WingedLionAnimMode, string> = {
-  Idle_Spread: 'Mounted_Idle',
+const ANIM_TO_RIDER_CLIP: Record<PreviewAnimId, string> = {
   Idle: 'Mounted_Idle',
+  Idle_Folded: 'Mounted_Idle',
   Walk: 'Mounted_Walk',
-  Trot: 'Mounted_Trot',
-  Gallop: 'Mounted_Gallop',
-  Jump: 'Mounted_Jump',
-  Takeoff: 'Mounted_Jump',
-  Fly_Hover: 'Mounted_Idle',
-  Fly_Forward: 'Mounted_Gallop',
-  Fly_Glide: 'Mounted_Idle',
+  Run: 'Mounted_Gallop',
+  TakeOff: 'Mounted_Idle',
+  Fly: 'Mounted_Gallop',
+  Glide: 'Mounted_Idle',
+  Hover: 'Mounted_Idle',
+  Land: 'Mounted_Idle',
   Summon: 'Mount',
   Dismiss: 'Dismount',
+  Summon_Raw: 'Mounted_Idle',
+  Dismiss_Raw: 'Mounted_Idle',
 };
 
 const _targetPos = new THREE.Vector3();
@@ -111,19 +117,16 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
   onOpenGame,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const [activeAnim, setActiveAnim] = useState<WingedLionAnimMode>('Idle_Spread');
+  const [activeAnim, setActiveAnim] = useState<PreviewAnimId>('Idle');
   const [activePreset, setActivePreset] = useState<PresetId>('hero');
-  // Start with the standalone Winged Lion visible alone so anatomy, paws, mane, and spread eagle wings are 100% clear
   const [showRider, setShowRider] = useState(false);
   const [freeFlightDemo, setFreeFlightDemo] = useState(false);
   const [dockOpen, setDockOpen] = useState(true);
-  const [exportingGlb, setExportingGlb] = useState(false);
-  const [statusNote, setStatusNote] = useState<string>(
-    'Уздечка, поводья, медальон со львом, седло с заклёпками, 3-ярусные орлиные крылья'
-  );
+  const [loadingLion, setLoadingLion] = useState(true);
+  const [statusNote, setStatusNote] = useState<string>('Загрузка Winged_Lion_animated.glb...');
 
   const apiRef = useRef<{
-    setAnim: (a: WingedLionAnimMode) => void;
+    setAnim: (a: PreviewAnimId) => void;
     setPreset: (p: PresetId) => void;
     setRider: (show: boolean) => void;
     setFlightDemo: (on: boolean) => void;
@@ -144,7 +147,9 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75));
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75)
+    );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.26;
@@ -201,7 +206,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
     rim.position.set(-5.0, 4.8, -5.5);
     scene.add(rim);
 
-    // Stage floor & subtle metric grid
+    // Пол сцены и метрическая сетка
     const floorGeo = new THREE.CircleGeometry(28, 48);
     const floorMat = new THREE.MeshStandardMaterial({
       color: 0x2f3a4d,
@@ -239,11 +244,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
     const portal = createMountPortal(0xfbbf24, 0x38bdf8);
     scene.add(portal.group);
 
-    // Build the 100% standalone Winged Lion immediately (ZERO wait for heavy horse GLB!)
-    const lionRig: WingedLionRig = buildWingedLionRig(isSoftwareGl || isMobile);
-    lionRig.root.scale.setScalar(MOUNT_SCALE);
-    scene.add(lionRig.root);
-
+    let lionInst: WingedLionGlbInstance | null = null;
     let riderRoot: THREE.Group | null = null;
     let riderMixer: THREE.AnimationMixer | null = null;
     const riderActions = new Map<string, THREE.AnimationAction>();
@@ -251,10 +252,11 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
     let activeRiderClip = '';
     let riderLoading = false;
 
-    let currentAnim: WingedLionAnimMode = 'Idle_Spread';
+    let currentAnim: PreviewAnimId = 'Idle';
     let currentShowRider = false;
     let flightDemo = false;
     let portalTimer = 0;
+    let dismissLionPortalStarted = false;
     let airborneAlt = 0;
     let demoYaw = 0;
     let demoPitch = 0;
@@ -326,49 +328,93 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
         });
     };
 
-    const applyAnimMode = (mode: WingedLionAnimMode) => {
+    const applyLionClipForMode = (mode: PreviewAnimId, forceRestart = false) => {
+      if (!lionInst) return;
+      if (mode === 'Summon') {
+        playWingedLionClip(lionInst, 'Summon_Portal', { fade: 0, forceRestart: true });
+      } else if (mode === 'Dismiss') {
+        playWingedLionClip(lionInst, 'Idle_Folded', { fade: 0.12, forceRestart });
+      } else if (mode === 'Summon_Raw') {
+        playWingedLionClip(lionInst, 'Summon', { fade: 0.1, forceRestart: true });
+      } else if (mode === 'Dismiss_Raw') {
+        playWingedLionClip(lionInst, 'Dismiss', { fade: 0.1, forceRestart: true });
+      } else {
+        playWingedLionClip(lionInst, mode, { fade: 0.18, forceRestart });
+      }
+    };
+
+    const applyAnimMode = (mode: PreviewAnimId) => {
       currentAnim = mode;
       portalTimer = 0;
+      dismissLionPortalStarted = false;
 
       if (mode === 'Summon' || mode === 'Dismiss') {
         ensureRiderLoaded();
         if (mode === 'Summon') {
-          setStatusNote('Портал открывается справа → крылатый лев поднимается → Некромант садится');
+          setStatusNote('Портал открывается справа → крылатый лев поднимается → некромант садится в седло');
+          activeRiderClip = '';
           playRiderClip('Idle_Weapon', false);
         } else {
-          setStatusNote('Некромант спешивается влево → портал справа → лев исчезает');
+          setStatusNote('Некромант спешивается влево → портал открывается под львом → лев уходит вниз');
+          activeRiderClip = '';
           playRiderClip('Dismount', true);
         }
+        applyLionClipForMode(mode, true);
+      } else if (mode === 'Summon_Raw' || mode === 'Dismiss_Raw') {
+        portal.setState(0, 0);
+        setStatusNote(
+          mode === 'Summon_Raw'
+            ? 'Исходный клип Summon из Winged_Lion_animated.glb'
+            : 'Исходный клип Dismiss из Winged_Lion_animated.glb'
+        );
+        if (lionInst) {
+          lionInst.root.visible = true;
+          lionInst.root.position.set(0, 0, 0);
+          lionInst.root.rotation.set(0, 0, 0);
+          lionInst.root.scale.setScalar(WINGED_LION_SCALE);
+        }
+        applyLionClipForMode(mode, true);
+        activeRiderClip = '';
+        playRiderClip(ANIM_TO_RIDER_CLIP[mode], false);
       } else {
         portal.setState(0, 0);
-        if (mode === 'Idle_Spread') {
-          setStatusNote('Уздечка, поводья, медальон со львом, седло с заклёпками, 3-ярусные орлиные крылья');
-        } else if (mode === 'Idle') {
-          setStatusNote('Покой: крылья естественно сложены вдоль спины и периодически раскрываются');
-        } else if (mode === 'Fly_Hover') {
-          setStatusNote('Зависание: глубокий мах орлиных крыльев, тело под углом, лапки подвисают');
-        } else if (mode === 'Fly_Forward') {
-          setStatusNote('Полёт вперёд: чередование взмахов и свободного парения');
-        } else if (mode === 'Fly_Glide') {
-          setStatusNote('Парение: широкие крылья орла с приподнятыми концами маховых перьев');
-        } else if (mode === 'Gallop') {
-          setStatusNote('Кошачий галоп: гибкая спина, прыжковые шаги, полураскрытые крылья');
-        } else {
-          setStatusNote(`Анимация: ${ANIM_OPTIONS.find((a) => a.id === mode)?.label ?? mode}`);
+        const label = ANIM_OPTIONS.find((a) => a.id === mode)?.label ?? mode;
+        setStatusNote(`Winged_Lion_animated.glb — анимация: ${label}`);
+        if (lionInst) {
+          lionInst.root.visible = true;
+          lionInst.root.position.set(0, airborneAlt, 0);
+          lionInst.root.rotation.set(0, flightDemo ? demoYaw : 0, 0);
+          lionInst.root.scale.setScalar(WINGED_LION_SCALE);
         }
-        lionRig.root.visible = true;
-        lionRig.root.position.set(0, airborneAlt, 0);
-        lionRig.root.scale.setScalar(MOUNT_SCALE);
+        applyLionClipForMode(mode, mode === 'TakeOff' || mode === 'Land');
         activeRiderClip = '';
         playRiderClip(ANIM_TO_RIDER_CLIP[mode], false);
       }
     };
 
-    // Pre-seed heroic wing spread frame immediately
-    updateWingedLionAnimation(lionRig, 'Idle_Spread', 0.016);
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
+    // Загрузка новой анимированной модели Winged_Lion_animated.glb
+    loadWingedLionTemplate(new GLTFLoader())
+      .then((tpl) => {
+        if (disposed) return;
+        const inst = instantiateWingedLion(tpl, {
+          castShadow: !isSoftwareGl && !isMobile,
+          receiveShadow: !isSoftwareGl && !isMobile,
+        });
+        inst.root.scale.setScalar(WINGED_LION_SCALE);
+        scene.add(inst.root);
+        lionInst = inst;
+        setLoadingLion(false);
+        setStatusNote('Winged_Lion_animated.glb загружен (11 клипов, портал справа / сход влево)');
+        applyLionClipForMode(currentAnim, true);
+        if (!isSoftwareGl) {
+          renderer.compile(scene, camera);
+        }
+      })
+      .catch(() => {
+        if (disposed) return;
+        setLoadingLion(false);
+        setStatusNote('Ошибка загрузки /models/Winged_Lion_animated.glb');
+      });
 
     const onPtrDown = (e: PointerEvent) => {
       if (flightDemo && e.button === 2) {
@@ -422,12 +468,12 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
         if (on) {
           demoYaw = 0;
           demoPitch = 0;
-          applyAnimMode('Fly_Forward');
+          applyAnimMode('Fly');
           setStatusNote('Зажмите ПКМ и ведите мышь: вверх/вниз/влево/вправо!');
         } else {
           demoTurnRate = 0;
           demoPitch = 0;
-          lionRig.root.rotation.y = 0;
+          if (lionInst) lionInst.root.rotation.set(0, 0, 0);
           if (riderRoot) riderRoot.rotation.set(0, 0, 0);
         }
       },
@@ -467,17 +513,21 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
       if (riderMixer) riderMixer.update(dt);
 
       const isAirMode =
-        currentAnim === 'Fly_Hover' ||
-        currentAnim === 'Fly_Forward' ||
-        currentAnim === 'Fly_Glide' ||
-        currentAnim === 'Takeoff';
+        currentAnim === 'Hover' ||
+        currentAnim === 'Fly' ||
+        currentAnim === 'Glide' ||
+        currentAnim === 'TakeOff';
       const targetAlt =
-        currentAnim === 'Takeoff' ? 1.05 : isAirMode ? 1.35 : 0.0;
+        currentAnim === 'TakeOff' ? 1.05 : isAirMode ? 1.35 : 0.0;
       airborneAlt = THREE.MathUtils.lerp(airborneAlt, targetAlt, Math.min(1, dt * 4.5));
 
       if (flightDemo) {
         demoTurnRate = THREE.MathUtils.lerp(demoTurnRate, 0, Math.min(1, dt * 5.0));
-        lionRig.root.rotation.y = demoYaw;
+        if (lionInst) {
+          lionInst.root.rotation.y = demoYaw;
+          lionInst.root.rotation.z = THREE.MathUtils.clamp(demoTurnRate * 0.16, -0.22, 0.22);
+          lionInst.root.rotation.x = THREE.MathUtils.clamp(demoPitch * 0.25, -0.18, 0.22);
+        }
         const behindDist = 7.4;
         camera.position.lerp(
           _targetPos.set(
@@ -493,21 +543,37 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
 
       if (currentAnim === 'Summon' || currentAnim === 'Dismiss') {
         portalTimer += dt;
+        const seatLift = lionInst ? lionInst.baseSeatLiftY : 0;
         const pose = evaluatePortalSequence(
           currentAnim === 'Summon' ? 'summon' : 'dismiss',
           portalTimer,
-          lionRig.seatLiftY,
+          seatLift,
           PORTAL_SIDE_OFFSET
         );
-        portal.group.position.set(PORTAL_SIDE_OFFSET, 0, 0);
+        portal.group.position.set(pose.portalOffsetX, 0, 0);
         portal.setState(pose.portalOpen, elapsed, 0xfbbf24);
 
-        lionRig.root.visible = pose.mountVisible;
-        lionRig.root.position.set(pose.mountOffsetX, pose.mountOffsetY, 0);
-        lionRig.root.scale.set(MOUNT_SCALE, MOUNT_SCALE * pose.mountScaleY, MOUNT_SCALE);
-        updateWingedLionAnimation(lionRig, currentAnim, dt, {
-          summonWingSpread: pose.mountSpreadWings,
-        });
+        if (lionInst) {
+          lionInst.root.visible = pose.mountVisible;
+          lionInst.root.position.set(pose.mountOffsetX, pose.mountOffsetY, 0);
+          lionInst.root.rotation.set(0, 0, 0);
+          lionInst.root.scale.set(
+            WINGED_LION_SCALE,
+            WINGED_LION_SCALE * pose.mountScaleY,
+            WINGED_LION_SCALE
+          );
+          if (currentAnim === 'Summon') {
+            if (portalTimer < 1.85) {
+              playWingedLionClip(lionInst, 'Summon_Portal', { fade: 0.1 });
+            } else {
+              playWingedLionClip(lionInst, 'Idle_Folded', { fade: 0.25 });
+            }
+          } else if (portalTimer >= 1.35 && !dismissLionPortalStarted) {
+            dismissLionPortalStarted = true;
+            playWingedLionClip(lionInst, 'Dismiss_Portal', { fade: 0.16, forceRestart: true });
+          }
+          lionInst.mixer.update(dt);
+        }
 
         if (riderRoot) {
           riderRoot.visible = true;
@@ -521,33 +587,43 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
           }
         }
 
-        shadowMesh.position.set(PORTAL_SIDE_OFFSET, 0.002, 0.05);
+        shadowMesh.position.set(pose.mountOffsetX, 0.002, 0.05);
+        shadowMesh.scale.setScalar(1);
         shadowMat.opacity = pose.mountVisible ? 0.45 : 0.16;
 
         if (pose.done) {
           portalTimer = 0;
-          if (currentAnim === 'Summon') playRiderClip('Idle_Weapon', false);
-          else playRiderClip('Dismount', true);
+          dismissLionPortalStarted = false;
+          activeRiderClip = '';
+          if (lionInst) {
+            applyLionClipForMode(currentAnim, true);
+          }
         }
       } else {
         portal.setState(0, elapsed);
-        lionRig.root.visible = true;
-        lionRig.root.position.set(0, airborneAlt, 0);
-        lionRig.root.scale.setScalar(MOUNT_SCALE);
-
-        updateWingedLionAnimation(lionRig, currentAnim, dt, {
-          turnRate: flightDemo ? demoTurnRate : 0,
-          pitchInput: flightDemo ? demoPitch : 0,
-        });
+        if (lionInst) {
+          const isRaw = currentAnim === 'Summon_Raw' || currentAnim === 'Dismiss_Raw';
+          lionInst.root.visible = true;
+          lionInst.root.position.set(0, isRaw ? 0 : airborneAlt, 0);
+          if (!flightDemo) lionInst.root.rotation.set(0, 0, 0);
+          lionInst.root.scale.setScalar(WINGED_LION_SCALE);
+          lionInst.mixer.update(dt);
+        }
 
         if (riderRoot) {
-          riderRoot.visible = currentShowRider;
-          const totalLift = airborneAlt + lionRig.seatLiftY + lionRig.riderBobY;
-          riderRoot.position.set(0, totalLift, 0);
+          const isRaw = currentAnim === 'Summon_Raw' || currentAnim === 'Dismiss_Raw';
+          riderRoot.visible = currentShowRider && !isRaw;
+          const seatLift = lionInst
+            ? computeWingedLionSeatOffsetY(lionInst, lionInst.baseSeatLiftY)
+            : 0;
+          const bodyPitch = lionInst ? computeWingedLionBodyPitchX(lionInst) : 0;
+          riderRoot.position.set(0, airborneAlt + seatLift, 0);
           riderRoot.rotation.set(
-            lionRig.riderPitchX * 0.65,
+            bodyPitch * 0.45 +
+              (currentAnim === 'TakeOff' ? 0.1 : 0) +
+              (flightDemo ? THREE.MathUtils.clamp(demoPitch * 0.25, -0.18, 0.22) : 0),
             flightDemo ? demoYaw : 0,
-            lionRig.riderRollZ * 0.65
+            flightDemo ? THREE.MathUtils.clamp(demoTurnRate * 0.16, -0.22, 0.22) : 0
           );
         }
 
@@ -599,7 +675,11 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
       renderer.domElement.removeEventListener('contextmenu', onCtx);
       controls.dispose();
       portal.dispose();
-      disposeWingedLionRig(lionRig);
+      if (lionInst) {
+        lionInst.mixer.stopAllAction();
+        scene.remove(lionInst.root);
+      }
+      if (riderMixer) riderMixer.stopAllAction();
       envTex.dispose();
       floorGeo.dispose();
       floorMat.dispose();
@@ -613,7 +693,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
     };
   }, []);
 
-  const handleAnim = (a: WingedLionAnimMode) => {
+  const handleAnim = (a: PreviewAnimId) => {
     setFreeFlightDemo(false);
     setActiveAnim(a);
     if (a === 'Summon' || a === 'Dismiss') {
@@ -637,50 +717,51 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
   const handleToggleFlightDemo = () => {
     const next = !freeFlightDemo;
     setFreeFlightDemo(next);
-    if (next) setActiveAnim('Fly_Forward');
+    if (next) setActiveAnim('Fly');
     apiRef.current?.setFlightDemo(next);
   };
 
-  const handleDownloadGlb = async () => {
-    if (exportingGlb) return;
-    setExportingGlb(true);
-    setStatusNote('Подготовка файла Winged_Lion.glb...');
-    try {
-      const { exportWingedLionGlb } = await import('./scene/exportWingedLion');
-      const bytes = await exportWingedLionGlb(activeAnim);
-      const mb = (bytes / (1024 * 1024)).toFixed(2);
-      setStatusNote(`Файл Winged_Lion.glb скачан (${mb} МБ)`);
-    } catch {
-      setStatusNote('Не удалось экспортировать .GLB — попробуйте ещё раз');
-    } finally {
-      setExportingGlb(false);
-    }
+  const handleDownloadGlb = () => {
+    const link = document.createElement('a');
+    link.href = WINGED_LION_GLB_URL;
+    link.download = 'Winged_Lion_animated.glb';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setStatusNote('Скачивание файла Winged_Lion_animated.glb');
   };
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#283242] text-stone-100 select-none">
       <div ref={mountRef} className="absolute inset-0 h-full w-full" />
 
-      {/* Minimal top-left title */}
+      {loadingLion && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="rounded-xl border border-amber-400/30 bg-[#111722]/90 px-4 py-2.5 text-sm text-amber-200 shadow-2xl">
+            Загрузка Winged_Lion_animated.glb...
+          </div>
+        </div>
+      )}
+
+      {/* Заголовок слева сверху */}
       <div className="pointer-events-none absolute top-3 left-3 max-w-[60vw]">
         <div className="rounded-xl border border-amber-400/25 bg-[#111722]/90 px-3.5 py-2 shadow-xl">
           <div className="text-sm font-semibold tracking-wide text-amber-300">
-            Крылатый лев (отдельная 3D-модель)
+            Крылатый лев (Winged_Lion_animated.glb)
           </div>
           <div className="text-[11px] text-stone-300">{statusNote}</div>
         </div>
       </div>
 
-      {/* Top-right navigation */}
+      {/* Навигация справа сверху */}
       <div className="absolute top-3 right-3 flex flex-wrap items-center justify-end gap-1.5">
         <button
           type="button"
           onClick={handleDownloadGlb}
-          disabled={exportingGlb}
-          className="flex items-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-60 cursor-pointer"
+          className="flex items-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30 cursor-pointer"
         >
           <Download className="h-3.5 w-3.5" />
-          {exportingGlb ? 'Экспорт...' : 'Скачать .GLB'}
+          Скачать .GLB
         </button>
         <button
           type="button"
@@ -725,8 +806,8 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
         )}
       </div>
 
-      {/* Collapsible bottom dock */}
-      <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-col items-center w-[min(980px,96vw)]">
+      {/* Сворачиваемая нижняя панель */}
+      <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-col items-center w-[min(1020px,96vw)]">
         <button
           type="button"
           onClick={() => setDockOpen((v) => !v)}
@@ -738,7 +819,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
 
         {dockOpen && (
           <div className="pointer-events-auto w-full rounded-2xl border border-amber-400/20 bg-[#111722]/94 px-3 py-2.5 shadow-2xl flex flex-col gap-2">
-            {/* Row 1: Ground / Air / Portal animations */}
+            {/* Ряд 1: Анимации земли / полёта / портала */}
             <div className="flex flex-wrap items-center gap-1">
               {ANIM_OPTIONS.map((a) => {
                 const active = activeAnim === a.id && !freeFlightDemo;
@@ -767,7 +848,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
               })}
             </div>
 
-            {/* Row 2: Camera presets + Rider + Mouse Flight Demo */}
+            {/* Ряд 2: Ракурсы камеры + Всадник + Тест полёта */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2">
               <div className="flex flex-wrap items-center gap-1">
                 {CAMERA_PRESETS.map((p) => (

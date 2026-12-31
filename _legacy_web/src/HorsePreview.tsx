@@ -640,7 +640,7 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({
           SEAT_LIFT,
           PORTAL_SIDE_OFFSET
         );
-        portal.group.position.set(PORTAL_SIDE_OFFSET, 0, 0);
+        portal.group.position.set(portalPose.portalOffsetX, 0, 0);
         portal.setState(
           portalPose.portalOpen,
           portalElapsed,
@@ -648,6 +648,7 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({
         );
         if (portalPose.done) {
           portalTimer = 0;
+          portalActiveRiderClip = '';
         }
       } else {
         portal.setState(0, portalElapsed);
@@ -745,7 +746,7 @@ export const HorsePreview: React.FC<HorsePreviewProps> = ({
         }
       });
 
-      shadowCenter.position.x = usingPortal ? PORTAL_SIDE_OFFSET : 0;
+      shadowCenter.position.x = usingPortal && portalPose ? portalPose.mountOffsetX : 0;
 
       if (cameraTransitionActive) {
         const k = isSoftwareGl ? 1.0 : 1 - Math.exp(-8 * dt);

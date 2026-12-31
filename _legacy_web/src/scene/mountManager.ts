@@ -12,12 +12,14 @@ import {
   PORTAL_SIDE_OFFSET,
 } from './mountPortal';
 import {
-  buildWingedLionRig,
-  disposeWingedLionRig,
-  updateWingedLionAnimation,
-  WingedLionAnimMode,
-  WingedLionRig,
-} from './wingedLionBuilder';
+  computeWingedLionBodyPitchX,
+  computeWingedLionSeatOffsetY,
+  instantiateWingedLion,
+  loadWingedLionTemplate,
+  playWingedLionClip,
+  WINGED_LION_SCALE,
+  WingedLionGlbInstance,
+} from './wingedLionGlb';
 import { MountId, MountPhase } from '../types/game';
 
 interface ActiveMountInstance {
@@ -26,14 +28,13 @@ interface ActiveMountInstance {
   mixer: THREE.AnimationMixer | null;
   actions: Map<string, THREE.AnimationAction>;
   activeClip: string;
-  wingRig: WingedLionRig | null;
+  lion: WingedLionGlbInstance | null;
 }
 
 interface ShowcaseEntry {
   id: MountId;
   root: THREE.Group;
   mixer: THREE.AnimationMixer | null;
-  wingRig: WingedLionRig | null;
   worldX: number;
   worldZ: number;
 }
@@ -50,8 +51,8 @@ const SHOWCASE_POSITIONS: { id: MountId; x: number; z: number }[] = [
 ];
 
 /**
- * Manages lazy-loaded mounts, the Sanctuary Stable Master & showcase samples,
- * unified right-side portal summon/dismiss choreography, and Winged Lion-Griffon flight state.
+ * Управляет отложенной загрузкой скакунов, Конюхом и витриной в Святилище,
+ * единой хореографией портала (призыв справа, сход влево) и полётом Winged_Lion_animated.glb.
  */
 export class MountManager {
   private parentGroup: THREE.Group;
@@ -62,8 +63,9 @@ export class MountManager {
   private portal: MountPortalHandle;
   private activeInstance: ActiveMountInstance | null = null;
   private loadingMount = false;
+  private pendingSelectMountId: MountId | null = null;
 
-  // Sanctuary Stable Master NPC post & showcase sample mounts
+  // Святилище: Конюх и выставочные маунты
   private stableGroup = new THREE.Group();
   private showcaseEntries: ShowcaseEntry[] = [];
   private showcaseBooted = false;
@@ -72,7 +74,7 @@ export class MountManager {
     mats: [],
   };
 
-  // Mount & flight state
+  // Состояние маунта и полёта
   public phase: MountPhase = 'none';
   public activeMountId: MountId | null = null;
   public ownedMounts: MountId[] = [];
@@ -89,6 +91,15 @@ export class MountManager {
   public riderPitchX = 0;
   public riderRollZ = 0;
   public elapsed = 0;
+
+  // Одноразовое смещение мировой позиции игрока при завершении summon/dismiss (без рывка/телепорта)
+  public pendingWorldShiftX = 0;
+  public pendingWorldShiftZ = 0;
+
+  // Таймеры переходных клипов нового крылатого льва
+  private lionTakeoffTimer = 0;
+  private lionLandTimer = 0;
+  private dismissLionPortalStarted = false;
 
   private onToast?: (msg: string) => void;
 
@@ -112,7 +123,7 @@ export class MountManager {
   private buildStableMasterMarker() {
     const sy = groundHeightAt(STABLE_NPC_POS.x, STABLE_NPC_POS.z);
 
-    // Pedestal ring beneath Stable Master (Конюх)
+    // Кольцо под Конюхом
     const ringGeo = new THREE.RingGeometry(0.95, 1.25, 24);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
@@ -126,7 +137,7 @@ export class MountManager {
     ring.position.set(STABLE_NPC_POS.x, sy + 0.08, STABLE_NPC_POS.z);
     this.stableGroup.add(ring);
 
-    // Stylized Stable Master figure (composite low-poly silhouette: cloak, torso, head, lantern staff)
+    // Фигура Конюха
     const npc = new THREE.Group();
     npc.position.set(STABLE_NPC_POS.x, sy, STABLE_NPC_POS.z);
     npc.rotation.y = Math.atan2(0 - STABLE_NPC_POS.x, 0 - STABLE_NPC_POS.z);
@@ -190,7 +201,7 @@ export class MountManager {
     lamp.position.set(0.38, 1.98, 0.22);
     npc.add(lamp);
 
-    // Floating golden diamond marker above Конюх
+    // Золотой маркер над Конюхом
     const marker = new THREE.Mesh(lampGeo, goldMat);
     marker.position.y = 2.65;
     marker.scale.set(1.2, 1.8, 1.2);
@@ -199,7 +210,7 @@ export class MountManager {
 
     this.stableGroup.add(npc);
 
-    // Wooden hitching rail behind the 3 showcase mounts
+    // Коновязь позади 3 выставочных маунтов
     const railY = groundHeightAt(2.4, -28.4);
     for (const px of [-2.2, 2.4, 7.0]) {
       const post = new THREE.Mesh(postGeo, leatherMat);
@@ -223,8 +234,7 @@ export class MountManager {
   }
 
   /**
-   * Lazily spawns the 3 live showcase mounts beside the Stable Master in the Sanctuary
-   * without blocking initial game boot on mobile!
+   * Отложенная загрузка витрины из 3 маунтов рядом с Конюхом в Святилище.
    */
   public ensureShowcaseLoaded() {
     if (this.showcaseBooted) return;
@@ -235,39 +245,46 @@ export class MountManager {
         .then((inst) => {
           const gy = groundHeightAt(item.x, item.z);
           inst.root.position.set(item.x, gy, item.z);
-          inst.root.scale.setScalar(MOUNT_SCALE);
-          inst.root.rotation.y = Math.atan2(0 - item.x, 4 - item.z) * 0.35; // face gently toward plaza
-          const idleAct = inst.actions.get('Idle');
-          if (idleAct) {
-            idleAct.setLoop(THREE.LoopRepeat, Infinity);
-            idleAct.play();
+          inst.root.scale.setScalar(inst.lion ? WINGED_LION_SCALE : MOUNT_SCALE);
+          inst.root.rotation.y = Math.atan2(0 - item.x, 4 - item.z) * 0.35;
+          if (inst.lion) {
+            playWingedLionClip(inst.lion, 'Idle', { fade: 0 });
+          } else {
+            const idleAct = inst.actions.get('Idle');
+            if (idleAct) {
+              idleAct.setLoop(THREE.LoopRepeat, Infinity);
+              idleAct.play();
+            }
           }
           this.stableGroup.add(inst.root);
           this.showcaseEntries.push({
             id: item.id,
             root: inst.root,
             mixer: inst.mixer,
-            wingRig: inst.wingRig,
             worldX: item.x,
             worldZ: item.z,
           });
         })
         .catch(() => {
-          // Non-fatal on slow mobile connections
+          // Не фатально при медленном соединении
         });
     }
   }
 
   private async createMountInstance(id: MountId): Promise<ActiveMountInstance> {
     if (id === 'winged_lion') {
-      const wingRig = buildWingedLionRig(this.isLowPower);
+      const tpl = await loadWingedLionTemplate(this.loader);
+      const lion = instantiateWingedLion(tpl, {
+        castShadow: !this.isLowPower,
+        receiveShadow: !this.isLowPower,
+      });
       return {
         id,
-        root: wingRig.root,
-        mixer: null,
-        actions: new Map(),
+        root: lion.root,
+        mixer: lion.mixer,
+        actions: lion.actions,
         activeClip: '',
-        wingRig,
+        lion,
       };
     }
 
@@ -275,7 +292,7 @@ export class MountManager {
     const base = await this.loadBaseGltf(url);
     const cloned = SkeletonUtils.clone(base.scene) as THREE.Group;
 
-    // Hide embedded center SummonRift so our shared right-side portal owns the visual
+    // Скрываем встроенный центральный SummonRift, чтобы общий портал справа/под маунтом управлял эффектом
     cloned.traverse((obj) => {
       if (obj.name && obj.name.toLowerCase().includes('summonrift')) {
         obj.visible = false;
@@ -316,7 +333,7 @@ export class MountManager {
       mixer,
       actions,
       activeClip: '',
-      wingRig: null,
+      lion: null,
     };
   }
 
@@ -331,6 +348,20 @@ export class MountManager {
     return MOUNT_CATALOG.find((m) => m.id === this.activeMountId) ?? null;
   }
 
+  public requestSelectMount(id: MountId) {
+    if (!this.ownedMounts.includes(id)) return;
+    if (this.phase === 'mounted' && this.activeMountId !== id) {
+      this.pendingSelectMountId = id;
+      this.startDismiss();
+      return;
+    }
+    if (this.phase === 'summoning' || this.phase === 'dismissing') {
+      this.pendingSelectMountId = id;
+      return;
+    }
+    this.activeMountId = id;
+  }
+
   public toggleSummonOrDismiss(requestedId?: MountId) {
     if (this.phase === 'summoning' || this.phase === 'dismissing' || this.loadingMount) {
       return;
@@ -342,10 +373,23 @@ export class MountManager {
     }
 
     if (this.phase === 'mounted') {
+      if (requestedId && requestedId !== this.activeMountId) {
+        this.pendingSelectMountId = requestedId;
+      }
       this.startDismiss();
     } else {
       this.activeMountId = targetId;
       this.startSummon(targetId);
+    }
+  }
+
+  public beginFlight() {
+    if (this.phase !== 'mounted' || this.activeMountId !== 'winged_lion') return;
+    if (!this.isFlying) {
+      this.isFlying = true;
+      this.flightAltitude = Math.max(0.85, this.flightAltitude);
+      this.lionTakeoffTimer = 1.05;
+      this.lionLandTimer = 0;
     }
   }
 
@@ -358,13 +402,24 @@ export class MountManager {
         this.parentGroup.add(this.activeInstance.root);
       }
       this.activeInstance.root.visible = false;
-      this.playInstanceClip(this.activeInstance, 'Idle');
+      if (this.activeInstance.lion) {
+        playWingedLionClip(this.activeInstance.lion, 'Summon_Portal', {
+          speed: 1.0,
+          fade: 0,
+          forceRestart: true,
+        });
+      } else {
+        this.playInstanceClip(this.activeInstance, 'Idle');
+      }
       this.phase = 'summoning';
       this.portalSeqTimer = 0;
       this.isFlying = false;
       this.flightAltitude = 0;
       this.flightPitch = 0;
       this.flightTurnRate = 0;
+      this.lionTakeoffTimer = 0;
+      this.lionLandTimer = 0;
+      this.dismissLionPortalStarted = false;
       this.onToast?.(`Призыв: ${this.getActiveSpec()?.name ?? ''} (портал справа)`);
     } catch {
       this.onToast?.('Не удалось загрузить модель маунта.');
@@ -375,16 +430,27 @@ export class MountManager {
 
   public startDismiss() {
     if (this.phase !== 'mounted') return;
-    // If airborne, bring gently down to ground first before stepping off
     this.isFlying = false;
     this.flightAltitude = 0;
     this.flightPitch = 0;
     this.flightTurnRate = 0;
+    this.lionTakeoffTimer = 0;
+    this.lionLandTimer = 0;
+    this.dismissLionPortalStarted = false;
     this.phase = 'dismissing';
     this.portalSeqTimer = 0;
     if (this.activeInstance) {
-      this.playInstanceClip(this.activeInstance, 'Idle');
+      if (this.activeInstance.lion) {
+        // Крылья сложены, пока некромант безопасно спешивается влево
+        playWingedLionClip(this.activeInstance.lion, 'Idle_Folded', {
+          speed: 1.0,
+          fade: 0.15,
+        });
+      } else {
+        this.playInstanceClip(this.activeInstance, 'Idle');
+      }
     }
+    this.onToast?.('Некромант спешивается влево, затем маунт уходит в портал');
   }
 
   public forceReset() {
@@ -394,6 +460,11 @@ export class MountManager {
     this.flightPitch = 0;
     this.flightTurnRate = 0;
     this.portalSeqTimer = 0;
+    this.lionTakeoffTimer = 0;
+    this.lionLandTimer = 0;
+    this.dismissLionPortalStarted = false;
+    this.pendingWorldShiftX = 0;
+    this.pendingWorldShiftZ = 0;
     this.currentRiderClipOverride = null;
     this.riderLocalOffsetX = 0;
     this.riderLocalOffsetY = 0;
@@ -405,7 +476,23 @@ export class MountManager {
     }
   }
 
+  public consumeWorldShift(out: { x: number; z: number }): boolean {
+    if (this.pendingWorldShiftX === 0 && this.pendingWorldShiftZ === 0) {
+      return false;
+    }
+    out.x = this.pendingWorldShiftX;
+    out.z = this.pendingWorldShiftZ;
+    this.pendingWorldShiftX = 0;
+    this.pendingWorldShiftZ = 0;
+    return true;
+  }
+
   private playInstanceClip(inst: ActiveMountInstance, name: string, speed = 1.0) {
+    if (inst.lion) {
+      playWingedLionClip(inst.lion, name, { speed });
+      inst.activeClip = inst.lion.activeClip;
+      return;
+    }
     const act = inst.actions.get(name);
     if (!act) return;
     if (inst.activeClip !== name) {
@@ -434,15 +521,12 @@ export class MountManager {
   ) {
     this.elapsed += dt;
 
-    // Showcase idle updates only when player is near Sanctuary (zero cost far out on island!)
+    // Витрина в Святилище обновляется только рядом с городом
     const showStable = Math.hypot(playerX, playerZ) < 62;
     this.stableGroup.visible = showStable;
     if (showStable) {
       for (const s of this.showcaseEntries) {
         if (s.mixer) s.mixer.update(dt);
-        if (s.wingRig) {
-          updateWingedLionAnimation(s.wingRig, 'Idle', dt);
-        }
       }
     }
 
@@ -456,11 +540,9 @@ export class MountManager {
 
     const pCos = Math.cos(playerYaw);
     const pSin = Math.sin(playerYaw);
-    // Rider's local +X is LEFT (pCos, 0, -pSin), so local -X is RIGHT (-pCos, 0, +pSin).
-    const rightDirX = -pCos;
-    const rightDirZ = pSin;
-    const portalWorldX = playerX + rightDirX * Math.abs(PORTAL_SIDE_OFFSET);
-    const portalWorldZ = playerZ + rightDirZ * Math.abs(PORTAL_SIDE_OFFSET);
+    // В локальной +Z-forward системе Three.js: +X = СЛЕВА (pCos, 0, -pSin), -X = СПРАВА (-pCos, 0, pSin).
+    const leftDirX = pCos;
+    const leftDirZ = -pSin;
     const portalTint =
       this.activeMountId === 'winged_lion'
         ? 0xfbbf24
@@ -468,7 +550,7 @@ export class MountManager {
           ? 0xa855f7
           : 0x38bdf8;
 
-    const seatLift = inst?.wingRig ? inst.wingRig.seatLiftY : MOUNT_SEAT_LIFT;
+    const seatLift = inst?.lion ? inst.lion.baseSeatLiftY : MOUNT_SEAT_LIFT;
 
     if (this.phase === 'summoning' && inst) {
       this.portalSeqTimer += dt;
@@ -478,25 +560,39 @@ export class MountManager {
         seatLift,
         PORTAL_SIDE_OFFSET
       );
-      this.portal.group.position.set(portalWorldX, playerGroundY, portalWorldZ);
+
+      // Преобразуем локальные смещения X (вправо = -X) в мировые координаты
+      const portalWX = playerX + leftDirX * pose.portalOffsetX;
+      const portalWZ = playerZ + leftDirZ * pose.portalOffsetX;
+      const mountWX = playerX + leftDirX * pose.mountOffsetX;
+      const mountWZ = playerZ + leftDirZ * pose.mountOffsetX;
+
+      this.portal.group.position.set(portalWX, playerGroundY, portalWZ);
       this.portal.setState(pose.portalOpen, this.elapsed, portalTint);
 
+      const baseScale = inst.lion ? WINGED_LION_SCALE : MOUNT_SCALE;
       inst.root.visible = pose.mountVisible;
-      inst.root.position.set(portalWorldX, playerGroundY + pose.mountOffsetY, portalWorldZ);
+      inst.root.position.set(mountWX, playerGroundY + pose.mountOffsetY, mountWZ);
       inst.root.rotation.set(0, playerYaw, 0);
-      inst.root.scale.set(MOUNT_SCALE, MOUNT_SCALE * pose.mountScaleY, MOUNT_SCALE);
-      if (inst.mixer) inst.mixer.update(dt);
-      if (inst.wingRig) {
-        updateWingedLionAnimation(inst.wingRig, 'Summon', dt, {
-          summonWingSpread: pose.mountSpreadWings,
-        });
+      inst.root.scale.set(baseScale, baseScale * pose.mountScaleY, baseScale);
+      if (inst.lion) {
+        if (this.portalSeqTimer < 1.85) {
+          playWingedLionClip(inst.lion, 'Summon_Portal', { speed: 1.0, fade: 0.1 });
+        } else {
+          // После выхода из портала крылья аккуратно складываются, пока некромант садится в седло
+          playWingedLionClip(inst.lion, 'Idle_Folded', { speed: 1.0, fade: 0.25 });
+        }
       }
+      if (inst.mixer) inst.mixer.update(dt);
 
       this.riderLocalOffsetX = pose.riderOffsetX;
       this.riderLocalOffsetY = pose.riderOffsetY;
       this.currentRiderClipOverride = pose.riderClip;
 
       if (pose.done) {
+        // Сдвигаем корень игрока туда, где он уже сидит в седле справа — ZERO телепорт!
+        this.pendingWorldShiftX += leftDirX * pose.finishLocalShiftX;
+        this.pendingWorldShiftZ += leftDirZ * pose.finishLocalShiftX;
         this.phase = 'mounted';
         this.portal.setState(0, this.elapsed);
         this.riderLocalOffsetX = 0;
@@ -514,29 +610,51 @@ export class MountManager {
         seatLift,
         PORTAL_SIDE_OFFSET
       );
-      this.portal.group.position.set(portalWorldX, playerGroundY, portalWorldZ);
+
+      const portalWX = playerX + leftDirX * pose.portalOffsetX;
+      const portalWZ = playerZ + leftDirZ * pose.portalOffsetX;
+      const mountWX = playerX + leftDirX * pose.mountOffsetX;
+      const mountWZ = playerZ + leftDirZ * pose.mountOffsetX;
+
+      this.portal.group.position.set(portalWX, playerGroundY, portalWZ);
       this.portal.setState(pose.portalOpen, this.elapsed, portalTint);
 
+      const baseScale = inst.lion ? WINGED_LION_SCALE : MOUNT_SCALE;
       inst.root.visible = pose.mountVisible;
-      inst.root.position.set(portalWorldX, playerGroundY + pose.mountOffsetY, portalWorldZ);
+      inst.root.position.set(mountWX, playerGroundY + pose.mountOffsetY, mountWZ);
       inst.root.rotation.set(0, playerYaw, 0);
-      inst.root.scale.set(MOUNT_SCALE, MOUNT_SCALE * pose.mountScaleY, MOUNT_SCALE);
-      if (inst.mixer) inst.mixer.update(dt);
-      if (inst.wingRig) {
-        updateWingedLionAnimation(inst.wingRig, 'Dismiss', dt);
+      inst.root.scale.set(baseScale, baseScale * pose.mountScaleY, baseScale);
+      if (inst.lion) {
+        if (this.portalSeqTimer >= 1.35 && !this.dismissLionPortalStarted) {
+          this.dismissLionPortalStarted = true;
+          playWingedLionClip(inst.lion, 'Dismiss_Portal', {
+            speed: 1.0,
+            fade: 0.16,
+            forceRestart: true,
+          });
+        }
       }
+      if (inst.mixer) inst.mixer.update(dt);
 
       this.riderLocalOffsetX = pose.riderOffsetX;
       this.riderLocalOffsetY = pose.riderOffsetY;
       this.currentRiderClipOverride = pose.riderClip;
 
       if (pose.done) {
+        // Сдвигаем корень игрока туда, где он уже стоит слева от портала — ZERO телепорт!
+        this.pendingWorldShiftX += leftDirX * pose.finishLocalShiftX;
+        this.pendingWorldShiftZ += leftDirZ * pose.finishLocalShiftX;
         this.phase = 'none';
+        this.dismissLionPortalStarted = false;
         this.portal.setState(0, this.elapsed);
         inst.root.visible = false;
         this.riderLocalOffsetX = 0;
         this.riderLocalOffsetY = 0;
         this.currentRiderClipOverride = null;
+        if (this.pendingSelectMountId) {
+          this.activeMountId = this.pendingSelectMountId;
+          this.pendingSelectMountId = null;
+        }
       }
       return;
     }
@@ -546,7 +664,6 @@ export class MountManager {
     if (this.phase === 'mounted' && inst) {
       const canFly = this.activeMountId === 'winged_lion';
       if (canFly && this.isFlying) {
-        // Apply 3D flying altitude
         this.flightAltitude = Math.max(
           0,
           Math.min(68, this.flightAltitude + climbInput * 10.5 * dt)
@@ -554,64 +671,101 @@ export class MountManager {
         if (this.flightAltitude <= 0.08 && climbInput <= 0) {
           this.flightAltitude = 0;
           this.isFlying = false;
+          this.lionTakeoffTimer = 0;
+          this.lionLandTimer = 1.0;
         }
       }
+
+      if (this.lionTakeoffTimer > 0) this.lionTakeoffTimer = Math.max(0, this.lionTakeoffTimer - dt);
+      if (this.lionLandTimer > 0) this.lionLandTimer = Math.max(0, this.lionLandTimer - dt);
 
       const mountWorldY = playerGroundY + this.flightAltitude;
       inst.root.visible = true;
       inst.root.position.set(playerX, mountWorldY, playerZ);
       inst.root.rotation.set(0, playerYaw, 0);
-      inst.root.scale.setScalar(MOUNT_SCALE);
+      inst.root.scale.setScalar(inst.lion ? WINGED_LION_SCALE : MOUNT_SCALE);
 
-      let horseClip = 'Idle';
+      let clipName = 'Idle';
       let riderClip = 'Mounted_Idle';
-      let wingMode: WingedLionAnimMode = 'Idle';
+      let clipSpeed = isSprinting ? 1.18 : 1.0;
 
-      if (canFly && this.isFlying) {
-        horseClip = 'Idle';
-        if (isMoving) {
-          wingMode = mousePitch > 0.2 ? 'Fly_Glide' : 'Fly_Forward';
-          riderClip = 'Mounted_Gallop';
-        } else {
-          wingMode = 'Fly_Hover';
+      if (inst.lion) {
+        if (canFly && this.isFlying) {
+          if (this.lionTakeoffTimer > 0) {
+            clipName = 'TakeOff';
+            riderClip = 'Mounted_Idle';
+            clipSpeed = 1.15;
+          } else if (isMoving) {
+            const gliding = mousePitch > 0.16;
+            this.isGliding = gliding;
+            clipName = gliding ? 'Glide' : 'Fly';
+            riderClip = gliding ? 'Mounted_Idle' : 'Mounted_Gallop';
+            clipSpeed = gliding ? 1.0 : isSprinting ? 1.25 : 1.05;
+          } else {
+            clipName = 'Hover';
+            riderClip = 'Mounted_Idle';
+            clipSpeed = 1.0;
+          }
+        } else if (this.lionLandTimer > 0) {
+          clipName = 'Land';
           riderClip = 'Mounted_Idle';
+          clipSpeed = 1.25;
+        } else if (isAirborneJump) {
+          clipName = 'TakeOff';
+          riderClip = 'Mounted_Idle';
+          clipSpeed = 1.15;
+        } else if (isMoving && isSprinting) {
+          clipName = 'Run';
+          riderClip = 'Mounted_Gallop';
+          clipSpeed = 1.12;
+        } else if (isMoving) {
+          clipName = 'Walk';
+          riderClip = 'Mounted_Walk';
+          clipSpeed = 1.0;
+        } else {
+          clipName = 'Idle_Folded';
+          riderClip = 'Mounted_Idle';
+          clipSpeed = 1.0;
         }
-      } else if (isAirborneJump) {
-        horseClip = 'Jump';
-        riderClip = 'Mounted_Jump';
-        wingMode = 'Jump';
-      } else if (isMoving && isSprinting) {
-        horseClip = 'Gallop';
-        riderClip = 'Mounted_Gallop';
-        wingMode = 'Gallop';
-      } else if (isMoving) {
-        horseClip = 'Walk';
-        riderClip = 'Mounted_Walk';
-        wingMode = 'Walk';
+      } else {
+        if (isAirborneJump) {
+          clipName = 'Jump';
+          riderClip = 'Mounted_Jump';
+        } else if (isMoving && isSprinting) {
+          clipName = 'Gallop';
+          riderClip = 'Mounted_Gallop';
+        } else if (isMoving) {
+          clipName = 'Walk';
+          riderClip = 'Mounted_Walk';
+        }
       }
 
-      this.playInstanceClip(inst, horseClip, isSprinting ? 1.18 : 1.0);
+      this.playInstanceClip(inst, clipName, clipSpeed);
       if (inst.mixer) inst.mixer.update(dt);
 
-      let bobY = 0;
-      if (inst.wingRig) {
+      let liveSeatLift = seatLift;
+      if (inst.lion) {
         this.flightTurnRate = THREE.MathUtils.lerp(
           this.flightTurnRate,
           turnRate,
           Math.min(1, dt * 7)
         );
-        updateWingedLionAnimation(inst.wingRig, wingMode, dt, {
-          turnRate: this.flightTurnRate,
-          pitchInput: this.isFlying ? mousePitch : 0,
-        });
-        bobY = inst.wingRig.riderBobY;
-        this.riderPitchX = inst.wingRig.riderPitchX * 0.72;
-        this.riderRollZ = inst.wingRig.riderRollZ * 0.68;
-        this.isGliding = inst.wingRig.isGliding;
+        liveSeatLift = computeWingedLionSeatOffsetY(inst.lion, seatLift);
+        const bodyPitch = computeWingedLionBodyPitchX(inst.lion);
+        this.riderPitchX =
+          bodyPitch * 0.45 +
+          (clipName === 'TakeOff' ? 0.1 : 0) +
+          (this.isFlying && isMoving ? THREE.MathUtils.clamp(mousePitch * 0.25, -0.18, 0.18) : 0);
+        this.riderRollZ = this.isFlying ? THREE.MathUtils.clamp(this.flightTurnRate * 0.16, -0.22, 0.22) : 0;
+        // Лёгкий крен крылатого льва на поворотах в полёте
+        if (this.isFlying) {
+          inst.root.rotation.z = this.riderRollZ;
+          inst.root.rotation.x = this.isGliding ? THREE.MathUtils.clamp(mousePitch * 0.28, -0.15, 0.28) : 0;
+        }
       }
 
       this.riderLocalOffsetX = 0;
-      this.riderLocalOffsetY = seatLift + this.flightAltitude + bobY;
+      this.riderLocalOffsetY = liveSeatLift + this.flightAltitude;
       this.currentRiderClipOverride = riderClip;
     }
   }
@@ -619,9 +773,7 @@ export class MountManager {
   private disposeActiveInstance() {
     if (!this.activeInstance) return;
     this.parentGroup.remove(this.activeInstance.root);
-    if (this.activeInstance.wingRig) {
-      disposeWingedLionRig(this.activeInstance.wingRig);
-    }
+    this.activeInstance.mixer?.stopAllAction();
     this.activeInstance = null;
   }
 
@@ -631,7 +783,7 @@ export class MountManager {
     this.parentGroup.remove(this.portal.group);
     for (const s of this.showcaseEntries) {
       this.stableGroup.remove(s.root);
-      if (s.wingRig) disposeWingedLionRig(s.wingRig);
+      s.mixer?.stopAllAction();
     }
     this.showcaseEntries = [];
     this.showcaseDisposables.geos.forEach((g) => g.dispose());
