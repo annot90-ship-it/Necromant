@@ -797,7 +797,7 @@ export class MountManager {
             riderClip = 'Mounted_Idle';
             clipSpeed = 1.15;
           } else if (isMoving) {
-            const gliding = mousePitch > 0.16;
+            const gliding = mousePitch < -0.18;
             this.isGliding = gliding;
             clipName = gliding ? 'Glide' : 'Fly';
             riderClip = gliding ? 'Mounted_Idle' : 'Mounted_Gallop';
@@ -850,19 +850,28 @@ export class MountManager {
         this.flightTurnRate = THREE.MathUtils.lerp(
           this.flightTurnRate,
           turnRate,
-          Math.min(1, dt * 7)
+          Math.min(1, dt * 8)
         );
         liveSeatLift = computeWingedLionSeatOffsetY(inst.lion, seatLift);
         const bodyPitch = computeWingedLionBodyPitchX(inst.lion);
+        // mousePitch = flightPitch: > 0 вверх (нос льва вверх = -X в Three.js), < 0 вниз (пике = +X).
+        const targetLionPitchX =
+          this.isFlying && isMoving
+            ? THREE.MathUtils.clamp(-mousePitch * 0.72, -0.58, 0.58)
+            : this.isFlying
+              ? THREE.MathUtils.clamp(-mousePitch * 0.25, -0.18, 0.18)
+              : 0;
         this.riderPitchX =
           bodyPitch * 0.45 +
           (clipName === 'TakeOff' ? 0.1 : 0) +
-          (this.isFlying && isMoving ? THREE.MathUtils.clamp(mousePitch * 0.25, -0.18, 0.18) : 0);
-        this.riderRollZ = this.isFlying ? THREE.MathUtils.clamp(this.flightTurnRate * 0.16, -0.22, 0.22) : 0;
-        // Лёгкий крен крылатого льва на поворотах в полёте
+          targetLionPitchX * 0.6;
+        this.riderRollZ = this.isFlying
+          ? THREE.MathUtils.clamp(this.flightTurnRate * 0.24, -0.34, 0.34)
+          : 0;
+        // Полноценный 3D-наклон и крен крылатого льва в полёте (подъём, пике, повороты)
         if (this.isFlying) {
           inst.root.rotation.z = this.riderRollZ;
-          inst.root.rotation.x = this.isGliding ? THREE.MathUtils.clamp(mousePitch * 0.28, -0.15, 0.28) : 0;
+          inst.root.rotation.x = targetLionPitchX;
         }
       }
 

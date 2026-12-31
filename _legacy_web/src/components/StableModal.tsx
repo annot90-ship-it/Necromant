@@ -160,8 +160,8 @@ export const StableModal: React.FC<StableModalProps> = ({
         {/* Footer tip */}
         <div className="border-t border-white/10 bg-[#0d1424] px-4 py-2 text-[11px] text-stone-300">
           Управление: <span className="text-amber-300 font-semibold">V</span> — призвать/убрать (портал справа) ·{' '}
-          <span className="text-sky-300 font-semibold">Пробел</span> — взлёт/набор высоты на грифоне ·{' '}
-          <span className="text-sky-300 font-semibold">X</span> — снижение ·{' '}
+          <span className="text-sky-300 font-semibold">Пробел</span> — взлёт/набор высоты ·{' '}
+          <span className="text-sky-300 font-semibold">Ctrl / C</span> — снижение ·{' '}
           <span className="text-sky-300 font-semibold">ПКМ + W</span> — полёт по направлению мыши.
         </div>
       </div>

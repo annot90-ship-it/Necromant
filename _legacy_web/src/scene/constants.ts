@@ -832,7 +832,7 @@ export const MOUNT_CATALOG: import('../types/game').MountCatalogEntry[] = [
     canFly: true,
     speedMult: 1.82,
     flySpeedMult: 2.38,
-    description: 'Анимированный крылатый лев (Winged_Lion_animated.glb): портал справа, сход влево, Пробел — взлёт, X — снижение.',
+    description: 'Анимированный крылатый лев: Пробел — взлёт/вверх, ПКМ + мышь + W/Shift — свободный 3D-полёт, Ctrl/C — снижение.',
     accentHex: '#fbbf24',
   },
 ];

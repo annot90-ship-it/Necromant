@@ -479,6 +479,7 @@ export class GameEngine {
   private keys: Record<string, boolean> = {};
   private camOrbitYaw = 0;
   private camOrbitPitch = 0.28;
+  private flightPitch = 0; // + = набор высоты, - = пике вниз (как в WoW)
   private camDistance = 13.5;
   private isRotatingCamera = false;
   private activePointerId: number | null = null;
@@ -1946,8 +1947,15 @@ export class GameEngine {
     this.spellCooldown = 0.65;
     this.abilityCooldowns['blue_skull'] = 0.65;
     this.player.actionLockTimer = 0.42;
-    this.playAllyClip(this.player, 'Spell1', true, 1.45);
+    if (this.mountManager.phase === 'none') {
+      this.playAllyClip(this.player, 'Spell1', true, 1.45);
+    }
     soundSynth.playSkullCast();
+
+    const keepFlightHeading =
+      this.mountManager.phase === 'mounted' &&
+      this.mountManager.isFlying &&
+      (this.keys['KeyW'] || this.keys['ArrowUp'] || this.keys['KeyS'] || this.keys['ArrowDown'] || this.keys['KeyA'] || this.keys['ArrowLeft'] || this.keys['KeyD'] || this.keys['ArrowRight']);
 
     const selectedEnemy =
       this.selectedTargetKind === 'enemy' && this.selectedTargetId
@@ -1969,10 +1977,12 @@ export class GameEngine {
         this.selectedTargetId = targetMob.id;
         this.selectedTargetKind = 'enemy';
       }
-      const dx = targetMob.root.position.x - this.player.root.position.x;
-      const dz = targetMob.root.position.z - this.player.root.position.z;
-      this.player.yaw = Math.atan2(dx, dz);
-      this.player.root.rotation.y = this.player.yaw;
+      if (!keepFlightHeading) {
+        const dx = targetMob.root.position.x - this.player.root.position.x;
+        const dz = targetMob.root.position.z - this.player.root.position.z;
+        this.player.yaw = Math.atan2(dx, dz);
+        this.player.root.rotation.y = this.player.yaw;
+      }
       this.fireProjectile(
         'skull',
         this.player.root.position,
@@ -2013,7 +2023,9 @@ export class GameEngine {
 
     this.abilityCooldowns['staff_strike'] = 0.9;
     this.player.actionLockTimer = 0.42;
-    this.playAllyClip(this.player, 'Staff_Attack', true, 1.25);
+    if (this.mountManager.phase === 'none') {
+      this.playAllyClip(this.player, 'Staff_Attack', true, 1.25);
+    }
     soundSynth.playStrike();
 
     const px = this.player.root.position.x;
@@ -2036,7 +2048,9 @@ export class GameEngine {
     this.summonCooldown = 3.0;
     this.abilityCooldowns['summon_squad'] = 3.0;
     this.player.actionLockTimer = 0.45;
-    this.playAllyClip(this.player, 'Spell1', true, 1.15);
+    if (this.mountManager.phase === 'none') {
+      this.playAllyClip(this.player, 'Spell1', true, 1.15);
+    }
     this.summonSquadInternal(true, true);
     this.emitArenaHud();
   }
@@ -2121,7 +2135,9 @@ export class GameEngine {
     }
     this.abilityCooldowns[abilityId] = cooldownSec;
     this.player.actionLockTimer = 0.38;
-    this.playAllyClip(this.player, 'Spell1', true, 1.25);
+    if (this.mountManager.phase === 'none') {
+      this.playAllyClip(this.player, 'Spell1', true, 1.25);
+    }
     soundSynth.playSummon();
     this.emitArenaHud();
   }
@@ -2152,8 +2168,15 @@ export class GameEngine {
         this.playerMana -= cost;
         this.abilityCooldowns['wand_shot'] = 0.4;
         this.player.actionLockTimer = 0.28;
-        this.playAllyClip(this.player, 'Spell1', true, 1.65);
+        if (this.mountManager.phase === 'none') {
+          this.playAllyClip(this.player, 'Spell1', true, 1.65);
+        }
         soundSynth.playWandShot();
+
+        const keepFlightHeading =
+          this.mountManager.phase === 'mounted' &&
+          this.mountManager.isFlying &&
+          (this.keys['KeyW'] || this.keys['ArrowUp'] || this.keys['KeyS'] || this.keys['ArrowDown'] || this.keys['KeyA'] || this.keys['ArrowLeft'] || this.keys['KeyD'] || this.keys['ArrowRight']);
 
         const selectedEnemy =
           this.selectedTargetKind === 'enemy' && this.selectedTargetId
@@ -2176,10 +2199,12 @@ export class GameEngine {
             this.selectedTargetId = targetMob.id;
             this.selectedTargetKind = 'enemy';
           }
-          const dx = targetMob.root.position.x - this.player.root.position.x;
-          const dz = targetMob.root.position.z - this.player.root.position.z;
-          this.player.yaw = Math.atan2(dx, dz);
-          this.player.root.rotation.y = this.player.yaw;
+          if (!keepFlightHeading) {
+            const dx = targetMob.root.position.x - this.player.root.position.x;
+            const dz = targetMob.root.position.z - this.player.root.position.z;
+            this.player.yaw = Math.atan2(dx, dz);
+            this.player.root.rotation.y = this.player.yaw;
+          }
           this.fireProjectile(
             'wand',
             this.player.root.position,
@@ -2298,7 +2323,9 @@ export class GameEngine {
         this.playerMana -= cost;
         this.abilityCooldowns['soul_nova'] = 10.0;
         this.player.actionLockTimer = 0.42;
-        this.playAllyClip(this.player, 'Spell1', true, 1.35);
+        if (this.mountManager.phase === 'none') {
+          this.playAllyClip(this.player, 'Spell1', true, 1.35);
+        }
         soundSynth.playSkullCast();
         const px = this.player.root.position.x;
         const pz = this.player.root.position.z;
@@ -3072,6 +3099,30 @@ export class GameEngine {
           this.keys['ShiftLeft'] || this.keys['ShiftRight'] ? 1.35 : 1.0;
         const isMoving = ix !== 0 || iz !== 0;
 
+        // Свободный 3D-полёт как в WoW: ПКМ + мышь задают курс и тангаж, W/Shift летят точно по взгляду!
+        const shieldBoost = this.boneShieldTimer > 0 ? 1.18 : 1.0;
+        const mountSpeedMult = isMounted && mountSpec
+          ? isFlying
+            ? mountSpec.flySpeedMult
+            : mountSpec.speedMult
+          : 1.0;
+        const moveSpeed = player.speed * sprint * shieldBoost * mountSpeedMult;
+
+        if (!isFlying) {
+          this.flightPitch = 0;
+          if (this.camOrbitPitch < 0.06) {
+            this.camOrbitPitch = THREE.MathUtils.lerp(this.camOrbitPitch, 0.22, Math.min(1, dt * 8));
+          }
+        } else if (this.isRotatingCamera) {
+          // Удерживая ПКМ, плавно управляем тангажом вверх/вниз (0.28 = горизонт)
+          const targetPitch = THREE.MathUtils.clamp(0.28 - this.camOrbitPitch, -0.78, 0.78);
+          this.flightPitch = THREE.MathUtils.lerp(this.flightPitch, targetPitch, Math.min(1, dt * 14));
+          // При повороте ПКМ на месте (зависание) лев тоже поворачивается лицом по курсу камеры!
+          const camForwardYaw = Math.atan2(-Math.sin(this.camOrbitYaw), -Math.cos(this.camOrbitYaw));
+          player.yaw += normalizeAngleDiff(camForwardYaw, player.yaw) * Math.min(1, dt * 10);
+          player.root.rotation.y = player.yaw;
+        }
+
         if (isMoving) {
           const cos = Math.cos(this.camOrbitYaw);
           const sin = Math.sin(this.camOrbitYaw);
@@ -3080,17 +3131,10 @@ export class GameEngine {
           const len = Math.hypot(wx, wz) || 1;
           const nx = wx / len;
           const nz = wz / len;
-          const shieldBoost = this.boneShieldTimer > 0 ? 1.18 : 1.0;
-          const mountSpeedMult = isMounted && mountSpec
-            ? isFlying
-              ? mountSpec.flySpeedMult
-              : mountSpec.speedMult
-            : 1.0;
+          const horizScale = isFlying ? Math.cos(this.flightPitch) : 1.0;
 
-          player.root.position.x +=
-            nx * player.speed * sprint * shieldBoost * mountSpeedMult * dt;
-          player.root.position.z +=
-            nz * player.speed * sprint * shieldBoost * mountSpeedMult * dt;
+          player.root.position.x += nx * moveSpeed * horizScale * dt;
+          player.root.position.z += nz * moveSpeed * horizScale * dt;
           const r = Math.hypot(player.root.position.x, player.root.position.z);
           if (r > ARENA_RADIUS - 1.5) {
             const s = (ARENA_RADIUS - 1.5) / r;
@@ -3104,7 +3148,8 @@ export class GameEngine {
 
           const targetYaw = Math.atan2(nx, nz);
           player.yaw +=
-            normalizeAngleDiff(targetYaw, player.yaw) * Math.min(1, dt * (isFlying ? 7.5 : 12));
+            normalizeAngleDiff(targetYaw, player.yaw) *
+            Math.min(1, dt * (isFlying ? (this.isRotatingCamera ? 13 : 9.5) : 12));
           player.root.rotation.y = player.yaw;
 
           if (!isMounted && player.actionLockTimer <= 0) {
@@ -3116,21 +3161,28 @@ export class GameEngine {
           this.playAllyClip(player, 'Idle_Weapon', false, 1.0);
         }
 
-        // Вертикальная тяга в полёте: Пробел — вверх, X — вниз, ПКМ наклон камеры меняет высоту при движении вперёд!
+        // Вертикальная скорость в полёте:
+        // - Пробел: чистый подъём вверх
+        // - Ctrl или C: плавное снижение (X и Z освобождены под действия и НЕ роняют маунта!)
+        // - W/Shift + наклон ПКМ: полноценный 3D-полёт по направлению взгляда со скоростью маунта!
         let climbInput = 0;
         if (isFlying) {
+          const isBackward = iz > 0 && ix === 0;
           if (this.keys['Space']) climbInput += 1.0;
-          if (this.keys['KeyX'] || this.keys['KeyC']) climbInput -= 1.0;
-          if (isMoving && this.isRotatingCamera) {
-            // При зажатой ПКМ: смотреть вверх (низкий pitch) = набор высоты, вниз = пике!
-            const pitchBias = (0.28 - this.camOrbitPitch) * 2.2;
-            climbInput += THREE.MathUtils.clamp(pitchBias, -1.2, 1.2);
+          if (this.keys['ControlLeft'] || this.keys['ControlRight'] || this.keys['KeyC']) {
+            climbInput -= 1.0;
+          }
+          if (isMoving && Math.abs(this.flightPitch) > 0.025) {
+            const pitchDir = isBackward ? -1 : 1;
+            const verticalSpeed = moveSpeed * Math.sin(this.flightPitch) * pitchDir;
+            // Нормализуем к базовой скорости MountManager (10.5 м/с)
+            climbInput += verticalSpeed / 10.5;
           }
         }
 
         const turnDelta = normalizeAngleDiff(this.camOrbitYaw, this.prevCamOrbitYaw);
         this.prevCamOrbitYaw = this.camOrbitYaw;
-        const turnRate = THREE.MathUtils.clamp(turnDelta / Math.max(0.008, dt) * 0.25, -1, 1);
+        const turnRate = THREE.MathUtils.clamp((turnDelta / Math.max(0.008, dt)) * 0.30, -1, 1);
 
         const baseGroundY = this.getGroundedEntityY(
           player.root.position.x,
@@ -3153,7 +3205,7 @@ export class GameEngine {
           sprint > 1.05 || (isMounted && isMoving && !this.keys['KeyS']),
           !this.playerGrounded && !isFlying,
           climbInput,
-          this.camOrbitPitch - 0.28,
+          this.flightPitch,
           turnRate
         );
 
@@ -3713,7 +3765,8 @@ export class GameEngine {
       const vertHeight = this.camDistance * Math.sin(this.camOrbitPitch);
       const desiredX = px + Math.sin(this.camOrbitYaw) * horizDist;
       const desiredZ = pz + Math.cos(this.camOrbitYaw) * horizDist;
-      const desiredY = py + airCamLift + vertHeight + 1.4;
+      const camGroundY = groundHeightAt(desiredX, desiredZ);
+      const desiredY = Math.max(camGroundY + 0.55, py + airCamLift + vertHeight + 1.4);
 
       const alpha = this.isRotatingCamera ? 1 : 1 - Math.exp(-12.0 * dt);
       _v3.set(desiredX, desiredY, desiredZ);
@@ -4310,16 +4363,17 @@ export class GameEngine {
 
     // Если ПКМ зажата, но состояние сбросилось, подхватываем; если отпущена — гарантированно отпускаем
     if (this.isRotatingCamera) {
-      if ((e.buttons & 2) === 0) {
+      if (e.pointerType === 'mouse' && typeof e.buttons === 'number' && (e.buttons & 2) === 0) {
         this.releaseCameraDrag();
         return;
       }
       const dx = e.clientX - this.dragStartX;
       const dy = e.clientY - this.dragStartY;
       this.camOrbitYaw -= dx * 0.008;
+      const minPitch = this.mountManager.isFlying ? -0.68 : 0.06;
       this.camOrbitPitch = THREE.MathUtils.clamp(
         this.camOrbitPitch + dy * 0.006,
-        0.06,
+        minPitch,
         1.08
       );
       this.dragStartX = e.clientX;
