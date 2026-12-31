@@ -20,6 +20,7 @@ import {
   instantiateWingedLion,
   loadWingedLionTemplate,
   playWingedLionClip,
+  updateWingedLionInstance,
   WINGED_LION_GLB_URL,
   WINGED_LION_SCALE,
   WingedLionGlbClipName,
@@ -586,7 +587,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
             dismissLionPortalStarted = true;
             playWingedLionClip(lionInst, 'Dismiss_Portal', { fade: 0.16, forceRestart: true });
           }
-          lionInst.mixer.update(dt);
+          updateWingedLionInstance(lionInst, dt, elapsed);
         }
 
         if (riderRoot) {
@@ -621,7 +622,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
           lionInst.root.position.set(0, isRaw ? 0 : airborneAlt, 0);
           if (!flightDemo) lionInst.root.rotation.set(0, 0, 0);
           lionInst.root.scale.setScalar(WINGED_LION_SCALE);
-          lionInst.mixer.update(dt);
+          updateWingedLionInstance(lionInst, dt, elapsed);
         }
 
         if (riderRoot) {
@@ -692,7 +693,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
       controls.dispose();
       portal.dispose();
       if (lionInst) {
-        lionInst.mixer.stopAllAction();
+        lionInst.dispose();
         scene.remove(lionInst.root);
       }
       if (riderMixer) riderMixer.stopAllAction();

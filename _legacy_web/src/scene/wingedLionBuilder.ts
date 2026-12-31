@@ -739,27 +739,33 @@ export function updateWingedLionAnimation(
   } else if (mode === 'Gallop') {
     rig.gaitPhase += dt * 8.4;
     const p = rig.gaitPhase;
-    const fReach = Math.sin(p);
-    const hDrive = Math.sin(p + Math.PI * 0.92);
+    // Диагональная синхронная рысь/бег льва:
+    // Пара A: FL (левая передняя) + HR (правая задняя) в фазе p
+    // Пара B: FR (правая передняя) + HL (левая задняя) зеркально в фазе p + Math.PI
+    const pA = Math.sin(p);
+    const pB = Math.sin(p + Math.PI);
+    const liftA = Math.max(0, Math.cos(p));
+    const liftB = Math.max(0, Math.cos(p + Math.PI));
 
-    flU = 0.38 - fReach * 0.62; flL = -0.06 + Math.max(0, Math.cos(p)) * 0.62; flP = -0.16;
-    frU = 0.38 - Math.sin(p - 0.22) * 0.62; frL = -0.06 + Math.max(0, Math.cos(p - 0.22)) * 0.62; frP = -0.16;
-    hlU = -0.38 - hDrive * 0.60; hlL = 0.62 + Math.max(0, -hDrive) * 0.48; hlA = -0.12 - hDrive * 0.20;
-    hrU = -0.38 - Math.sin(p + Math.PI * 0.92 - 0.20) * 0.60; hrL = 0.62 + Math.max(0, -Math.sin(p + Math.PI * 0.92 - 0.20)) * 0.48; hrA = -0.12 - hDrive * 0.20;
+    flU = 0.36 - pA * 0.56; flL = -0.06 + liftA * 0.58; flP = -0.14 - liftA * 0.16;
+    hrU = -0.40 - pA * 0.54; hrL = 0.64 - liftA * 0.42; hrA = -0.12 + liftA * 0.24;
 
-    bodyY = 0.89 + Math.sin(p) * 0.12;
-    bodyPitch = -Math.cos(p) * 0.10;
-    hipPitch = Math.cos(p) * 0.09;
+    frU = 0.36 - pB * 0.56; frL = -0.06 + liftB * 0.58; frP = -0.14 - liftB * 0.16;
+    hlU = -0.40 - pB * 0.54; hlL = 0.64 - liftB * 0.42; hlA = -0.12 + liftB * 0.24;
+
+    bodyY = 0.86 + Math.abs(Math.sin(p)) * 0.085;
+    bodyPitch = 0.03 + Math.cos(p * 2) * 0.04;
+    hipPitch = -Math.cos(p * 2) * 0.035;
     neckPitch = 0.02;
     headPitch = 0.0;
-    tailBaseX = 0.02;
-    tailWave = Math.sin(p) * 0.18;
+    tailBaseX = 0.04;
+    tailWave = Math.sin(p) * 0.22;
 
-    flap = 0.18 + Math.sin(p) * 0.18;
-    sweepBack = 0.42 - Math.max(0, Math.sin(p)) * 0.16;
-    elbowBend = -0.26 + Math.sin(p - 0.4) * 0.14;
+    flap = 0.48 + Math.sin(p * 2) * 0.10;
+    sweepBack = 0.72 + Math.sin(p * 2) * 0.05;
+    elbowBend = -0.26 + Math.sin(p * 2 - 0.5) * 0.08;
     elbowSweep = -0.08;
-    wristDihedral = 0.06 + Math.sin(p - 0.8) * 0.12;
+    wristDihedral = -0.12 + Math.sin(p * 2 - 0.9) * 0.08;
     wristSweep = 0.04;
   } else if (mode === 'Jump') {
     rig.wingPhase += dt * 7.2;

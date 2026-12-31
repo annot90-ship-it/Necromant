@@ -17,6 +17,7 @@ import {
   instantiateWingedLion,
   loadWingedLionTemplate,
   playWingedLionClip,
+  updateWingedLionInstance,
   WINGED_LION_SCALE,
   WingedLionGlbInstance,
 } from './wingedLionGlb';
@@ -35,6 +36,7 @@ interface ShowcaseEntry {
   id: MountId;
   root: THREE.Group;
   mixer: THREE.AnimationMixer | null;
+  lion: WingedLionGlbInstance | null;
   worldX: number;
   worldZ: number;
 }
@@ -355,6 +357,7 @@ export class MountManager {
             id: item.id,
             root: inst.root,
             mixer: inst.mixer,
+            lion: inst.lion,
             worldX: item.x,
             worldZ: item.z,
           });
@@ -621,7 +624,8 @@ export class MountManager {
     this.stableGroup.visible = showStable;
     if (showStable) {
       for (const s of this.showcaseEntries) {
-        if (s.mixer) s.mixer.update(dt);
+        if (s.lion) updateWingedLionInstance(s.lion, dt, this.elapsed);
+        else if (s.mixer) s.mixer.update(dt);
       }
     }
 
@@ -678,7 +682,8 @@ export class MountManager {
           playWingedLionClip(inst.lion, 'Idle_Folded', { speed: 1.0, fade: 0.25 });
         }
       }
-      if (inst.mixer) inst.mixer.update(dt);
+      if (inst.lion) updateWingedLionInstance(inst.lion, dt, this.elapsed);
+      else if (inst.mixer) inst.mixer.update(dt);
 
       this.riderLocalOffsetX = pose.riderOffsetX;
       this.riderLocalOffsetY = pose.riderOffsetY;
@@ -729,7 +734,8 @@ export class MountManager {
           });
         }
       }
-      if (inst.mixer) inst.mixer.update(dt);
+      if (inst.lion) updateWingedLionInstance(inst.lion, dt, this.elapsed);
+      else if (inst.mixer) inst.mixer.update(dt);
 
       this.riderLocalOffsetX = pose.riderOffsetX;
       this.riderLocalOffsetY = pose.riderOffsetY;
@@ -836,7 +842,8 @@ export class MountManager {
       }
 
       this.playInstanceClip(inst, clipName, clipSpeed);
-      if (inst.mixer) inst.mixer.update(dt);
+      if (inst.lion) updateWingedLionInstance(inst.lion, dt, this.elapsed);
+      else if (inst.mixer) inst.mixer.update(dt);
 
       let liveSeatLift = seatLift;
       if (inst.lion) {
@@ -868,7 +875,8 @@ export class MountManager {
   private disposeActiveInstance() {
     if (!this.activeInstance) return;
     this.parentGroup.remove(this.activeInstance.root);
-    this.activeInstance.mixer?.stopAllAction();
+    if (this.activeInstance.lion) this.activeInstance.lion.dispose();
+    else this.activeInstance.mixer?.stopAllAction();
     this.activeInstance = null;
   }
 
@@ -878,7 +886,8 @@ export class MountManager {
     this.parentGroup.remove(this.portal.group);
     for (const s of this.showcaseEntries) {
       this.stableGroup.remove(s.root);
-      s.mixer?.stopAllAction();
+      if (s.lion) s.lion.dispose();
+      else s.mixer?.stopAllAction();
     }
     this.showcaseEntries = [];
     this.showcaseDisposables.geos.forEach((g) => g.dispose());
