@@ -1,0 +1,44 @@
+name: Картинки 3D-моделей
+
+# Рисует кадры изменённых моделей и кладёт их в ветку previews (main не трогает).
+on:
+  push:
+    branches: [main]
+    paths: ['assets/models/**', 'tools/model_preview.py', '.github/workflows/model-previews.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: model-previews
+
+jobs:
+  previews:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: pip install numpy pillow
+      - name: Нарисовать
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          files=""
+          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
+            files=$(git diff --name-only --diff-filter=AMR "$BEFORE" HEAD -- 'assets/models/*.glb' 'assets/models/*.gltf')
+          fi
+          # ручной запуск или изменился сам инструмент: все скелеты, кони и некромант
+          [ -n "$files" ] || files=$(ls assets/models/*.glb assets/models/*.gltf)
+          python tools/model_preview.py $files -o /tmp/previews
+      - name: Опубликовать в ветку previews
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          if git fetch origin previews; then git checkout -f previews; else git checkout --orphan previews && git rm -rfq .; fi
+          cp /tmp/previews/*.png .
+          { echo "# Картинки моделей"; echo; echo "Слева вид сбоку, справа спереди."; echo
+            for f in *.png; do echo "## ${f%.png}"; echo "![${f%.png}]($f)"; echo; done; } > README.md
+          git add README.md *.png
+          git commit -m "Картинки моделей из ${GITHUB_SHA::7}" || exit 0
+          git push origin previews
