@@ -38,3 +38,6 @@
 ## Skeleton_Warrior_GameReady
 ![Skeleton_Warrior_GameReady](Skeleton_Warrior_GameReady.png)
 
+## Winged_Lion
+![Winged_Lion](Winged_Lion.png)
+
