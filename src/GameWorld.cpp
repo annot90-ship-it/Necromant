@@ -2575,6 +2575,9 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         m_lion_flying = false;
         m_lion_takeoff_timer = 0.0f;
         m_lion_land_timer = 0.0f;
+        m_lion_pitch_deg = 0.0f;
+        m_lion_bank_deg = 0.0f;
+        m_prev_cam_yaw_lion = m_cam_yaw;
     }
     const float pre_horiz_spd = std::hypot(m_player_vel.X, m_player_vel.Z);
     bool mount_launched_forward_jump = false;
@@ -2595,7 +2598,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
                               (m_mount_phase == MountPhase::Dismounting && !m_dismount_horse_anim_started);
     const bool jump_held = !ui_blocks_world && !mount_locked && key_down[keys.jump] && m_portal_cast_remaining <= 0.0f;
     const bool lion_descend_held = !ui_blocks_world && !mount_locked &&
-        (key_down[irr::KEY_KEY_X] || key_down[irr::KEY_KEY_C] || key_down[irr::KEY_LCONTROL] || key_down[irr::KEY_RCONTROL]);
+        (key_down[irr::KEY_LCONTROL] || key_down[irr::KEY_RCONTROL]);
     float god_vertical_input = 0.0f;
     if (m_god_mode) {
         god_vertical_input = !ui_blocks_world ? ((key_down[keys.jump] ? 1.0f : 0.0f) -
@@ -2627,9 +2630,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             m_player_vel.Y = clampf((target_swim_y - m_player_pos.Y) * 10.5f, -6.0f, 6.0f);
         }
     } else if (is_on_lion && m_lion_flying) {
-        // Свободный полёт на Крылатом льве: Пробел — подъём, X / C / Ctrl — снижение.
-        const float target_vy = (jump_held ? 9.5f : 0.0f) - (lion_descend_held ? 9.5f : 0.0f);
-        m_player_vel.Y = lerpf(m_player_vel.Y, target_vy, std::min(1.0f, delta * 6.5f));
+        // Свободный 3D-полёт на Крылатом льве (скорость и угол по камере рассчитываются ниже).
         m_on_floor = false;
     } else if (m_on_floor) {
         if (is_on_lion && jump_held) {
@@ -2637,9 +2638,10 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             m_lion_flying = true;
             m_lion_takeoff_timer = 0.65f;
             m_lion_land_timer = 0.0f;
+            m_prev_cam_yaw_lion = m_cam_yaw;
             m_player_vel.Y = 7.8f;
             m_on_floor = false;
-            push_toast("Полёт: Пробел — вверх, X / C / Ctrl — вниз");
+            push_toast("Полёт: ПКМ + мышь + W/Shift — 3D-полёт, Пробел — вверх, Ctrl — вниз");
         } else if (is_mounted_now && jump_held) {
             if (pre_horiz_spd <= 0.65f && !key_down[keys.move_forward] && !key_down[keys.move_back]) {
                 // Stationary Space on horse -> Rear up on hind legs ("на дыбы") without jumping vertically.
@@ -2684,7 +2686,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         if (key_down[keys.move_left]) lr_input -= 1.0f;
     }
 
-    const float fly_pitch = m_god_mode ? m_cam_pitch : 0.0f;
+    const float fly_pitch = (m_god_mode || (is_on_lion && m_lion_flying)) ? m_cam_pitch : 0.0f;
     const irr::core::vector3df cam_fwd(std::sin(m_cam_yaw) * std::cos(fly_pitch),
                                        std::sin(fly_pitch),
                                        std::cos(m_cam_yaw) * std::cos(fly_pitch));
@@ -2735,6 +2737,23 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             m_model_yaw = lerp_angle(m_model_yaw, desired_yaw, std::min(1.0f, delta * 14.0f));
         } else if (m_mouse_look || is_turning) {
             m_model_yaw = lerp_angle(m_model_yaw, m_cam_yaw, std::min(1.0f, delta * 14.0f));
+        }
+    } else if (is_on_lion && m_lion_flying) {
+        const float vert_in = (jump_held ? 9.5f : 0.0f) - (lion_descend_held ? 9.5f : 0.0f);
+        if (direction.getLengthSQ() > 0.0f) {
+            const float steer_k = std::min(1.0f, delta * 7.5f);
+            m_player_vel.X = lerpf(m_player_vel.X, direction.X * target_speed, steer_k);
+            m_player_vel.Z = lerpf(m_player_vel.Z, direction.Z * target_speed, steer_k);
+            m_player_vel.Y = lerpf(m_player_vel.Y, direction.Y * target_speed + vert_in, steer_k);
+            const float desired_yaw = std::atan2(direction.X, direction.Z);
+            m_model_yaw = lerp_angle(m_model_yaw, desired_yaw, std::min(1.0f, delta * 14.0f));
+        } else {
+            m_player_vel.X = move_toward_f(m_player_vel.X, 0.0f, target_speed * 5.0f * delta);
+            m_player_vel.Z = move_toward_f(m_player_vel.Z, 0.0f, target_speed * 5.0f * delta);
+            m_player_vel.Y = lerpf(m_player_vel.Y, vert_in, std::min(1.0f, delta * 6.5f));
+            if (m_mouse_look || is_turning) {
+                m_model_yaw = lerp_angle(m_model_yaw, m_cam_yaw, std::min(1.0f, delta * 14.0f));
+            }
         }
     } else if (mount_launched_forward_jump) {
         // Carry strong forward leap direction & burst momentum off the ground.
@@ -2822,6 +2841,8 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             m_on_floor = true;
             m_lion_flying = false;
             m_lion_land_timer = 0.55f;
+            m_lion_pitch_deg = 0.0f;
+            m_lion_bank_deg = 0.0f;
         } else if (next_water_y > -500.0f && m_player_pos.Y < water_floor && m_player_vel.Y < 0.0f) {
             m_player_pos.Y = water_floor;
             m_player_vel.Y = 0.0f;
@@ -2948,8 +2969,10 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         }
         if (melee_idx >= 0) {
             const EnemyUnit& tgt = m_enemies[static_cast<size_t>(melee_idx)];
-            m_model_yaw = std::atan2(tgt.pos.X - m_player_pos.X, tgt.pos.Z - m_player_pos.Z);
-            if (m_player_visual) m_player_visual->setRotation(irr::core::vector3df(0.0f, m_model_yaw * (180.0f / PI_F) + 180.0f, 0.0f));
+            if (!(m_lion_flying && m_mouse_look)) {
+                m_model_yaw = std::atan2(tgt.pos.X - m_player_pos.X, tgt.pos.Z - m_player_pos.Z);
+                if (m_player_visual) m_player_visual->setRotation(irr::core::vector3df(0.0f, m_model_yaw * (180.0f / PI_F) + 180.0f, 0.0f));
+            }
             m_staff_swing_cd = 1.05f / frenzy_mult;
             m_action_lock_timer = 0.36f;
             play_player_clip("attack", 1.35f, true);
@@ -2968,8 +2991,10 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
             }
             if (ranged_idx >= 0) {
                 const EnemyUnit& tgt = m_enemies[static_cast<size_t>(ranged_idx)];
-                m_model_yaw = std::atan2(tgt.pos.X - m_player_pos.X, tgt.pos.Z - m_player_pos.Z);
-                if (m_player_visual) m_player_visual->setRotation(irr::core::vector3df(0.0f, m_model_yaw * (180.0f / PI_F) + 180.0f, 0.0f));
+                if (!(m_lion_flying && m_mouse_look)) {
+                    m_model_yaw = std::atan2(tgt.pos.X - m_player_pos.X, tgt.pos.Z - m_player_pos.Z);
+                    if (m_player_visual) m_player_visual->setRotation(irr::core::vector3df(0.0f, m_model_yaw * (180.0f / PI_F) + 180.0f, 0.0f));
+                }
                 m_staff_swing_cd = 1.25f / frenzy_mult;
                 m_action_lock_timer = 0.32f;
                 play_player_clip("attack", 1.25f, true);
@@ -3057,7 +3082,13 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
                 lift_k = 1.0f - u * u * (3.0f - 2.0f * u);
             }
             mount_seat_lift = full_lift * lift_k;
-            if (is_lion_m && m_mount_phase == MountPhase::Mounted && m_lion_takeoff_timer > 0.0f) {
+            if (is_lion_m && m_mount_phase == MountPhase::Mounted && m_lion_flying) {
+                rear_pitch_lean = m_lion_pitch_deg * 0.55f;
+                if (m_lion_takeoff_timer > 0.0f) {
+                    const float u = clampf(m_lion_takeoff_timer / 0.65f, 0.0f, 1.0f);
+                    rear_pitch_lean += 6.0f * std::sin(u * PI_F);
+                }
+            } else if (is_lion_m && m_mount_phase == MountPhase::Mounted && m_lion_takeoff_timer > 0.0f) {
                 // Плавный наклон вперёд на взлёте вместо подпрыгивания над седлом.
                 const float u = clampf(m_lion_takeoff_timer / 0.65f, 0.0f, 1.0f);
                 rear_pitch_lean = 6.0f * std::sin(u * PI_F);
@@ -3080,7 +3111,9 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
                 rear_pitch_lean = -16.0f * renv;
             }
         }
-        m_player_anim->setRotation(compose_model_rotation(0.0f, m_necro_asset, p_adj, target_pitch + rear_pitch_lean, target_roll));
+        const float rider_bank = (m_active_mount_id == "lion" && m_mount_phase == MountPhase::Mounted && m_lion_flying)
+            ? (m_lion_bank_deg * 0.80f) : 0.0f;
+        m_player_anim->setRotation(compose_model_rotation(0.0f, m_necro_asset, p_adj, target_pitch + rear_pitch_lean, target_roll + rider_bank));
         m_player_anim->setPosition(irr::core::vector3df(mount_seat_side, m_player_base_y + target_y_off + mount_seat_lift, mount_seat_back));
         m_player_anim->setScale(target_sm * m_player_base_scale);
 
@@ -3187,7 +3220,8 @@ void GameWorld::on_mouse_delta(float dx, float dy) {
     } else if (m_orbit_look) {
         m_orbit_offset_yaw += dx * 0.0045f;
     }
-    m_cam_pitch = clampf(m_cam_pitch - dy * 0.0035f, -1.05f, 0.28f);
+    const float max_pitch = m_lion_flying ? 0.82f : 0.28f;
+    m_cam_pitch = clampf(m_cam_pitch - dy * 0.0035f, -1.05f, max_pitch);
 }
 
 void GameWorld::on_mouse_wheel(float wheel_delta) {
@@ -7061,6 +7095,8 @@ void GameWorld::force_dismount_instant() {
     m_lion_flying = false;
     m_lion_takeoff_timer = 0.0f;
     m_lion_land_timer = 0.0f;
+    m_lion_pitch_deg = 0.0f;
+    m_lion_bank_deg = 0.0f;
     m_mounted_cast_timer = 0.0f;
     clear_swim_bone_pose(m_player_anim, m_mounted_cast_joint_active);
     sync_mount_minion_visibility();
@@ -7100,6 +7136,8 @@ void GameWorld::toggle_mount(const std::string& horse_id) {
         m_lion_flying = false;
         m_lion_takeoff_timer = 0.0f;
         m_lion_land_timer = 0.0f;
+        m_lion_pitch_deg = 0.0f;
+        m_lion_bank_deg = 0.0f;
         m_mount_phase = MountPhase::Dismounting;
         m_mount_phase_timer = 0.0f;
         m_dismount_horse_anim_started = false;
@@ -7207,6 +7245,9 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
             m_lion_flying = false;
             m_lion_takeoff_timer = 0.0f;
             m_lion_land_timer = 0.0f;
+            m_lion_pitch_deg = 0.0f;
+            m_lion_bank_deg = 0.0f;
+            m_prev_cam_yaw_lion = m_cam_yaw;
             play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, is_lion ? "idle_folded" : "idle", 1.0f, true);
             play_player_clip("mounted_idle", 1.0f, true);
             sync_mount_minion_visibility();
@@ -7257,6 +7298,8 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
                     m_lion_flying = false;
                     m_lion_takeoff_timer = 0.0f;
                     m_lion_land_timer = 0.0f;
+                    m_lion_pitch_deg = 0.0f;
+                    m_lion_bank_deg = 0.0f;
                     m_mounted_cast_timer = 0.0f;
                     clear_swim_bone_pose(m_player_anim, m_mounted_cast_joint_active);
                     sync_mount_minion_visibility();
@@ -7271,6 +7314,8 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
                     m_lion_flying = false;
                     m_lion_takeoff_timer = 0.0f;
                     m_lion_land_timer = 0.0f;
+                    m_lion_pitch_deg = 0.0f;
+                    m_lion_bank_deg = 0.0f;
                     m_mounted_cast_timer = 0.0f;
                     clear_swim_bone_pose(m_player_anim, m_mounted_cast_joint_active);
                     sync_mount_minion_visibility();
@@ -7283,12 +7328,37 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
 
     // MountPhase::Mounted — synchronized mount & rider animations
     if (is_lion) {
+        const float safe_dt = std::max(0.001f, delta);
+        float yaw_diff = m_cam_yaw - m_prev_cam_yaw_lion;
+        while (yaw_diff > PI_F) yaw_diff -= TAU_F;
+        while (yaw_diff < -PI_F) yaw_diff += TAU_F;
+        m_prev_cam_yaw_lion = m_cam_yaw;
+
+        const float target_pitch = (m_lion_flying && horiz_spd > 0.4f)
+            ? clampf(m_cam_pitch * (180.0f / PI_F) * 0.72f, -34.0f, 34.0f)
+            : 0.0f;
+        const float target_bank = (m_lion_flying && horiz_spd > 0.8f)
+            ? clampf((yaw_diff / safe_dt) * 12.0f, -22.0f, 22.0f)
+            : 0.0f;
+        m_lion_pitch_deg = lerpf(m_lion_pitch_deg, target_pitch, std::min(1.0f, delta * 6.5f));
+        m_lion_bank_deg = lerpf(m_lion_bank_deg, target_bank, std::min(1.0f, delta * 6.5f));
+        if (!m_lion_flying && m_cam_pitch > 0.28f) {
+            m_cam_pitch = lerpf(m_cam_pitch, 0.28f, std::min(1.0f, delta * 6.0f));
+        }
+        if (m_active_mount_node) {
+            const ModelAdjustment hadj = get_model_adjustment(model_id);
+            m_active_mount_node->setRotation(compose_model_rotation(0.0f, ha, hadj, m_lion_pitch_deg, m_lion_bank_deg));
+        }
+
         if (m_lion_takeoff_timer > 0.0f) {
             play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "takeoff", 1.0f);
             // Без mounted_jump: всадник остаётся плотно в седле.
             play_player_clip("mounted_idle", 1.0f);
         } else if (m_lion_flying) {
-            if (horiz_spd > 0.8f) {
+            if (horiz_spd > 0.8f && m_cam_pitch < -0.22f) {
+                play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "glide", 1.0f);
+                play_player_clip("mounted_gallop", 0.85f);
+            } else if (horiz_spd > 0.8f) {
                 play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "fly", clampf(horiz_spd / 13.0f, 0.90f, 1.35f));
                 play_player_clip("mounted_gallop", 0.95f);
             } else {

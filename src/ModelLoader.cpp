@@ -615,6 +615,16 @@ SkinnedModelAsset ModelLoader::load_skinned_gltf(const std::string& path, const 
             irr::scene::SSkinMeshBuffer* sb = mesh->addMeshBuffer();
             const irr::u16 buf_id = static_cast<irr::u16>(mesh->getMeshBufferCount() - 1);
             setup_wotlk_material(sb->Material, tex, diff_col);
+            if (prim.material) {
+                const cgltf_material& mt = *prim.material;
+                if (mt.alpha_mode == cgltf_alpha_mode_mask) {
+                    sb->Material.MaterialType = irr::video::EMT_TRANSPARENT_ALPHA_CHANNEL_REF;
+                    sb->Material.MaterialTypeParam = mt.alpha_cutoff > 0.0f ? mt.alpha_cutoff : 0.36f;
+                }
+                if (mt.double_sided) {
+                    sb->Material.BackfaceCulling = false;
+                }
+            }
 
             const cgltf_size vcnt = std::min<cgltf_size>(acc_pos->count, 65530);
             sb->Vertices_Standard.reallocate(static_cast<irr::u32>(vcnt));

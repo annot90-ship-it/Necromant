@@ -808,6 +808,9 @@ private:
     bool m_lion_flying = false;
     float m_lion_takeoff_timer = 0.0f;
     float m_lion_land_timer = 0.0f;
+    float m_lion_pitch_deg = 0.0f;
+    float m_lion_bank_deg = 0.0f;
+    float m_prev_cam_yaw_lion = 0.0f;
     irr::scene::IAnimatedMeshSceneNode* m_active_mount_node = nullptr;
     std::string m_active_mount_clip;
     irr::scene::ISceneNode* m_dismiss_horse_root = nullptr;
