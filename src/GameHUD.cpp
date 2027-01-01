@@ -5207,7 +5207,7 @@ void GameHUD::render_modal_stable_master(int sw, int sh) {
 }
 
 
-void GameHUD::apply_display_mode(int width, int height, bool fullscreen) {
+void GameHUD::apply_display_mode(int width, int height, bool fullscreen, bool pick_resolution) {
     if (!m_device || !m_driver || width < 800 || height < 600 || width > 7680 || height > 4320) return;
 #ifdef _WIN32
     HWND hwnd = reinterpret_cast<HWND>(m_driver->getExposedVideoData().D3D9.HWnd);
@@ -5228,11 +5228,26 @@ void GameHUD::apply_display_mode(int width, int height, bool fullscreen) {
         s_last_windowed_h = m_resolution_height;
     }
 
-    ChangeDisplaySettingsW(nullptr, 0);
-    MONITORINFO mi{};
+    ChangeDisplaySettingsW(nullptr, 0); // back to the desktop resolution first
+    MONITORINFOEXW mi{};
     mi.cbSize = sizeof(mi);
     HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-    const bool has_mon = (mon != nullptr && GetMonitorInfoW(mon, &mi) != FALSE);
+    bool has_mon = (mon != nullptr && GetMonitorInfoW(mon, &mi) != FALSE);
+    // Full screen fills the monitor at its own resolution. A resolution button pressed
+    // while in full screen switches the monitor to that resolution.
+    if (fullscreen && pick_resolution && has_mon &&
+        (width != mi.rcMonitor.right - mi.rcMonitor.left || height != mi.rcMonitor.bottom - mi.rcMonitor.top)) {
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+        mode.dmPelsWidth = static_cast<DWORD>(width);
+        mode.dmPelsHeight = static_cast<DWORD>(height);
+        if (ChangeDisplaySettingsExW(mi.szDevice, &mode, nullptr, CDS_FULLSCREEN, nullptr) == DISP_CHANGE_SUCCESSFUL) {
+            has_mon = GetMonitorInfoW(mon, &mi) != FALSE;
+        }
+    }
+    // A maximized window ignores new sizes until it is restored.
+    if (IsZoomed(hwnd)) ShowWindow(hwnd, SW_RESTORE);
     const int mon_x = has_mon ? mi.rcMonitor.left : 0;
     const int mon_y = has_mon ? mi.rcMonitor.top : 0;
     const int mon_w = has_mon ? std::max(800, static_cast<int>(mi.rcMonitor.right - mi.rcMonitor.left))
@@ -5266,8 +5281,11 @@ void GameHUD::apply_display_mode(int width, int height, bool fullscreen) {
         const int x = work_x + std::max(0, (work_w - ww) / 2);
         const int y = work_y + std::max(0, (work_h - hh) / 2);
         SetWindowPos(hwnd, HWND_NOTOPMOST, x, y, ww, hh, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        // Too big for a framed window on this monitor: maximize it instead.
+        if (ww > work_w || hh > work_h) ShowWindow(hwnd, SW_MAXIMIZE);
     }
-    m_device->setResizable(!fullscreen);
+    // Do not call m_device->setResizable() here: Irrlicht would put the window back
+    // to the previous size with a frame, undoing everything above.
     RECT client_rect{};
     GetClientRect(hwnd, &client_rect);
     const int client_width = std::max(1, static_cast<int>(client_rect.right - client_rect.left));
@@ -5327,7 +5345,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
             const bool sel=m_resolution_width==rw[i] && m_resolution_height==rh[i];
             make_button(make_rect(body.UpperLeftCorner.X+12+i*176,body.UpperLeftCorner.Y+30,168,28),rl[i],
                 sel?color_f(0.22f,0.74f,0.97f):color_f(0.36f,0.42f,0.50f),
-                [this,w=rw[i],h=rh[i]](){apply_display_mode(w,h,m_fullscreen);},m_font_11);
+                [this,w=rw[i],h=rh[i]](){apply_display_mode(w,h,m_fullscreen,true);},m_font_11);
         }
         draw_text(m_font_14,"Режим экрана:",make_rect(body.UpperLeftCorner.X+12,body.UpperLeftCorner.Y+66,210,20),color_f(0.86f,0.90f,0.96f));
         make_button(make_rect(body.UpperLeftCorner.X+230,body.UpperLeftCorner.Y+64,180,28),"Оконный",
