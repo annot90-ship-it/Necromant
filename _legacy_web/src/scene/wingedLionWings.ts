@@ -1130,32 +1130,32 @@ export function updateWowGryphonWings(
     flutterAmp = 0.036;
     dampRate = 7.0;
   } else if (clip === 'Run') {
-    // На земле крылья плотно сложены вдоль корпуса; без махов и раскачивания суставов.
+    // На земле крылья плотно прижаты к бокам и отведены назад, без махов суставами.
     tFold = 1.0;
-    tShYaw = 0.88;
-    tShFlap = 0.62;
+    tShYaw = 1.05;
+    tShFlap = -0.08;
     tShPitch = 0.16;
-    tElYaw = 0.38;
-    tElFlap = -0.32;
+    tElYaw = 0.42;
+    tElFlap = -0.42;
     tElPitch = 0.08;
-    tWrYaw = 0.24;
-    tWrFlap = -0.22;
+    tWrYaw = 0.30;
+    tWrFlap = -0.28;
     tWrPitch = 0.06;
-    flutterAmp = 0.012;
+    flutterAmp = 0.010;
     dampRate = 10.5;
   } else if (clip === 'Walk') {
-    // Та же сложенная поза при шаге; допускается только минимальная подвижность перьев.
+    // Та же низкая сложенная поза при шаге; только минимальное движение кончиков перьев.
     tFold = 1.0;
-    tShYaw = 0.88;
-    tShFlap = 0.62;
+    tShYaw = 1.05;
+    tShFlap = -0.08;
     tShPitch = 0.16;
-    tElYaw = 0.38;
-    tElFlap = -0.32;
+    tElYaw = 0.42;
+    tElFlap = -0.42;
     tElPitch = 0.08;
-    tWrYaw = 0.24;
-    tWrFlap = -0.22;
+    tWrYaw = 0.30;
+    tWrFlap = -0.28;
     tWrPitch = 0.06;
-    flutterAmp = 0.008;
+    flutterAmp = 0.006;
     dampRate = 8.0;
   } else if (clip === 'Idle') {
     // Гордо полураскрытая стойка в предпросмотре Idle
@@ -1175,22 +1175,22 @@ export function updateWowGryphonWings(
     flutterAmp = 0.026;
     dampRate = 6.0;
   } else {
-    // Idle_Folded: аккуратно сложенные высоко над седлом и боками с лёгким дыханием
-    ctrl.cyclePhase += safeDt * 1.9;
+    // Idle_Folded: крылья опущены вдоль боков и убраны назад, с едва заметным дыханием.
+    ctrl.cyclePhase += safeDt * 1.2;
     const breath = Math.sin(ctrl.cyclePhase);
 
     tFold = 1.0;
-    tShYaw = 0.82 + breath * 0.025;
-    tShFlap = 0.56 + breath * 0.04;
+    tShYaw = 1.05 + breath * 0.015;
+    tShFlap = -0.08 + breath * 0.015;
     tShPitch = 0.14;
-    tElYaw = 0.28;
-    tElFlap = -0.26 + breath * 0.025;
+    tElYaw = 0.42;
+    tElFlap = -0.40 + breath * 0.01;
     tElPitch = 0.06;
-    tWrYaw = 0.18;
-    tWrFlap = -0.18 + breath * 0.02;
+    tWrYaw = 0.30;
+    tWrFlap = -0.28 + breath * 0.01;
     tWrPitch = 0.04;
-    flutterAmp = 0.022;
-    dampRate = 6.5;
+    flutterAmp = 0.012;
+    dampRate = 8.0;
   }
 
   const k = 1 - Math.exp(-dampRate * safeDt);
