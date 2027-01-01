@@ -306,6 +306,7 @@ public:
 
     void init();
     void save_game() const;
+    void load_game();
     void update(float delta, const KeyBindings& keys, const bool* key_down, bool ui_blocks_world);
 
     // Mouse / camera controls
