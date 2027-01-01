@@ -14,6 +14,7 @@ import {
 import {
   computeWingedLionBodyPitchX,
   computeWingedLionSeatOffsetY,
+  computeWingedLionSeatTransform,
   instantiateWingedLion,
   loadWingedLionTemplate,
   playWingedLionClip,
@@ -22,6 +23,9 @@ import {
   WingedLionGlbInstance,
 } from './wingedLionGlb';
 import { MountId, MountPhase } from '../types/game';
+
+const _riderSeatOffset = new THREE.Vector3();
+const _riderSeatRotation = new THREE.Euler();
 
 interface ActiveMountInstance {
   id: MountId;
@@ -104,7 +108,9 @@ export class MountManager {
   public currentRiderClipOverride: string | null = null;
   public riderLocalOffsetX = 0;
   public riderLocalOffsetY = 0;
+  public riderLocalOffsetZ = 0;
   public riderPitchX = 0;
+  public riderYawY = 0;
   public riderRollZ = 0;
   public elapsed = 0;
 
@@ -846,6 +852,8 @@ export class MountManager {
       else if (inst.mixer) inst.mixer.update(dt);
 
       let liveSeatLift = seatLift;
+      let hasAnimatedSeatTransform = false;
+      let flightRollZ = 0;
       if (inst.lion) {
         this.flightTurnRate = THREE.MathUtils.lerp(
           this.flightTurnRate,
@@ -853,6 +861,11 @@ export class MountManager {
           Math.min(1, dt * 8)
         );
         liveSeatLift = computeWingedLionSeatOffsetY(inst.lion, seatLift);
+        hasAnimatedSeatTransform = computeWingedLionSeatTransform(
+          inst.lion,
+          _riderSeatOffset,
+          _riderSeatRotation
+        );
         const bodyPitch = computeWingedLionBodyPitchX(inst.lion);
         // mousePitch = flightPitch: > 0 вверх (нос льва вверх = -X в Three.js), < 0 вниз (пике = +X).
         const targetLionPitchX =
@@ -861,22 +874,25 @@ export class MountManager {
             : this.isFlying
               ? THREE.MathUtils.clamp(-mousePitch * 0.25, -0.18, 0.18)
               : 0;
-        this.riderPitchX =
-          bodyPitch * 0.45 +
-          (clipName === 'TakeOff' ? 0.1 : 0) +
-          targetLionPitchX * 0.6;
-        this.riderRollZ = this.isFlying
+        flightRollZ = this.isFlying
           ? THREE.MathUtils.clamp(this.flightTurnRate * 0.24, -0.34, 0.34)
           : 0;
-        // Полноценный 3D-наклон и крен крылатого льва в полёте (подъём, пике, повороты)
+        this.riderPitchX = (hasAnimatedSeatTransform ? _riderSeatRotation.x : bodyPitch * 0.45) +
+          (clipName === 'TakeOff' ? 0.1 : 0) +
+          (hasAnimatedSeatTransform ? targetLionPitchX : targetLionPitchX * 0.6);
+        this.riderYawY = hasAnimatedSeatTransform ? _riderSeatRotation.y : 0;
+        this.riderRollZ = (hasAnimatedSeatTransform ? _riderSeatRotation.z : 0) + flightRollZ;
+        // Корень маунта получает внешний наклон полёта; тело всадника повторяет его отдельно.
         if (this.isFlying) {
-          inst.root.rotation.z = this.riderRollZ;
+          inst.root.rotation.z = flightRollZ;
           inst.root.rotation.x = targetLionPitchX;
         }
       }
 
-      this.riderLocalOffsetX = 0;
-      this.riderLocalOffsetY = liveSeatLift + this.flightAltitude;
+      this.riderLocalOffsetX = hasAnimatedSeatTransform ? _riderSeatOffset.x : 0;
+      this.riderLocalOffsetY =
+        (hasAnimatedSeatTransform ? _riderSeatOffset.y : liveSeatLift) + this.flightAltitude;
+      this.riderLocalOffsetZ = hasAnimatedSeatTransform ? _riderSeatOffset.z : 0;
       this.currentRiderClipOverride = riderClip;
     }
   }
