@@ -64,17 +64,23 @@ jobs:
           from PIL import Image, ImageDraw
           from pathlib import Path
           states = ['idle-folded', 'walk', 'run', 'fly', 'hover', 'land']
-          views = ['three-quarter', 'side', 'front']
-          tile_w, tile_h, label_h = 640, 360, 28
-          sheet = Image.new('RGB', (tile_w * 3, (tile_h + label_h) * len(states)), (18, 24, 35))
+          tile_w, tile_h, label_h = 384, 216, 26
+          row_h = tile_h + label_h
+          sheet = Image.new('RGB', (tile_w * 5, row_h * len(states) * 2), (18, 24, 35))
           draw = ImageDraw.Draw(sheet)
           for row, state in enumerate(states):
-              for col, view in enumerate(views):
+              side_y = row * 2 * row_h
+              draw.text((8, side_y + 6), f'{state.upper()} · SIDE ANIMATION (5 FRAMES)', fill=(240, 220, 170))
+              for frame in range(5):
+                  path = Path('/tmp/previews') / f'Winged_Lion_Rider_{state}_side_{frame}.png'
+                  im = Image.open(path).convert('RGB').resize((tile_w, tile_h), Image.Resampling.LANCZOS)
+                  sheet.paste(im, (frame * tile_w, side_y + label_h))
+              angle_y = side_y + row_h
+              draw.text((8, angle_y + 6), f'{state.upper()} · 3/4 AND FRONT', fill=(240, 220, 170))
+              for col, view in enumerate(['hero', 'front']):
                   path = Path('/tmp/previews') / f'Winged_Lion_Rider_{state}_{view}.png'
                   im = Image.open(path).convert('RGB').resize((tile_w, tile_h), Image.Resampling.LANCZOS)
-                  x, y = col * tile_w, row * (tile_h + label_h)
-                  sheet.paste(im, (x, y + label_h))
-                  draw.text((x + 10, y + 7), f'{state.upper()} · {view}', fill=(240, 220, 170))
+                  sheet.paste(im, (col * tile_w, angle_y + label_h))
           sheet.save('/tmp/previews/Winged_Lion_Rider_Review.png', optimize=True)
           PY
       - name: Нарисовать
@@ -99,7 +105,7 @@ jobs:
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           if git fetch origin previews; then git checkout -f previews; else git checkout --orphan previews && git rm -rfq .; fi
-          cp /tmp/previews/*.png .
+          cp /tmp/previews/Winged_Lion_Rider_Review.png .
           { echo "# Картинки моделей"; echo; echo "Слева вид сбоку, справа спереди."; echo
             for f in *.png; do echo "## ${f%.png}"; echo "![${f%.png}]($f)"; echo; done; } > README.md
           git add README.md *.png
