@@ -297,7 +297,8 @@ int64_t GameWorld::cell_key(float x, float z, float cell_size) {
     return (static_cast<int64_t>(cx) << 32) | static_cast<uint32_t>(cz);
 }
 
-void GameWorld::init() {
+void GameWorld::init(void (*progress)(float)) {
+    const auto report = [progress](float value) { if (progress) progress(value); };
     {
         std::ifstream admin_settings("admin_settings.ini");
         int saved_multiplier = 1;
@@ -357,20 +358,30 @@ void GameWorld::init() {
     m_merchant_stock = LootSystem::generate_merchant_stock(m_player_level);
 
     create_environment_and_lights();
+    report(0.14f);
     create_terrain_mesh();
+    report(0.24f);
     create_ocean_and_lakes();
+    report(0.30f);
     create_sanctuary();
+    report(0.50f);
     create_zone_boundary_rings();
+    report(0.52f);
     create_ancient_ruins();
+    report(0.55f);
     populate_nature();
+    report(0.66f);
     create_player();
+    report(0.80f);
     setup_paperdoll_preview();
+    report(0.82f);
 
     apply_player_stats(true);
     load_game();
     summon_unit_type("minion", false);
     spawn_all_zone_encounters();
     update_enemies_and_culling(0.0f);
+    report(0.90f);
     {
         std::vector<std::pair<std::string, std::string>> saved_paths;
         std::ifstream path_file("model_paths.ini");

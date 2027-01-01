@@ -15,69 +15,113 @@
 #pragma comment(lib, "gdiplus.lib")
 namespace {
 constexpr wchar_t SPLASH_CLASS_NAME[] = L"NecromancerSplashWindow";
-constexpr int SPLASH_WIDTH = 960;
-constexpr int SPLASH_HEIGHT = 540;
 constexpr UINT_PTR SPLASH_TIMER_ID = 1;
+// Inner channel of the loading bar painted on the splash picture (1672x941 source).
+constexpr float ART_W = 1672.0f, ART_H = 941.0f;
+constexpr float BAR_X = 420.0f, BAR_Y = 884.0f, BAR_W = 828.0f, BAR_H = 21.0f;
 std::atomic<HWND> g_splash_hwnd{nullptr};
 std::atomic<bool> g_splash_ready{false};
+std::atomic<int> g_progress_target{0}; // 0..1000
 std::thread g_splash_thread;
 Gdiplus::Image* g_splash_image = nullptr;
 ULONG_PTR g_gdiplus_token = 0;
-int g_progress_phase = 0;
+float g_progress_shown = 0.0f; // 0..1000
+HDC g_back_dc = nullptr, g_art_dc = nullptr;
+HBITMAP g_back_bmp = nullptr, g_art_bmp = nullptr;
+HGDIOBJ g_back_old = nullptr, g_art_old = nullptr;
+RECT g_picture{}; // where the picture sits on screen
+
+// Scales the picture once; every later frame only redraws the bar.
+void create_buffers(HWND hwnd) {
+    RECT rc{};
+    GetClientRect(hwnd, &rc);
+    HDC screen = GetDC(hwnd);
+    g_art_dc = CreateCompatibleDC(screen);
+    g_back_dc = CreateCompatibleDC(screen);
+    g_art_bmp = CreateCompatibleBitmap(screen, rc.right, rc.bottom);
+    g_back_bmp = CreateCompatibleBitmap(screen, rc.right, rc.bottom);
+    g_art_old = SelectObject(g_art_dc, g_art_bmp);
+    g_back_old = SelectObject(g_back_dc, g_back_bmp);
+    ReleaseDC(hwnd, screen);
+
+    // Whole picture, as large as the screen allows, without cropping.
+    const float scale = std::min(rc.right / ART_W, rc.bottom / ART_H);
+    int w = static_cast<int>(ART_W * scale + 0.5f);
+    int h = static_cast<int>(ART_H * scale + 0.5f);
+    // Do not leave 1-2 px borders on 16:9 screens.
+    if (rc.right - w <= 2) w = rc.right;
+    if (rc.bottom - h <= 2) h = rc.bottom;
+    g_picture = { (rc.right - w) / 2, (rc.bottom - h) / 2, (rc.right - w) / 2 + w, (rc.bottom - h) / 2 + h };
+
+    Gdiplus::Graphics graphics(g_art_dc);
+    graphics.Clear(Gdiplus::Color(255, 8, 6, 18));
+    graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+    if (g_splash_image) {
+        graphics.DrawImage(g_splash_image, Gdiplus::Rect(g_picture.left, g_picture.top, w, h));
+    }
+}
+
+void destroy_buffers() {
+    if (g_art_dc) { SelectObject(g_art_dc, g_art_old); DeleteDC(g_art_dc); g_art_dc = nullptr; }
+    if (g_back_dc) { SelectObject(g_back_dc, g_back_old); DeleteDC(g_back_dc); g_back_dc = nullptr; }
+    if (g_art_bmp) { DeleteObject(g_art_bmp); g_art_bmp = nullptr; }
+    if (g_back_bmp) { DeleteObject(g_back_bmp); g_back_bmp = nullptr; }
+}
+
+void paint_frame(HDC hdc, const RECT& rc) {
+    BitBlt(g_back_dc, 0, 0, rc.right, rc.bottom, g_art_dc, 0, 0, SRCCOPY);
+    {
+        Gdiplus::Graphics graphics(g_back_dc);
+        const float sx = (g_picture.right - g_picture.left) / ART_W;
+        const float sy = (g_picture.bottom - g_picture.top) / ART_H;
+        const float x = g_picture.left + BAR_X * sx, y = g_picture.top + BAR_Y * sy;
+        const float w = BAR_W * sx, h = BAR_H * sy;
+        // Cover the static half-filled bar of the picture, then draw the real one.
+        Gdiplus::SolidBrush empty(Gdiplus::Color(255, 10, 7, 20));
+        graphics.FillRectangle(&empty, x, y, w, h);
+        const float filled = w * g_progress_shown / 1000.0f;
+        if (filled >= 1.0f) {
+            Gdiplus::LinearGradientBrush fill(Gdiplus::RectF(x, y - 1.0f, w, h + 2.0f),
+                Gdiplus::Color(255, 176, 92, 255), Gdiplus::Color(255, 78, 14, 160),
+                Gdiplus::LinearGradientModeVertical);
+            graphics.FillRectangle(&fill, x, y, filled, h);
+            Gdiplus::SolidBrush shine(Gdiplus::Color(120, 230, 200, 255));
+            graphics.FillRectangle(&shine, x, y + h * 0.18f, filled, h * 0.14f);
+        }
+    }
+    BitBlt(hdc, 0, 0, rc.right, rc.bottom, g_back_dc, 0, 0, SRCCOPY);
+}
+
 LRESULT CALLBACK splash_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
-    case WM_CREATE: {
-        SetTimer(hwnd, SPLASH_TIMER_ID, 33, nullptr);
-        HICON icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
-        if (icon) {
-            SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon));
-            SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
+    case WM_CREATE:
+        SetTimer(hwnd, SPLASH_TIMER_ID, 16, nullptr);
+        return 0;
+    case WM_TIMER: {
+        const float target = static_cast<float>(g_progress_target.load());
+        if (g_progress_shown < target) {
+            g_progress_shown = std::min(target, g_progress_shown + std::max(4.0f, (target - g_progress_shown) * 0.2f));
+            InvalidateRect(hwnd, nullptr, FALSE);
         }
         return 0;
     }
-    case WM_TIMER:
-        g_progress_phase = (g_progress_phase + 3) % 100;
-        InvalidateRect(hwnd, nullptr, FALSE);
-        return 0;
+    case WM_ERASEBKGND:
+        return 1; // no background clearing: this is what made the window blink
     case WM_PAINT: {
         PAINTSTRUCT ps{};
         HDC hdc = BeginPaint(hwnd, &ps);
         RECT rc{};
         GetClientRect(hwnd, &rc);
-        Gdiplus::Graphics graphics(hdc);
-        graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-        graphics.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
-        if (g_splash_image && g_splash_image->GetLastStatus() == Gdiplus::Ok) {
-            const float iw = static_cast<float>(g_splash_image->GetWidth());
-            const float ih = static_cast<float>(g_splash_image->GetHeight());
-            const float scale = (iw > 0.0f && ih > 0.0f)
-                ? std::min(static_cast<float>(rc.right) / iw, static_cast<float>(rc.bottom) / ih) : 1.0f;
-            const int dw = static_cast<int>(iw * scale);
-            const int dh = static_cast<int>(ih * scale);
-            graphics.DrawImage(g_splash_image, Gdiplus::Rect((rc.right-dw)/2, (rc.bottom-dh)/2, dw, dh));
-        } else {
-            Gdiplus::SolidBrush bg(Gdiplus::Color(255, 10, 14, 24));
-            graphics.FillRectangle(&bg, 0, 0, rc.right, rc.bottom);
-        }
-        const int track_w=420, track_h=8, track_x=(rc.right-track_w)/2, track_y=rc.bottom-40;
-        Gdiplus::SolidBrush shade(Gdiplus::Color(185,5,9,17));
-        graphics.FillRectangle(&shade,track_x-18,track_y-34,track_w+36,54);
-        Gdiplus::FontFamily family(L"Segoe UI");
-        Gdiplus::Font font(&family,15.0f,Gdiplus::FontStyleBold,Gdiplus::UnitPixel);
-        Gdiplus::SolidBrush text_brush(Gdiplus::Color(235,225,232,242));
-        graphics.DrawString(L"Загрузка...",-1,&font,Gdiplus::PointF(static_cast<Gdiplus::REAL>(track_x),static_cast<Gdiplus::REAL>(track_y-25)),&text_brush);
-        Gdiplus::SolidBrush track(Gdiplus::Color(170,42,51,65));
-        graphics.FillRectangle(&track,track_x,track_y,track_w,track_h);
-        const int segment_w=track_w/4;
-        const int segment_x=track_x+(track_w-segment_w)*g_progress_phase/100;
-        Gdiplus::SolidBrush fill(Gdiplus::Color(245,105,177,222));
-        graphics.FillRectangle(&fill,segment_x,track_y,segment_w,track_h);
-        EndPaint(hwnd,&ps);
+        if (!g_back_dc) create_buffers(hwnd);
+        paint_frame(hdc, rc);
+        EndPaint(hwnd, &ps);
         return 0;
     }
     case WM_CLOSE: DestroyWindow(hwnd); return 0;
     case WM_DESTROY:
         KillTimer(hwnd,SPLASH_TIMER_ID);
+        destroy_buffers();
         g_splash_hwnd.store(nullptr);
         PostQuitMessage(0);
         return 0;
@@ -93,12 +137,12 @@ void splash_thread_main() {
     WNDCLASSEXW wc{};
     wc.cbSize=sizeof(wc); wc.hInstance=GetModuleHandleW(nullptr); wc.lpfnWndProc=splash_wnd_proc;
     wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512)); wc.lpszClassName=SPLASH_CLASS_NAME;
+    wc.hIcon=LoadIconW(wc.hInstance,MAKEINTRESOURCEW(101)); wc.hIconSm=wc.hIcon;
     RegisterClassExW(&wc);
-    const int x=(GetSystemMetrics(SM_CXSCREEN)-SPLASH_WIDTH)/2;
-    const int y=(GetSystemMetrics(SM_CYSCREEN)-SPLASH_HEIGHT)/2;
-    HWND hwnd=CreateWindowExW(WS_EX_TOPMOST,SPLASH_CLASS_NAME,L"Necromant",WS_POPUP,x,y,SPLASH_WIDTH,SPLASH_HEIGHT,nullptr,nullptr,wc.hInstance,nullptr);
+    HWND hwnd=CreateWindowExW(WS_EX_TOPMOST,SPLASH_CLASS_NAME,L"Necromant",WS_POPUP,0,0,
+        GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN),nullptr,nullptr,wc.hInstance,nullptr);
     g_splash_hwnd.store(hwnd);
-    if(hwnd){ ShowWindow(hwnd,SW_SHOWNOACTIVATE); UpdateWindow(hwnd); }
+    if(hwnd){ ShowWindow(hwnd,SW_SHOW); SetForegroundWindow(hwnd); UpdateWindow(hwnd); }
     g_splash_ready.store(true);
     MSG msg{};
     while(hwnd && GetMessageW(&msg,nullptr,0,0)>0){ TranslateMessage(&msg); DispatchMessageW(&msg); }
@@ -109,9 +153,10 @@ void splash_thread_main() {
 }
 }
 namespace necro {
-void start_windows_splash(){ g_splash_ready.store(false); g_splash_thread=std::thread(splash_thread_main); while(!g_splash_ready.load()) Sleep(5); }
+void set_splash_progress(float value){ g_progress_target.store(static_cast<int>(std::max(0.0f,std::min(1.0f,value))*1000.0f)); }
+void start_windows_splash(){ g_splash_ready.store(false); g_progress_target.store(0); g_progress_shown=0.0f; g_splash_thread=std::thread(splash_thread_main); while(!g_splash_ready.load()) Sleep(5); }
 void stop_windows_splash(){ HWND hwnd=g_splash_hwnd.load(); if(hwnd) PostMessageW(hwnd,WM_CLOSE,0,0); if(g_splash_thread.joinable()) g_splash_thread.join(); }
 }
 #else
-namespace necro { void start_windows_splash(){} void stop_windows_splash(){} }
+namespace necro { void start_windows_splash(){} void stop_windows_splash(){} void set_splash_progress(float){} }
 #endif

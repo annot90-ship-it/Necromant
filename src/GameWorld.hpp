@@ -325,7 +325,7 @@ public:
     GameWorld(const GameWorld&) = delete;
     GameWorld& operator=(const GameWorld&) = delete;
 
-    void init();
+    void init(void (*progress)(float) = nullptr);
     void save_game() const;
     void load_game();
     void update(float delta, const KeyBindings& keys, const bool* key_down, bool ui_blocks_world);

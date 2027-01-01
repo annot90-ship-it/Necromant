@@ -82,12 +82,17 @@ int main()
     params.Vsync = false;
     params.AntiAlias = 0;
 
+    // The splash goes up first, so the empty white game window is never seen.
+    necro::start_windows_splash();
+    necro::set_splash_progress(0.03f);
+
     irr::IrrlichtDevice* device = irr::createDeviceEx(params);
     if (!device) {
         params.DriverType = irr::video::EDT_OPENGL;
         device = irr::createDeviceEx(params);
     }
     if (!device) {
+        necro::stop_windows_splash();
 #ifdef _WIN32
         timeEndPeriod(1);
 #endif
@@ -99,9 +104,14 @@ int main()
 
     irr::video::IVideoDriver* driver = device->getVideoDriver();
 #ifdef _WIN32
+    HWND game_window = nullptr;
     if (driver) {
         const irr::video::SExposedVideoData& exposed = driver->getExposedVideoData();
-        HWND game_hwnd = reinterpret_cast<HWND>(exposed.D3D9.HWnd);
+        HWND game_hwnd = reinterpret_cast<HWND>(params.DriverType == irr::video::EDT_OPENGL
+            ? exposed.OpenGLWin32.HWnd : exposed.D3D9.HWnd);
+        game_window = game_hwnd;
+        // Stays hidden until everything is loaded.
+        if (game_window) ShowWindow(game_window, SW_HIDE);
         HICON app_icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
         if (game_hwnd && app_icon) {
             SendMessageW(game_hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(app_icon));
@@ -119,22 +129,40 @@ int main()
 
     necro::AudioSystem audio;
     audio.init();
+    necro::set_splash_progress(0.08f);
 
     necro::GameWorld world(device, &audio);
-    necro::start_windows_splash();
-    world.init();
-    necro::stop_windows_splash();
+    world.init(&necro::set_splash_progress);
 
     necro::GameHUD hud(device, &world, &audio);
     hud.init();
     device->setEventReceiver(&hud);
+    necro::set_splash_progress(0.96f);
+
+    const irr::video::SColor sky_bg(255, 118, 134, 152);
+
+    // Show the game under the splash, draw the first frame, then remove the splash.
+#ifdef _WIN32
+    if (game_window) {
+        ShowWindow(game_window, SW_SHOW);
+        SetForegroundWindow(game_window);
+    }
+#endif
+    device->run();
+    if (driver && smgr) {
+        driver->beginScene(true, true, sky_bg);
+        smgr->drawAll();
+        hud.render();
+        driver->endScene();
+    }
+    necro::set_splash_progress(1.0f);
+    std::this_thread::sleep_for(std::chrono::milliseconds(350));
+    necro::stop_windows_splash();
 
     auto prev_clock = std::chrono::steady_clock::now();
     irr::s32 last_fps_title = -1;
     double title_timer = 0.0;
     double save_timer = 0.0;
-
-    const irr::video::SColor sky_bg(255, 118, 134, 152);
 
     while (device->run()) {
         const auto frame_start = std::chrono::steady_clock::now();
