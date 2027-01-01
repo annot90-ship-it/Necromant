@@ -1337,6 +1337,10 @@ irr::video::ITexture* GameHUD::get_theme_preview_texture(const std::string& id) 
         irr::video::ITexture* custom = get_skin_texture(id);
         return custom ? custom : get_talent_backdrop_texture();
     }
+    if (id.rfind("talents_window_", 0) == 0) {
+        irr::video::ITexture* custom = get_skin_texture(id);
+        return custom ? custom : get_skin_texture("window");
+    }
     if (id.rfind("talent_icon_", 0) == 0) return get_talent_icon(id.substr(12), color_f(0.24f, 0.76f, 0.98f));
     if (id.rfind("ic_", 0) == 0) return get_ability_icon(id.substr(3), color_f(0.24f, 0.76f, 0.98f));
     if (id.rfind("item_", 0) == 0) return get_item_icon(id.substr(5), color_f(0.24f, 0.76f, 0.98f));
@@ -3722,7 +3726,10 @@ void GameHUD::render_modal_talents(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    draw_window(win, 250);
+    const char* talent_window_skins[3] = {"talents_window_army", "talents_window_magic", "talents_window_blood"};
+    irr::video::ITexture* talent_window = get_skin_texture(talent_window_skins[clamp_i(m_talent_tab, 0, 2)]);
+    if (talent_window) draw_nine_slice(talent_window, win, 16, 250);
+    else draw_window(win, 250);
     m_blocking_rects.push_back(win);
 
     const char* branch_keys[3] = {"army", "magic", "blood"};
@@ -5796,6 +5803,8 @@ void GameHUD::render_modal_settings(int sw, int sh) {
             {"btn_off", "Кнопки отключённые"}, {"btn_red", "Кнопки закрытия"}, {"close", "Значок закрытия"},
             {"talent_army", "Таланты — ветка армии"}, {"talent_magic", "Таланты — тёмная магия"},
             {"talent_blood", "Таланты — кровь и кость"},
+            {"talents_window_army", "Окно талантов — армия"}, {"talents_window_magic", "Окно талантов — магия"},
+            {"talents_window_blood", "Окно талантов — кровь"},
             {"ic_blue_skull", "Значок — Синий череп"}, {"ic_bone_blast", "Значок — Костяной взрыв"},
             {"ic_curse_weakness", "Значок — Проклятие"}, {"ic_dark_heal", "Значок — Тёмное лечение"},
             {"ic_mount_skeleton_horse", "Значок — Костяной конь"}, {"ic_recall_sanctuary", "Значок — Возврат"},
