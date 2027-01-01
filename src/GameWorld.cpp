@@ -4998,6 +4998,7 @@ void GameWorld::update_pickups(float delta) {
 void GameWorld::refresh_minimap_blips() {
     m_minimap_blips.clear();
     for (const auto& u : m_minions) {
+        if (!is_minion_active(u)) continue;
         m_minimap_blips.push_back({0, "ally", u.pos.X, u.pos.Z});
     }
     const int32_t ncx = static_cast<int32_t>(std::floor(m_player_pos.X / 32.0f));
@@ -8607,6 +8608,20 @@ bool GameWorld::is_minion_active(const MinionUnit& u) const {
 void GameWorld::sync_mount_minion_visibility() {
     const bool mounted = (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Dismounting);
     const float p_yaw = m_model_yaw;
+    auto reset_minion_orientation = [&](MinionUnit& u) {
+        if (u.root) {
+            u.root->setPosition(u.pos);
+            // Minion facing lives on anim_node; rotating root double-rotates the model!
+            u.root->setRotation(irr::core::vector3df(0.0f, 0.0f, 0.0f));
+        }
+        if (u.anim_node) {
+            const auto anim_asset = m_minion_assets.find(u.unit_type);
+            const SkinnedModelAsset dummy_asset;
+            const SkinnedModelAsset& u_asset = (anim_asset != m_minion_assets.end()) ? anim_asset->second : dummy_asset;
+            const ModelAdjustment u_adj = get_model_adjustment("skeleton_" + u.unit_type);
+            u.anim_node->setRotation(compose_model_rotation(u.model_yaw * (180.0f / PI_F) + 180.0f, u_asset, u_adj));
+        }
+    };
     for (auto& u : m_minions) {
         if (u.unit_type == "cavalry") {
             if (!mounted) {
@@ -8623,10 +8638,7 @@ void GameWorld::sync_mount_minion_visibility() {
                     u.cached_target_idx = -1;
                     u.pending_target_idx = -1;
                     u.windup_timer = 0.0f;
-                    if (u.root) {
-                        u.root->setPosition(u.pos);
-                        u.root->setRotation(irr::core::vector3df(0.0f, p_yaw * (180.0f / PI_F), 0.0f));
-                    }
+                    reset_minion_orientation(u);
                     play_minion_clip(u, "idle", 1.0f, true);
                 }
             }
@@ -8658,9 +8670,8 @@ void GameWorld::sync_mount_minion_visibility() {
             u.cached_target_idx = -1;
             u.pending_target_idx = -1;
             u.windup_timer = 0.0f;
+            reset_minion_orientation(u);
             if (u.root) {
-                u.root->setPosition(u.pos);
-                u.root->setRotation(irr::core::vector3df(0.0f, p_yaw * (180.0f / PI_F), 0.0f));
                 u.root->setVisible(true);
             }
             play_minion_clip(u, "idle", 1.0f, true);
@@ -8683,6 +8694,7 @@ void GameWorld::sync_mount_minion_visibility() {
             }
         }
     }
+    refresh_minimap_blips();
 }
 
 void GameWorld::apply_mounted_cast_pose(float norm_t, int cast_kind) {
