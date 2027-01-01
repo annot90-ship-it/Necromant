@@ -367,6 +367,7 @@ void GameWorld::init() {
     setup_paperdoll_preview();
 
     apply_player_stats(true);
+    load_game();
     summon_unit_type("minion", false);
     spawn_all_zone_encounters();
     update_enemies_and_culling(0.0f);
@@ -1721,6 +1722,129 @@ void GameWorld::populate_nature() {
             }
         }
     }
+}
+
+void GameWorld::save_game() const {
+    std::ofstream save("game_save.ini", std::ios::trunc);
+    if (!save) return;
+    save << "NECROMANT_SAVE 2\n"
+         << std::setprecision(9)
+         << m_player_pos.X << " " << m_player_pos.Z << " " << m_model_yaw << " " << m_cam_yaw << " " << m_cam_pitch << " " << m_target_zoom << "\n"
+         << m_player_level << " " << m_player_xp << " " << m_player_xp_next << " " << m_player_gold << " " << m_kills_count << " " << m_talent_points << "\n"
+         << m_hp << " " << m_max_hp << " " << m_mana << " " << m_max_mana << "\n"
+         << m_known_minions << " " << m_known_tanks << " " << m_known_crossbows << " " << m_known_mages << " " << m_known_cavalry << "\n"
+         << m_learned_draft_horse << " " << m_learned_skeleton_horse << " " << m_learned_winged_lion << " "
+         << m_learned_fishing << " " << m_learned_raft << " " << m_auto_loot_enabled << "\n";
+    save << m_talent_ranks.size() << "\n";
+    for (const auto& entry : m_talent_ranks) save << std::quoted(entry.first) << " " << entry.second << "\n";
+    save << m_active_quests.size() << "\n";
+    for (const auto& quest : m_active_quests) {
+        save << std::quoted(quest.quest_id) << " " << quest.ready_to_turn_in << " " << quest.progress.size();
+        for (int value : quest.progress) save << " " << value;
+        save << "\n";
+    }
+    save << m_completed_quests.size() << "\n";
+    for (const auto& quest_id : m_completed_quests) save << std::quoted(quest_id) << "\n";
+    auto write_item = [&](const Item& item) {
+        save << std::quoted(item.uid) << " " << std::quoted(item.kind) << " " << std::quoted(item.icon_key) << " "
+             << std::quoted(item.effect_id) << " " << std::quoted(item.name) << " " << std::quoted(item.base_name) << " "
+             << std::quoted(item.slot) << " " << std::quoted(item.rarity) << " " << std::quoted(item.desc) << " "
+             << item.item_level << " " << item.upgrade_level << " " << item.gold_value << " " << item.buy_price << " "
+             << item.bag_capacity << " " << item.count << " " << item.stats.intellect << " " << item.stats.stamina << " "
+             << item.stats.spell_power << " " << item.stats.armor << " " << item.stats.max_minions << " "
+             << item.stats.max_tanks << " " << item.stats.max_crossbow << " " << item.stats.max_mages << " "
+             << item.stats.max_cavalry << " " << item.stats.attack_damage << " " << item.valid << "\n";
+    };
+    save << m_equipped_gear.size() << "\n";
+    for (const auto& entry : m_equipped_gear) { save << std::quoted(entry.first) << " "; write_item(entry.second); }
+    for (const auto& item : m_bag_slots) write_item(item);
+    save << m_inventory.size() << "\n";
+    for (const auto& item : m_inventory) write_item(item);
+}
+
+void GameWorld::load_game() {
+    std::ifstream save("game_save.ini");
+    std::string signature;
+    int format = 0;
+    if (!(save >> signature >> format) || signature != "NECROMANT_SAVE" || format != 2) return;
+    float saved_x = 0.0f, saved_z = 0.0f, saved_yaw = 0.0f;
+    float saved_cam_yaw = 0.0f, saved_cam_pitch = -0.32f, saved_zoom = 11.5f;
+    if (!(save >> saved_x >> saved_z >> saved_yaw >> saved_cam_yaw >> saved_cam_pitch >> saved_zoom)) return;
+    if (!(save >> m_player_level >> m_player_xp >> m_player_xp_next >> m_player_gold >> m_kills_count >> m_talent_points)) return;
+    if (!(save >> m_hp >> m_max_hp >> m_mana >> m_max_mana)) return;
+    if (!(save >> m_known_minions >> m_known_tanks >> m_known_crossbows >> m_known_mages >> m_known_cavalry)) return;
+    if (!(save >> m_learned_draft_horse >> m_learned_skeleton_horse >> m_learned_winged_lion
+              >> m_learned_fishing >> m_learned_raft >> m_auto_loot_enabled)) return;
+    size_t count = 0;
+    if (!(save >> count) || count > 256) return;
+    m_talent_ranks.clear();
+    for (size_t i = 0; i < count; ++i) {
+        std::string id; int rank = 0;
+        if (!(save >> std::quoted(id) >> rank)) return;
+        m_talent_ranks[id] = clampi(rank, 0, 100);
+    }
+    if (!(save >> count) || count > 256) return;
+    m_active_quests.clear();
+    for (size_t i = 0; i < count; ++i) {
+        ActiveQuestState quest;
+        size_t progress_count = 0;
+        if (!(save >> std::quoted(quest.quest_id) >> quest.ready_to_turn_in >> progress_count) || progress_count > 64) return;
+        quest.progress.resize(progress_count);
+        for (int& value : quest.progress) if (!(save >> value)) return;
+        m_active_quests.push_back(std::move(quest));
+    }
+    if (!(save >> count) || count > 4096) return;
+    m_completed_quests.clear();
+    for (size_t i = 0; i < count; ++i) {
+        std::string quest_id;
+        if (!(save >> std::quoted(quest_id))) return;
+        m_completed_quests.push_back(std::move(quest_id));
+    }
+    auto read_item = [&](Item& item) -> bool {
+        return static_cast<bool>(save >> std::quoted(item.uid) >> std::quoted(item.kind) >> std::quoted(item.icon_key)
+            >> std::quoted(item.effect_id) >> std::quoted(item.name) >> std::quoted(item.base_name)
+            >> std::quoted(item.slot) >> std::quoted(item.rarity) >> std::quoted(item.desc)
+            >> item.item_level >> item.upgrade_level >> item.gold_value >> item.buy_price >> item.bag_capacity >> item.count
+            >> item.stats.intellect >> item.stats.stamina >> item.stats.spell_power >> item.stats.armor
+            >> item.stats.max_minions >> item.stats.max_tanks >> item.stats.max_crossbow >> item.stats.max_mages
+            >> item.stats.max_cavalry >> item.stats.attack_damage >> item.valid);
+    };
+    if (!(save >> count) || count > 128) return;
+    m_equipped_gear.clear();
+    for (size_t i = 0; i < count; ++i) {
+        std::string slot;
+        Item item;
+        if (!(save >> std::quoted(slot)) || !read_item(item)) return;
+        m_equipped_gear[slot] = std::move(item);
+    }
+    for (auto& item : m_bag_slots) if (!read_item(item)) return;
+    if (!(save >> count) || count > 10000) return;
+    m_inventory.clear();
+    m_inventory.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        Item item;
+        if (!read_item(item)) return;
+        m_inventory.push_back(std::move(item));
+    }
+    saved_x = clampf(saved_x, -6000.0f, 6000.0f);
+    saved_z = clampf(saved_z, -6000.0f, 6000.0f);
+    m_player_pos.set(saved_x, effective_ground_y(saved_x, saved_z), saved_z);
+    m_model_yaw = saved_yaw;
+    m_cam_yaw = saved_cam_yaw;
+    m_cam_pitch = clampf(saved_cam_pitch, -1.25f, 0.35f);
+    m_target_zoom = clampf(saved_zoom, 4.0f, 32.0f);
+    m_current_zoom = m_target_zoom;
+    m_player_level = clampi(m_player_level, 1, 1000);
+    m_player_xp = std::max(0, m_player_xp);
+    m_player_xp_next = std::max(1, m_player_xp_next);
+    m_player_gold = std::max(0, m_player_gold);
+    m_kills_count = std::max(0, m_kills_count);
+    m_talent_points = std::max(0, m_talent_points);
+    m_hp = clampf(m_hp, 1.0f, std::max(1.0f, m_max_hp));
+    m_mana = clampf(m_mana, 0.0f, std::max(1.0f, m_max_mana));
+    if (m_player_root) m_player_root->setPosition(m_player_pos);
+    if (m_player_visual) m_player_visual->setRotation(irr::core::vector3df(0.0f, m_model_yaw * (180.0f / PI_F) + 180.0f, 0.0f));
+    apply_player_stats(false);
 }
 
 void GameWorld::create_player() {
@@ -5147,14 +5271,8 @@ void GameWorld::trigger_ability(const std::string& ability_id) {
         return;
     }
 
-    if (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Mounting) {
-        const bool can_cast_mounted = (ability_id == "auto_attack" || ability_id == "blue_skull" || ability_id == "bone_blast");
-        if (!can_cast_mounted) {
-            force_dismount_instant();
-        } else if (m_mount_phase == MountPhase::Mounting && (ability_id == "blue_skull" || ability_id == "bone_blast")) {
-            return;
-        }
-    }
+    // Во время посадки дождаться завершения анимации; после посадки способности не снимают персонажа со скакуна.
+    if (m_mount_phase == MountPhase::Mounting) return;
 
     if (m_fishing_phase != FishingPhase::Idle && ability_id != "auto_attack") {
         m_auto_fishing_enabled = false;
