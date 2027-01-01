@@ -1,3 +1,13 @@
+## Актуальный рабочий этап — крылатый лев и привязка всадника (2027-01-01)
+
+- Репозиторий: `annot90-ship-it/Necromant`; база `main` на HEAD `713c71917251f5bf191fc117462aefb95b80dc57`; VERSION `1.0.61` (не повышалась — Windows x64-релиз не создавался).
+- Резервная ветка: `backup/v1.0.61-before-winged-lion-rider-fix-20270101`. Рабочая ветка: `fix/winged-lion-rider-animation-20270101`.
+- Исправляется веб-реализация/превью маунта: некромант должен следовать за анимированной точкой `RiderSeat`, а не получать только фиксированную вертикальную поправку.
+- Изменены `_legacy_web/src/scene/wingedLionGlb.ts` (полный seat transform), `mountManager.ts` и `GameEngine.ts` (X/Y/Z и поворот модели всадника; убран двойной flightAltitude), `WingedLionPreview.tsx` (всадник прикреплён к RiderSeat вне портальных Mount/Dismount), `wingedLionWings.ts` (крылья полностью сложены при Walk/Run).
+- Добавлен скрипт `_legacy_web/capture-winged-lion-review.mjs` для реального WebGL-захвата всадника со львом: Idle_Folded, Walk, Run, Fly, Hover, Land × ракурсы 3/4, сбоку, спереди. Workflow `.github/workflows/model-previews.yml` теперь запускается также на pull request, выполняет `npm run lint`, `npm run build`, снимает изображения и публикует `Winged_Lion_Rider_Review.png` в ветку `previews`.
+- CI ещё не запускался; не утверждать, что сборка или визуальная проверка пройдены. C++-часть `src/GameWorld.cpp` и модели не менялись. Если CI обнаружит ошибки — исправлять минимально и повторить проверку.
+- Следующий шаг: создать PR `fix/winged-lion-rider-animation-20270101` → `main`, проверить CI и фактический контактный лист; только после просмотра результата решать, требуется ли дополнительная коррекция крыльев/посадки.
+
 ## Актуальный этап v1.0.60 — Крылатый лев в C++ (Конюх, Книга умений, полёт) и мобильная оптимизация веб-версии (2026-12-31)
 
 - **C++**: `Winged_Lion_animated.glb` полностью добавлен в `src/ModelLoader.{hpp,cpp}`, `src/GameWorld.{hpp,cpp}`, `src/GameHUD.cpp` — витрина у Конюха, покупка за 15 зол., Книга умений → «Скакуны», призыв справа / сход влево, полёт (Пробел — вверх, X/C/Ctrl — вниз), плавный наклон на взлёте без `mounted_jump`, масштаб ровно 2,00 м по пику головы/ушей.
