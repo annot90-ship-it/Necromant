@@ -183,13 +183,14 @@ def apply_wings(clip, times, weight, flap=0.012, cycles=1):
 
 
 # ---------------------------------------------------------------- новый бег
-RUN_T = 0.62
-STANCE = 0.36
+RUN_T = 0.50  # два шага бега ровно укладываются в 1 с взмаха крыльев
+STANCE = 0.40
 LEGS = {  # фаза касания, полушаг, кости (сверху вниз)
-    'LH': (0.00, 0.40, ['LegLH_1', 'LegLH_2', 'LegLH_3', 'LegLH_4']),
-    'RH': (0.11, 0.40, ['LegRH_1', 'LegRH_2', 'LegRH_3', 'LegRH_4']),
-    'LF': (0.48, 0.36, ['LegLF_1', 'LegLF_2', 'LegLF_3']),
-    'RF': (0.60, 0.36, ['LegRF_1', 'LegRF_2', 'LegRF_3']),
+    # диагонали: левая передняя + правая задняя, затем правая передняя + левая задняя
+    'LH': (0.50, 0.40, ['LegLH_1', 'LegLH_2', 'LegLH_3', 'LegLH_4']),
+    'RH': (0.00, 0.40, ['LegRH_1', 'LegRH_2', 'LegRH_3', 'LegRH_4']),
+    'LF': (0.00, 0.36, ['LegLF_1', 'LegLF_2', 'LegLF_3']),
+    'RF': (0.50, 0.36, ['LegRF_1', 'LegRF_2', 'LegRF_3']),
 }
 
 
@@ -219,8 +220,9 @@ def fk(offs, ang, eff):
 
 
 def pivot_pose(ph):
-    y = 0.86 - 0.035 + 0.055 * np.sin(2*np.pi*(ph - 0.22))
-    pitch = 0.085 * np.sin(2*np.pi*(ph + 0.05))
+    # качка дважды за цикл: ниже в середине опоры, выше между диагоналями
+    y = 0.86 - 0.035 - 0.035 * np.cos(4*np.pi*(ph - STANCE/2))
+    pitch = 0.025 * np.sin(4*np.pi*ph)
     return np.array([0, y, 0]), pitch
 
 
@@ -316,6 +318,17 @@ build_run(clips['Run'])
 def keys(c, step=0.1):
     return np.linspace(0, c.dur, int(round(c.dur / step)) + 1)
 
+
+# в полёте (взмахи и планирование) лев перебирает лапами так же, как на бегу
+run = clips['Run']
+for name in ('Fly', 'Glide'):
+    c = clips[name]
+    cycles = max(1, int(round(c.dur / RUN_T)))
+    times = np.linspace(0, c.dur, cycles * 20 + 1)
+    for bone in [b for leg in LEGS.values() for b in leg[2]]:
+        i = idx[bone]
+        c.put(i, 'rotation', times, np.array([run.get(i, 'rotation', (t / c.dur * cycles % 1.0) * RUN_T) for t in times]))
+    c.__init__(c.a)
 
 for name, flap, cyc in (('Idle', 0.012, 2), ('Idle_Folded', 0.012, 2), ('Walk', 0.015, 2), ('Run', 0.035, 1)):
     c = clips[name]
