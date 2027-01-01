@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <cctype>
@@ -5210,7 +5211,9 @@ void GameHUD::render_modal_stable_master(int sw, int sh) {
 void GameHUD::apply_display_mode(int width, int height, bool fullscreen, bool pick_resolution) {
     if (!m_device || !m_driver || width < 800 || height < 600 || width > 7680 || height > 4320) return;
 #ifdef _WIN32
-    HWND hwnd = reinterpret_cast<HWND>(m_driver->getExposedVideoData().D3D9.HWnd);
+    const auto& exposed = m_driver->getExposedVideoData();
+    HWND hwnd = reinterpret_cast<HWND>(
+        m_driver->getDriverType() == irr::video::EDT_OPENGL ? exposed.OpenGLWin32.HWnd : exposed.D3D9.HWnd);
     if (!hwnd) hwnd = GetActiveWindow();
     if (!hwnd) hwnd = GetForegroundWindow();
     DWORD pid = 0;
@@ -5258,6 +5261,8 @@ void GameHUD::apply_display_mode(int width, int height, bool fullscreen, bool pi
     if (fullscreen) {
         SetWindowLongPtrW(hwnd, GWL_STYLE, static_cast<LONG_PTR>(WS_POPUP | WS_VISIBLE));
         SetWindowPos(hwnd, HWND_TOP, mon_x, mon_y, mon_w, mon_h, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        SetForegroundWindow(hwnd);
+        SetFocus(hwnd);
     } else {
         int target_w = width;
         int target_h = height;
@@ -5294,6 +5299,7 @@ void GameHUD::apply_display_mode(int width, int height, bool fullscreen, bool pi
     m_resolution_height = client_height;
     m_fullscreen = fullscreen;
     m_driver->OnResize(irr::core::dimension2du(static_cast<irr::u32>(client_width), static_cast<irr::u32>(client_height)));
+    release_mouse_look();
     char msg[96];
     snprintf(msg, sizeof(msg), "%s: %d x %d", fullscreen ? "Полный экран" : "Оконный режим", client_width, client_height);
     m_toast_text = msg;
@@ -6268,6 +6274,7 @@ void GameHUD::release_mouse_look() {
     }
     m_left_drag_look = false;
     m_left_drag_pending = false;
+    m_ignore_next_warp = false;
     if (m_device) {
         if (irr::gui::ICursorControl* cc = m_device->getCursorControl()) {
             cc->setVisible(true);
@@ -6283,6 +6290,29 @@ void GameHUD::start_mouse_look() {
             cc->setVisible(false);
         }
     }
+#ifdef _WIN32
+    HWND hwnd = nullptr;
+    if (m_driver) {
+        const auto& exposed = m_driver->getExposedVideoData();
+        hwnd = reinterpret_cast<HWND>(
+            m_driver->getDriverType() == irr::video::EDT_OPENGL ? exposed.OpenGLWin32.HWnd : exposed.D3D9.HWnd);
+    }
+    if (hwnd) {
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        m_warp_x = std::max(1, static_cast<int>(rc.right - rc.left)) / 2;
+        m_warp_y = std::max(1, static_cast<int>(rc.bottom - rc.top)) / 2;
+        POINT pt{m_warp_x, m_warp_y};
+        ClientToScreen(hwnd, &pt);
+        m_warp_screen_x = pt.x;
+        m_warp_screen_y = pt.y;
+        m_last_mouse_x = m_warp_x;
+        m_last_mouse_y = m_warp_y;
+        m_ignore_next_warp = true;
+        SetCursorPos(m_warp_screen_x, m_warp_screen_y);
+        return;
+    }
+#endif
     const irr::core::dimension2du ssz = m_driver ? m_driver->getScreenSize() : irr::core::dimension2du(1280, 720);
     m_warp_x = static_cast<int>(ssz.Width / 2);
     m_warp_y = static_cast<int>(ssz.Height / 2);
@@ -6302,6 +6332,29 @@ void GameHUD::start_orbit_look() {
             cc->setVisible(false);
         }
     }
+#ifdef _WIN32
+    HWND hwnd = nullptr;
+    if (m_driver) {
+        const auto& exposed = m_driver->getExposedVideoData();
+        hwnd = reinterpret_cast<HWND>(
+            m_driver->getDriverType() == irr::video::EDT_OPENGL ? exposed.OpenGLWin32.HWnd : exposed.D3D9.HWnd);
+    }
+    if (hwnd) {
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        m_warp_x = std::max(1, static_cast<int>(rc.right - rc.left)) / 2;
+        m_warp_y = std::max(1, static_cast<int>(rc.bottom - rc.top)) / 2;
+        POINT pt{m_warp_x, m_warp_y};
+        ClientToScreen(hwnd, &pt);
+        m_warp_screen_x = pt.x;
+        m_warp_screen_y = pt.y;
+        m_last_mouse_x = m_warp_x;
+        m_last_mouse_y = m_warp_y;
+        m_ignore_next_warp = true;
+        SetCursorPos(m_warp_screen_x, m_warp_screen_y);
+        return;
+    }
+#endif
     const irr::core::dimension2du ssz = m_driver ? m_driver->getScreenSize() : irr::core::dimension2du(1280, 720);
     m_warp_x = static_cast<int>(ssz.Width / 2);
     m_warp_y = static_cast<int>(ssz.Height / 2);
@@ -6387,7 +6440,11 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
                 m_admin_sound_scroll_row = std::max(0, m_admin_sound_scroll_row + (m.Wheel < 0.0f ? 1 : -1));
                 m_admin_sound_index = clamp_i(m_admin_sound_scroll_row, 0, 61);
             } else if (m_world && !is_ui_blocking_world()) {
-                m_world->on_mouse_wheel(m.Wheel);
+                bool over_ui = false;
+                for (const auto& br : m_blocking_rects) {
+                    if (pt_in_rect(m_mouse_x, m_mouse_y, br)) { over_ui = true; break; }
+                }
+                if (!over_ui) m_world->on_mouse_wheel(m.Wheel);
             }
             return true;
         }
@@ -6407,6 +6464,31 @@ void GameHUD::handle_mouse_move(int x, int y) {
     }
 
     if (m_world && (m_world->is_mouse_look() || m_world->is_orbit_look())) {
+#ifdef _WIN32
+        POINT pt{};
+        if (GetCursorPos(&pt)) {
+            if (m_ignore_next_warp &&
+                std::abs(pt.x - m_warp_screen_x) <= 1 &&
+                std::abs(pt.y - m_warp_screen_y) <= 1) {
+                m_ignore_next_warp = false;
+                m_last_mouse_x = m_warp_x;
+                m_last_mouse_y = m_warp_y;
+                return;
+            }
+            const int dx = pt.x - m_warp_screen_x;
+            const int dy = pt.y - m_warp_screen_y;
+            if (dx == 0 && dy == 0) {
+                m_ignore_next_warp = false;
+                return;
+            }
+            m_world->on_mouse_delta(static_cast<float>(dx), static_cast<float>(dy));
+            m_last_mouse_x = m_warp_x;
+            m_last_mouse_y = m_warp_y;
+            m_ignore_next_warp = true;
+            SetCursorPos(m_warp_screen_x, m_warp_screen_y);
+            return;
+        }
+#endif
         if (m_ignore_next_warp && x == m_warp_x && y == m_warp_y) {
             m_ignore_next_warp = false;
             m_last_mouse_x = x;

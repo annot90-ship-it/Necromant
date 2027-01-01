@@ -65,7 +65,7 @@ public:
 
     const KeyBindings& get_keybinds() const { return m_keybinds; }
     const bool* get_key_down_state() const { return m_key_down.data(); }
-    bool is_ui_blocking_world() const { return (m_modal != HudModal::None && m_modal != HudModal::WorldMap) || !m_rebinding_action.empty(); }
+    bool is_ui_blocking_world() const { return !m_rebinding_action.empty(); }
     int get_fps_limit() const { return m_fps_limit; }
     void apply_display_mode(int width, int height, bool fullscreen, bool pick_resolution = false);
 
@@ -217,6 +217,8 @@ private:
     bool m_ignore_next_warp = false;
     int m_warp_x = 0;
     int m_warp_y = 0;
+    int m_warp_screen_x = 0;
+    int m_warp_screen_y = 0;
 
     int m_drag_slot = -1;
     std::string m_drag_ability;

@@ -4072,21 +4072,41 @@ void GameWorld::update_minions(float delta) {
                  m_enemies[static_cast<size_t>(u.cached_target_idx)].is_culled)) u.cached_target_idx = -1;
             if (u.cached_target_idx < 0 && u.ai_timer <= 0.0f) {
                 u.ai_timer = 0.18f;
+                int best_enemy = -1;
+                int best_prio = 0; // 3=protect player, 2=self-defense, 1=assist nearby minion
+                float best_dist_sq = 1e9f;
+                const int my_idx = static_cast<int>(i);
                 for (int enemy_idx : m_active_enemy_indices) {
                     if (enemy_idx < 0 || enemy_idx >= static_cast<int>(m_enemies.size())) continue;
                     const EnemyUnit& enemy = m_enemies[static_cast<size_t>(enemy_idx)];
                     if (enemy.dead || enemy.is_culled) continue;
-                    const bool hits_minion = (enemy.cached_target_kind == 2 &&
+                    const bool attacks_player = (enemy.cached_target_kind == 1 || enemy.player_threat_memory_timer > 0.0f);
+                    const bool hits_self = (enemy.cached_target_kind == 2 && enemy.cached_target_minion == my_idx);
+                    const bool hits_other_minion = (enemy.cached_target_kind == 2 &&
                         enemy.cached_target_minion >= 0 &&
-                        enemy.cached_target_minion < static_cast<int>(m_minions.size()));
-                    const bool hits_player_near = (enemy.cached_target_kind == 1 &&
-                        enemy.pos.getDistanceFromSQ(u.pos) <= 22.0f * 22.0f);
-                    if (!hits_minion && !hits_player_near) continue;
-                    if (enemy.pos.getDistanceFromSQ(u.pos) <= 36.0f * 36.0f) {
-                        u.cached_target_idx = enemy_idx;
-                        u.patrol_has_target = false;
-                        break;
+                        enemy.cached_target_minion < static_cast<int>(m_minions.size()) &&
+                        enemy.cached_target_minion != my_idx);
+                    const float dist_u_sq = enemy.pos.getDistanceFromSQ(u.pos);
+                    const float dist_p_sq = enemy.pos.getDistanceFromSQ(m_player_pos);
+                    int prio = 0;
+                    if (attacks_player && (dist_p_sq <= 42.0f * 42.0f || dist_u_sq <= 42.0f * 42.0f)) {
+                        prio = 3;
+                    } else if (hits_self && dist_u_sq <= 30.0f * 30.0f) {
+                        prio = 2;
+                    } else if (hits_other_minion && dist_u_sq <= 10.0f * 10.0f) {
+                        // Small assist radius so distant patrol groups stay on their own route.
+                        prio = 1;
                     }
+                    if (prio <= 0) continue;
+                    if (prio > best_prio || (prio == best_prio && dist_u_sq < best_dist_sq)) {
+                        best_prio = prio;
+                        best_dist_sq = dist_u_sq;
+                        best_enemy = enemy_idx;
+                    }
+                }
+                if (best_enemy >= 0) {
+                    u.cached_target_idx = best_enemy;
+                    u.patrol_has_target = false;
                 }
             }
         } else if (m_minion_command_mode == MinionCommandMode::DefendNecromancer) {
@@ -4296,7 +4316,8 @@ void GameWorld::update_minions(float delta) {
                 const float d_wp = std::hypot(desired_pos.X - u.pos.X, desired_pos.Z - u.pos.Z);
                 if (d_wp > 0.70f) {
                     const float base_patrol_spd = (g == 0) ? 3.85f : 2.55f;
-                    want_run = (d_wp > 14.0f);
+                    // Hysteresis prevents abrupt walk/run flickering around the threshold.
+                    want_run = (u.cur_clip == "run") ? (d_wp > 10.5f) : (d_wp > 16.5f);
                     desired_move_speed = want_run ? eff_run_speed : (base_patrol_spd * move_speed_mult);
                     should_move = true;
                 }
@@ -4394,8 +4415,10 @@ void GameWorld::update_minions(float delta) {
             if (dist > 0.15f) {
                 const float tvx = (dx / dist) * desired_move_speed;
                 const float tvz = (dz / dist) * desired_move_speed;
-                u.vel.X = lerpf(u.vel.X, tvx, std::min(1.0f, delta * 12.0f));
-                u.vel.Z = lerpf(u.vel.Z, tvz, std::min(1.0f, delta * 12.0f));
+                const float vel_blend = (m_minion_command_mode == MinionCommandMode::Patrol && u.cached_target_idx < 0)
+                    ? 6.0f : 12.0f;
+                u.vel.X = lerpf(u.vel.X, tvx, std::min(1.0f, delta * vel_blend));
+                u.vel.Z = lerpf(u.vel.Z, tvz, std::min(1.0f, delta * vel_blend));
                 u.model_yaw = lerp_angle(u.model_yaw, std::atan2(dx, dz), std::min(1.0f, delta * 10.0f));
             }
         } else {
@@ -4565,8 +4588,8 @@ void GameWorld::update_minions(float delta) {
             requested_clip = "idle";
             clip_speed_scale = 0.85f;
         } else if (hspd > 0.35f) {
-            const bool is_following_player = (u.cached_target_idx < 0 && m_minion_command_mode != MinionCommandMode::Patrol);
-            const bool use_run = is_following_player
+            const bool is_non_combat_move = (u.cached_target_idx < 0);
+            const bool use_run = is_non_combat_move
                 ? want_run_arr[a]
                 : (want_run_arr[a] || hspd > 5.8f || (u.cur_clip == "run" && hspd > 4.2f));
             if (use_run) {
@@ -5506,9 +5529,13 @@ void GameWorld::damage_player(float amount, int attacker_enemy_idx) {
     m_hp = std::max(0.0f, m_hp - applied);
     spawn_floating_damage(m_player_pos + irr::core::vector3df(0.0f, 2.05f, 0.0f), applied, color_f(0.98f, 0.22f, 0.22f), false);
 
-    if (m_crimson_fortitude_rank > 0 && attacker_enemy_idx >= 0 && attacker_enemy_idx < static_cast<int>(m_enemies.size())) {
-        const float reflect_ratio = 0.15f * static_cast<float>(m_crimson_fortitude_rank);
-        damage_enemy(attacker_enemy_idx, applied * reflect_ratio, 0, false);
+    if (attacker_enemy_idx >= 0 && attacker_enemy_idx < static_cast<int>(m_enemies.size())) {
+        EnemyUnit& attacker = m_enemies[static_cast<size_t>(attacker_enemy_idx)];
+        attacker.player_threat_memory_timer = std::max(attacker.player_threat_memory_timer, 8.0f);
+        if (m_crimson_fortitude_rank > 0) {
+            const float reflect_ratio = 0.15f * static_cast<float>(m_crimson_fortitude_rank);
+            damage_enemy(attacker_enemy_idx, applied * reflect_ratio, 0, false);
+        }
     }
 
     if (m_hp <= 0.0f) {
@@ -7658,7 +7685,7 @@ void GameWorld::play_horse_clip(irr::scene::IAnimatedMeshSceneNode* node, const 
 }
 
 void GameWorld::force_dismount_instant() {
-    const bool was_mounted = (m_mount_phase == MountPhase::Mounted);
+    const bool was_mounted = (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Dismounting);
     if (m_active_mount_node) {
         m_active_mount_node->remove();
         m_active_mount_node = nullptr;
@@ -8573,14 +8600,36 @@ void GameWorld::clear_swim_bone_pose(irr::scene::IAnimatedMeshSceneNode* anim_no
 }
 
 bool GameWorld::is_minion_active(const MinionUnit& u) const {
-    return !((m_mount_phase == MountPhase::Mounted) && u.unit_type != "cavalry");
+    return !((m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Dismounting) &&
+             u.unit_type != "cavalry");
 }
 
 void GameWorld::sync_mount_minion_visibility() {
-    const bool mounted = (m_mount_phase == MountPhase::Mounted);
+    const bool mounted = (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Dismounting);
     const float p_yaw = m_model_yaw;
     for (auto& u : m_minions) {
         if (u.unit_type == "cavalry") {
+            if (!mounted) {
+                const float dx = u.pos.X - m_player_pos.X;
+                const float dz = u.pos.Z - m_player_pos.Z;
+                if (dx * dx + dz * dz > 14.0f * 14.0f) {
+                    const float sx = m_player_pos.X + std::sin(p_yaw) * u.form_local_z + std::cos(p_yaw) * u.form_local_x;
+                    const float sz = m_player_pos.Z + std::cos(p_yaw) * u.form_local_z - std::sin(p_yaw) * u.form_local_x;
+                    u.pos.set(sx, effective_ground_y(sx, sz), sz);
+                    u.vel.set(0.0f, 0.0f, 0.0f);
+                    u.model_yaw = p_yaw;
+                    u.patrol_has_target = false;
+                    u.patrol_wait_timer = 0.0f;
+                    u.cached_target_idx = -1;
+                    u.pending_target_idx = -1;
+                    u.windup_timer = 0.0f;
+                    if (u.root) {
+                        u.root->setPosition(u.pos);
+                        u.root->setRotation(irr::core::vector3df(0.0f, p_yaw * (180.0f / PI_F), 0.0f));
+                    }
+                    play_minion_clip(u, "idle", 1.0f, true);
+                }
+            }
             if (u.root) u.root->setVisible(true);
             continue;
         }
