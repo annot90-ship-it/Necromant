@@ -68,6 +68,9 @@ public:
     bool is_ui_blocking_world() const { return !m_rebinding_action.empty(); }
     int get_fps_limit() const { return m_fps_limit; }
     void apply_display_mode(int width, int height, bool fullscreen, bool pick_resolution = false);
+    // Оконный режим и разрешение (display_settings.ini).
+    void save_display_settings() const;
+    void restore_display_settings();
 
 private:
     struct ClickZone {

@@ -384,7 +384,15 @@ void GameWorld::init(void (*progress)(float)) {
 
     apply_player_stats(true);
     load_game();
-    summon_unit_type("minion", false);
+    for (const auto& saved : m_saved_army) {
+        const size_t before = m_minions.size();
+        summon_unit_type(saved.first, false);
+        if (m_minions.size() > before) {
+            m_minions.back().hp = clampf(saved.second, 1.0f, m_minions.back().max_hp);
+        }
+    }
+    if (m_saved_army.empty()) summon_unit_type("minion", false);
+    m_saved_army.clear();
     spawn_all_zone_encounters();
     update_enemies_and_culling(0.0f);
     report(0.90f);
@@ -1784,6 +1792,9 @@ void GameWorld::save_game() const {
     for (const auto& item : m_bag_slots) write_item(item);
     save << m_inventory.size() << "\n";
     for (const auto& item : m_inventory) write_item(item);
+    // Призванная армия — в конце файла, чтобы старые сохранения читались без изменений.
+    save << "ARMY " << m_minions.size() << "\n";
+    for (const auto& u : m_minions) save << std::quoted(u.unit_type) << " " << u.hp << "\n";
 }
 
 void GameWorld::load_game() {
@@ -1859,6 +1870,19 @@ void GameWorld::load_game() {
         Item item;
         if (!read_item(item)) return;
         m_inventory.push_back(std::move(item));
+    }
+    m_saved_army.clear();
+    std::string army_tag;
+    size_t army_count = 0;
+    if (save >> army_tag >> army_count && army_tag == "ARMY" && army_count <= 256) {
+        for (size_t i = 0; i < army_count; ++i) {
+            std::string type;
+            float hp = 0.0f;
+            if (!(save >> std::quoted(type) >> hp)) break;
+            if (type == "minion" || type == "tank" || type == "mage" || type == "crossbow" || type == "cavalry") {
+                m_saved_army.emplace_back(std::move(type), hp);
+            }
+        }
     }
     saved_x = clampf(saved_x, -6000.0f, 6000.0f);
     saved_z = clampf(saved_z, -6000.0f, 6000.0f);

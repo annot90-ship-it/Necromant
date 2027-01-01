@@ -159,6 +159,7 @@ int main()
     necro::set_splash_progress(1.0f);
     std::this_thread::sleep_for(std::chrono::milliseconds(350));
     necro::stop_windows_splash();
+    hud.restore_display_settings();
 
     auto prev_clock = std::chrono::steady_clock::now();
     irr::s32 last_fps_title = -1;
@@ -176,7 +177,7 @@ int main()
             world.update(delta, hud.get_keybinds(), hud.get_key_down_state(), hud.is_ui_blocking_world());
             hud.update(delta);
             save_timer += delta;
-            if (save_timer >= 10.0) { world.save_game(); hud.notify_autosave(); save_timer = 0.0; }
+            if (save_timer >= 10.0) { world.save_game(); hud.save_display_settings(); hud.notify_autosave(); save_timer = 0.0; }
 
             if (driver && smgr) {
                 driver->beginScene(true, true, sky_bg);
@@ -216,6 +217,7 @@ int main()
     }
 
     world.save_game();
+    hud.save_display_settings();
     device->setEventReceiver(nullptr);
     audio.shutdown();
     device->drop();

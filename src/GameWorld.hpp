@@ -335,6 +335,7 @@ public:
 
     void init(void (*progress)(float) = nullptr);
     void save_game() const;
+    std::vector<std::pair<std::string, float>> m_saved_army;  // тип и здоровье из сохранения
     void load_game();
     void update(float delta, const KeyBindings& keys, const bool* key_down, bool ui_blocks_world);
 

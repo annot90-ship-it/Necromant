@@ -1353,6 +1353,42 @@ irr::video::ITexture* GameHUD::get_theme_preview_texture(const std::string& id) 
     return get_skin_texture(id);
 }
 
+void GameHUD::save_display_settings() const {
+#ifdef _WIN32
+    if (!m_driver) return;
+    const auto& exposed = m_driver->getExposedVideoData();
+    HWND hwnd = reinterpret_cast<HWND>(
+        m_driver->getDriverType() == irr::video::EDT_OPENGL ? exposed.OpenGLWin32.HWnd : exposed.D3D9.HWnd);
+    if (!hwnd || !IsWindow(hwnd) || IsIconic(hwnd)) return;
+    RECT rc{};
+    if (!GetClientRect(hwnd, &rc)) return;
+    const int mode = m_fullscreen ? 1 : (IsZoomed(hwnd) ? 2 : 0);
+    const int w = static_cast<int>(rc.right - rc.left);
+    const int h = static_cast<int>(rc.bottom - rc.top);
+    if (w < 800 || h < 600) return;
+    std::ofstream out("display_settings.ini", std::ios::trunc);
+    if (out) out << mode << " " << w << " " << h << "\n";
+#endif
+}
+
+void GameHUD::restore_display_settings() {
+#ifdef _WIN32
+    std::ifstream in("display_settings.ini");
+    int mode = 0, w = 0, h = 0;
+    if (!(in >> mode >> w >> h) || !m_driver) return;
+    // Развёрнутое окно: сначала обычный размер, затем разворачиваем.
+    apply_display_mode(mode == 2 ? 1280 : w, mode == 2 ? 720 : h, mode == 1, mode == 1);
+    if (mode == 2) {
+        const auto& exposed = m_driver->getExposedVideoData();
+        HWND hwnd = reinterpret_cast<HWND>(
+            m_driver->getDriverType() == irr::video::EDT_OPENGL ? exposed.OpenGLWin32.HWnd : exposed.D3D9.HWnd);
+        if (hwnd) ShowWindow(hwnd, SW_MAXIMIZE);
+    }
+    m_toast_text.clear();
+    m_toast_timer = 0.0f;
+#endif
+}
+
 void GameHUD::load_theme_settings() {
     std::ifstream in("theme_settings.ini");
     std::string key;
@@ -5299,6 +5335,7 @@ void GameHUD::apply_display_mode(int width, int height, bool fullscreen, bool pi
     m_resolution_height = client_height;
     m_fullscreen = fullscreen;
     m_driver->OnResize(irr::core::dimension2du(static_cast<irr::u32>(client_width), static_cast<irr::u32>(client_height)));
+    save_display_settings();
     release_mouse_look();
     char msg[96];
     snprintf(msg, sizeof(msg), "%s: %d x %d", fullscreen ? "Полный экран" : "Оконный режим", client_width, client_height);
@@ -5380,7 +5417,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                 sel?color_f(0.22f,0.74f,0.97f):color_f(0.36f,0.42f,0.50f),
                 [this,apply_gfx,v](){apply_gfx("custom",m_render_dist,m_shadows_on,v);},m_font_11);}
         make_button(make_rect(body.UpperLeftCorner.X+12,body.LowerRightCorner.Y-42,176,30),"Выйти из игры",
-            color_f(0.88f,0.22f,0.22f),[this](){if(m_world)m_world->save_game();if(m_device)m_device->closeDevice();},m_font_11);
+            color_f(0.88f,0.22f,0.22f),[this](){if(m_world)m_world->save_game();save_display_settings();if(m_device)m_device->closeDevice();},m_font_11);
     } else if (m_settings_tab == 1) {
         const std::string m_txt = std::string(m_muted ? "[V] " : "[ ] ") + "Отключить весь звук (Mute)";
         make_button(make_rect(body.UpperLeftCorner.X + 16, body.UpperLeftCorner.Y + 20, 320, 32), m_txt,
