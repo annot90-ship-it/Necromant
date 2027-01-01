@@ -4,9 +4,10 @@
 - Резервная ветка: `backup/v1.0.61-before-winged-lion-rider-fix-20270101`. Рабочая ветка: `fix/winged-lion-rider-animation-20270101`.
 - Исправляется веб-реализация/превью маунта: некромант должен следовать за анимированной точкой `RiderSeat`, а не получать только фиксированную вертикальную поправку.
 - Изменены `_legacy_web/src/scene/wingedLionGlb.ts` (полный seat transform), `mountManager.ts` и `GameEngine.ts` (X/Y/Z и поворот модели всадника; убран двойной flightAltitude), `WingedLionPreview.tsx` (всадник прикреплён к RiderSeat вне портальных Mount/Dismount), `wingedLionWings.ts` (крылья полностью сложены при Walk/Run).
-- Добавлен скрипт `_legacy_web/capture-winged-lion-review.mjs` для реального WebGL-захвата всадника со львом: Idle_Folded, Walk, Run, Fly, Hover, Land × ракурсы 3/4, сбоку, спереди. Workflow `.github/workflows/model-previews.yml` теперь запускается также на pull request, выполняет `npm run lint`, `npm run build`, снимает изображения и публикует `Winged_Lion_Rider_Review.png` в ветку `previews`.
-- CI ещё не запускался; не утверждать, что сборка или визуальная проверка пройдены. C++-часть `src/GameWorld.cpp` и модели не менялись. Если CI обнаружит ошибки — исправлять минимально и повторить проверку.
-- Следующий шаг: создать PR `fix/winged-lion-rider-animation-20270101` → `main`, проверить CI и фактический контактный лист; только после просмотра результата решать, требуется ли дополнительная коррекция крыльев/посадки.
+- Добавлен скрипт `_legacy_web/capture-winged-lion-review.mjs`: 6 состояний × 5 последовательных боковых кадров анимации + дополнительные 3/4 и фронтальный ракурсы. Workflow `.github/workflows/model-previews.yml` на pull request выполняет `npm run lint`, `npm run build`, снимает реальные WebGL-кадры и публикует один `Winged_Lion_Rider_Review.png` в ветку `previews`.
+- Первый реальный контактный лист из CI run `53063366892` показал, что при Idle_Folded/Walk/Run крылья всё ещё подняты. Углы плеч/локтей/кистей дополнительно опущены и отведены назад в commit `84371d0c0795c6c959c32e4f3f6f33f30696c625`.
+- PR #1 уже открыт: `fix/winged-lion-rider-animation-20270101` → `main`. Резервная ветка сохранена. C++-часть `src/GameWorld.cpp` и модели не менялись; VERSION остаётся 1.0.61 до отдельного Windows-релиза.
+- Первый TypeScript/build и WebGL capture прошли. Текущий run `53063710546` проверяет обновлённые крылья и 5-кадровые последовательности. Следующий шаг — открыть новый `Winged_Lion_Rider_Review.png`, оценить посадку/движение всадника и сложенную позу крыльев. Не сливать PR до визуального осмотра.
 
 ## Актуальный этап v1.0.60 — Крылатый лев в C++ (Конюх, Книга умений, полёт) и мобильная оптимизация веб-версии (2026-12-31)
 
