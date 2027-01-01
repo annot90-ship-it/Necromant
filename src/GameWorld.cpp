@@ -1725,6 +1725,9 @@ void GameWorld::populate_nature() {
 }
 
 void GameWorld::save_game() const {
+    const bool save_mounted = m_active_mount_node &&
+        (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Mounting);
+    const std::string saved_mount_id = save_mounted ? m_active_mount_id : std::string();
     std::ofstream save("game_save.ini", std::ios::trunc);
     if (!save) return;
     save << "NECROMANT_SAVE 3\n"
@@ -1769,15 +1772,17 @@ void GameWorld::load_game() {
     std::ifstream save("game_save.ini");
     std::string signature;
     int format = 0;
-    if (!(save >> signature >> format) || signature != "NECROMANT_SAVE" || (format != 2 && format != 3)) return;
+    if (!(save >> signature >> format) || signature != "NECROMANT_SAVE" || (format != 2 && format != 3 && format != 4)) return;
     float saved_x = 0.0f, saved_z = 0.0f, saved_yaw = 0.0f;
     float saved_cam_yaw = 0.0f, saved_cam_pitch = -0.32f, saved_zoom = 11.5f;
     std::string saved_mount_id;
     bool saved_lion_flying = false;
     float saved_lion_pitch = 0.0f, saved_lion_bank = 0.0f;
     float saved_player_y = 0.0f;
+    bool saved_mount_airborne = false;
     if (!(save >> saved_x >> saved_z >> saved_yaw >> saved_cam_yaw >> saved_cam_pitch >> saved_zoom)) return;
     if (format >= 3 && !(save >> std::quoted(saved_mount_id) >> saved_lion_flying >> saved_lion_pitch >> saved_lion_bank >> saved_player_y)) return;
+    if (format >= 4 && !(save >> saved_mount_airborne)) return;
     if (!(save >> m_player_level >> m_player_xp >> m_player_xp_next >> m_player_gold >> m_kills_count >> m_talent_points)) return;
     if (!(save >> m_hp >> m_max_hp >> m_mana >> m_max_mana)) return;
     if (!(save >> m_known_minions >> m_known_tanks >> m_known_crossbows >> m_known_mages >> m_known_cavalry)) return;
@@ -1841,7 +1846,9 @@ void GameWorld::load_game() {
     saved_z = clampf(saved_z, -6000.0f, 6000.0f);
     const bool restore_mount = (saved_mount_id == "draft" || saved_mount_id == "skeleton" || saved_mount_id == "lion");
     const bool restore_lion_flight = restore_mount && saved_mount_id == "lion" && saved_lion_flying;
-    m_player_pos.set(saved_x, restore_lion_flight ? saved_player_y : effective_ground_y(saved_x, saved_z), saved_z);
+    const bool restore_mount_airborne = restore_mount && (saved_mount_airborne || restore_lion_flight);
+    m_player_pos.set(saved_x, restore_mount_airborne ? saved_player_y : effective_ground_y(saved_x, saved_z), saved_z);
+    m_on_floor = !restore_mount_airborne;
     m_model_yaw = saved_yaw;
     m_cam_yaw = saved_cam_yaw;
     m_cam_pitch = clampf(saved_cam_pitch, -1.25f, 0.35f);
@@ -1866,6 +1873,7 @@ void GameWorld::load_game() {
             m_mount_rider_anim_started = true;
             m_dismount_horse_anim_started = false;
             m_lion_flying = restore_lion_flight;
+            m_on_floor = !restore_mount_airborne;
             m_lion_pitch_deg = restore_lion_flight ? clampf(saved_lion_pitch, -34.0f, 34.0f) : 0.0f;
             m_lion_bank_deg = restore_lion_flight ? clampf(saved_lion_bank, -22.0f, 22.0f) : 0.0f;
             m_prev_cam_yaw_lion = m_cam_yaw;
