@@ -5,12 +5,24 @@ on:
   push:
     branches: [main]
     paths: ['assets/models/**', 'tools/model_preview.py', '.github/workflows/model-previews.yml']
+  pull_request:
+    branches: [main]
+    paths:
+      - '_legacy_web/src/WingedLionPreview.tsx'
+      - '_legacy_web/src/scene/wingedLionGlb.ts'
+      - '_legacy_web/src/scene/wingedLionWings.ts'
+      - '_legacy_web/src/scene/mountManager.ts'
+      - '_legacy_web/src/scene/GameEngine.ts'
+      - '_legacy_web/capture-winged-lion-review.mjs'
+      - '.github/workflows/model-previews.yml'
   workflow_dispatch:
 
 permissions:
   contents: write
 
-concurrency: model-previews
+concurrency:
+  group: model-previews
+  cancel-in-progress: true
 
 jobs:
   previews:
@@ -20,17 +32,74 @@ jobs:
         with:
           fetch-depth: 0
       - run: pip install numpy pillow
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Установить зависимости веб-превью
+        working-directory: _legacy_web
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Проверить веб-код
+        working-directory: _legacy_web
+        run: |
+          npm run lint
+          npm run build
+      - name: Запустить превью
+        working-directory: _legacy_web
+        run: |
+          (npm run dev -- --host 127.0.0.1 > /tmp/winged-lion-vite.log 2>&1 &)
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/ > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/winged-lion-vite.log
+          exit 1
+      - name: Снять льва вместе с некромантом
+        working-directory: _legacy_web
+        run: node capture-winged-lion-review.mjs /tmp/previews
+      - name: Собрать контактный лист ракурсов
+        run: |
+          python - <<'PY'
+          from PIL import Image, ImageDraw
+          from pathlib import Path
+          states = ['idle-folded', 'walk', 'run', 'fly', 'hover', 'land']
+          tile_w, tile_h, label_h = 384, 216, 26
+          row_h = tile_h + label_h
+          sheet = Image.new('RGB', (tile_w * 5, row_h * len(states) * 2), (18, 24, 35))
+          draw = ImageDraw.Draw(sheet)
+          for row, state in enumerate(states):
+              side_y = row * 2 * row_h
+              draw.text((8, side_y + 6), f'{state.upper()} · SIDE ANIMATION (5 FRAMES)', fill=(240, 220, 170))
+              for frame in range(5):
+                  path = Path('/tmp/previews') / f'Winged_Lion_Rider_{state}_side_{frame}.png'
+                  im = Image.open(path).convert('RGB').resize((tile_w, tile_h), Image.Resampling.LANCZOS)
+                  sheet.paste(im, (frame * tile_w, side_y + label_h))
+              angle_y = side_y + row_h
+              draw.text((8, angle_y + 6), f'{state.upper()} · 3/4 AND FRONT', fill=(240, 220, 170))
+              for col, view in enumerate(['hero', 'front']):
+                  path = Path('/tmp/previews') / f'Winged_Lion_Rider_{state}_{view}.png'
+                  im = Image.open(path).convert('RGB').resize((tile_w, tile_h), Image.Resampling.LANCZOS)
+                  sheet.paste(im, (col * tile_w, angle_y + label_h))
+          sheet.save('/tmp/previews/Winged_Lion_Rider_Review.png', optimize=True)
+          PY
       - name: Нарисовать
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
         run: |
           files=""
           if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
             files=$(git diff --name-only --diff-filter=AMR "$BEFORE" HEAD -- 'assets/models/*.glb' 'assets/models/*.gltf')
           fi
-          # ручной запуск или изменился сам инструмент: все скелеты, кони и некромант
-          [ -n "$files" ] || files=$(ls assets/models/*.glb assets/models/*.gltf)
-          python tools/model_preview.py $files -o /tmp/previews
+          if [ -n "$files" ]; then
+            python tools/model_preview.py $files -o /tmp/previews
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            echo "Модели не менялись — пропускаем общий рендер; контактный лист всадника уже создан выше."
+          else
+            # ручной запуск или изменение самого инструмента: все скелеты, кони и некромант
+            files=$(ls assets/models/*.glb assets/models/*.gltf)
+            python tools/model_preview.py $files -o /tmp/previews
+          fi
       - name: Опубликовать в ветку previews
         run: |
           git config user.name "github-actions"

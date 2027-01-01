@@ -1130,39 +1130,32 @@ export function updateWowGryphonWings(
     flutterAmp = 0.036;
     dampRate = 7.0;
   } else if (clip === 'Run') {
-    // Синхронная 2-тактная пружинка крыльев в ритме диагонального бега льва!
-    // Длительность клипа Run = 0.66 c -> частота 2 ударов/цикл = 4π / 0.66 ≈ 19.04 рад/с
-    ctrl.cyclePhase += safeDt * ((Math.PI * 4) / 0.66);
-    const bounce = Math.sin(ctrl.cyclePhase);
-    const lag = Math.sin(ctrl.cyclePhase - 0.8);
-
-    tFold = 0.86;
-    tShYaw = 0.76 + bounce * 0.05;
-    tShFlap = 0.56 + bounce * 0.10;
-    tShPitch = 0.10 + bounce * 0.04;
-    tElYaw = 0.26 + lag * 0.05;
-    tElFlap = -0.22 + lag * 0.06;
-    tElPitch = 0.06;
-    tWrYaw = 0.16 + lag * 0.04;
-    tWrFlap = -0.14 + lag * 0.06;
-    tWrPitch = 0.04;
-    flutterAmp = 0.052; // живой поток воздуха по перьям на галопе!
+    // На земле крылья плотно прижаты к бокам и отведены назад, без махов суставами.
+    tFold = 1.0;
+    tShYaw = 1.05;
+    tShFlap = -0.62;
+    tShPitch = 0.16;
+    tElYaw = 0.42;
+    tElFlap = -0.50;
+    tElPitch = 0.08;
+    tWrYaw = 0.30;
+    tWrFlap = -0.36;
+    tWrPitch = 0.06;
+    flutterAmp = 0.010;
     dampRate = 10.5;
   } else if (clip === 'Walk') {
-    ctrl.cyclePhase += safeDt * 5.6;
-    const sway = Math.sin(ctrl.cyclePhase);
-
-    tFold = 0.94;
-    tShYaw = 0.80 + sway * 0.03;
-    tShFlap = 0.54 + Math.abs(sway) * 0.05;
-    tShPitch = 0.13;
-    tElYaw = 0.28;
-    tElFlap = -0.24 + sway * 0.03;
-    tElPitch = 0.06;
-    tWrYaw = 0.18;
-    tWrFlap = -0.16 + sway * 0.04;
-    tWrPitch = 0.04;
-    flutterAmp = 0.028;
+    // Та же низкая сложенная поза при шаге; только минимальное движение кончиков перьев.
+    tFold = 1.0;
+    tShYaw = 1.05;
+    tShFlap = -0.62;
+    tShPitch = 0.16;
+    tElYaw = 0.42;
+    tElFlap = -0.50;
+    tElPitch = 0.08;
+    tWrYaw = 0.30;
+    tWrFlap = -0.36;
+    tWrPitch = 0.06;
+    flutterAmp = 0.006;
     dampRate = 8.0;
   } else if (clip === 'Idle') {
     // Гордо полураскрытая стойка в предпросмотре Idle
@@ -1182,22 +1175,22 @@ export function updateWowGryphonWings(
     flutterAmp = 0.026;
     dampRate = 6.0;
   } else {
-    // Idle_Folded: аккуратно сложенные высоко над седлом и боками с лёгким дыханием
-    ctrl.cyclePhase += safeDt * 1.9;
+    // Idle_Folded: крылья опущены вдоль боков и убраны назад, с едва заметным дыханием.
+    ctrl.cyclePhase += safeDt * 1.2;
     const breath = Math.sin(ctrl.cyclePhase);
 
     tFold = 1.0;
-    tShYaw = 0.82 + breath * 0.025;
-    tShFlap = 0.56 + breath * 0.04;
+    tShYaw = 1.05 + breath * 0.015;
+    tShFlap = -0.62 + breath * 0.015;
     tShPitch = 0.14;
-    tElYaw = 0.28;
-    tElFlap = -0.26 + breath * 0.025;
+    tElYaw = 0.42;
+    tElFlap = -0.50 + breath * 0.01;
     tElPitch = 0.06;
-    tWrYaw = 0.18;
-    tWrFlap = -0.18 + breath * 0.02;
+    tWrYaw = 0.30;
+    tWrFlap = -0.36 + breath * 0.01;
     tWrPitch = 0.04;
-    flutterAmp = 0.022;
-    dampRate = 6.5;
+    flutterAmp = 0.012;
+    dampRate = 8.0;
   }
 
   const k = 1 - Math.exp(-dampRate * safeDt);

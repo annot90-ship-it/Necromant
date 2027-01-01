@@ -3244,13 +3244,19 @@ export class GameEngine {
         }
 
         const offX = this.mountManager.riderLocalOffsetX;
-        player.modelRoot.position.set(offX, this.mountManager.riderLocalOffsetY, 0);
-        player.modelRoot.rotation.x = this.mountManager.riderPitchX;
-        player.modelRoot.rotation.z = this.mountManager.riderRollZ;
+        player.modelRoot.position.set(
+          offX,
+          this.mountManager.riderLocalOffsetY,
+          this.mountManager.riderLocalOffsetZ
+        );
+        player.modelRoot.rotation.set(
+          this.mountManager.riderPitchX,
+          this.mountManager.riderYawY,
+          this.mountManager.riderRollZ
+        );
         if (this.mountManager.phase === 'none') {
           player.modelRoot.position.set(0, 0, 0);
-          player.modelRoot.rotation.x = 0;
-          player.modelRoot.rotation.z = 0;
+          player.modelRoot.rotation.set(0, 0, 0);
         }
 
         player.root.position.y =

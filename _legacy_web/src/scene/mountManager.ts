@@ -14,6 +14,7 @@ import {
 import {
   computeWingedLionBodyPitchX,
   computeWingedLionSeatOffsetY,
+  computeWingedLionSeatTransform,
   instantiateWingedLion,
   loadWingedLionTemplate,
   playWingedLionClip,
@@ -22,6 +23,13 @@ import {
   WingedLionGlbInstance,
 } from './wingedLionGlb';
 import { MountId, MountPhase } from '../types/game';
+
+const _riderSeatOffset = new THREE.Vector3();
+const _riderSeatRotation = new THREE.Euler();
+const _riderUpAxis = new THREE.Vector3(0, 1, 0);
+const _riderPlayerYawQuat = new THREE.Quaternion();
+const _riderRootRelativeQuat = new THREE.Quaternion();
+const _riderSeatQuat = new THREE.Quaternion();
 
 interface ActiveMountInstance {
   id: MountId;
@@ -104,7 +112,9 @@ export class MountManager {
   public currentRiderClipOverride: string | null = null;
   public riderLocalOffsetX = 0;
   public riderLocalOffsetY = 0;
+  public riderLocalOffsetZ = 0;
   public riderPitchX = 0;
+  public riderYawY = 0;
   public riderRollZ = 0;
   public elapsed = 0;
 
@@ -846,6 +856,11 @@ export class MountManager {
       else if (inst.mixer) inst.mixer.update(dt);
 
       let liveSeatLift = seatLift;
+      let hasAnimatedSeatTransform = false;
+      let flightRollZ = 0;
+      this.riderPitchX = 0;
+      this.riderYawY = 0;
+      this.riderRollZ = 0;
       if (inst.lion) {
         this.flightTurnRate = THREE.MathUtils.lerp(
           this.flightTurnRate,
@@ -861,22 +876,37 @@ export class MountManager {
             : this.isFlying
               ? THREE.MathUtils.clamp(-mousePitch * 0.25, -0.18, 0.18)
               : 0;
-        this.riderPitchX =
-          bodyPitch * 0.45 +
-          (clipName === 'TakeOff' ? 0.1 : 0) +
-          targetLionPitchX * 0.6;
-        this.riderRollZ = this.isFlying
+        flightRollZ = this.isFlying
           ? THREE.MathUtils.clamp(this.flightTurnRate * 0.24, -0.34, 0.34)
           : 0;
-        // Полноценный 3D-наклон и крен крылатого льва в полёте (подъём, пике, повороты)
-        if (this.isFlying) {
-          inst.root.rotation.z = this.riderRollZ;
-          inst.root.rotation.x = targetLionPitchX;
+
+        // Сначала задаём фактический наклон корня льва, затем переносим его из локальной системы маунта
+        // в локальную систему игрока (у игрока уже есть тот же yaw, но нет pitch/roll маунта).
+        inst.root.rotation.set(targetLionPitchX, playerYaw, flightRollZ);
+        hasAnimatedSeatTransform = computeWingedLionSeatTransform(
+          inst.lion,
+          _riderSeatOffset,
+          _riderSeatRotation
+        );
+        if (hasAnimatedSeatTransform) {
+          _riderPlayerYawQuat.setFromAxisAngle(_riderUpAxis, playerYaw).invert();
+          _riderRootRelativeQuat.copy(inst.root.quaternion).premultiply(_riderPlayerYawQuat);
+          _riderSeatOffset.applyQuaternion(_riderRootRelativeQuat);
+          _riderSeatQuat.setFromEuler(_riderSeatRotation).premultiply(_riderRootRelativeQuat);
+          _riderSeatRotation.setFromQuaternion(_riderSeatQuat, 'XYZ');
         }
+
+        this.riderPitchX = (hasAnimatedSeatTransform ? _riderSeatRotation.x : bodyPitch * 0.45) +
+          (hasAnimatedSeatTransform ? 0 : (clipName === 'TakeOff' ? 0.1 : 0)) +
+          (hasAnimatedSeatTransform ? 0 : targetLionPitchX * 0.6);
+        this.riderYawY = hasAnimatedSeatTransform ? _riderSeatRotation.y : 0;
+        this.riderRollZ = hasAnimatedSeatTransform ? _riderSeatRotation.z : flightRollZ;
       }
 
-      this.riderLocalOffsetX = 0;
-      this.riderLocalOffsetY = liveSeatLift + this.flightAltitude;
+      this.riderLocalOffsetX = hasAnimatedSeatTransform ? _riderSeatOffset.x : 0;
+      // player.root уже поднимается на flightAltitude в GameEngine; здесь только локальная высота седла.
+      this.riderLocalOffsetY = hasAnimatedSeatTransform ? _riderSeatOffset.y : liveSeatLift;
+      this.riderLocalOffsetZ = hasAnimatedSeatTransform ? _riderSeatOffset.z : 0;
       this.currentRiderClipOverride = riderClip;
     }
   }
