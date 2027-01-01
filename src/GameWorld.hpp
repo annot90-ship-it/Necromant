@@ -94,6 +94,14 @@ struct MinionUnit {
     float attack_anim_timer = 0.0f;
     float attack_anim_duration = 0.68f;
     int attack_combo_step = 0;
+
+    // Костяные крылья и полёт всадников (только unit_type == "cavalry").
+    irr::scene::ISceneNode* wing_root = nullptr;
+    irr::scene::ISceneNode* wing_joint[2][3] = {{nullptr, nullptr, nullptr}, {nullptr, nullptr, nullptr}};
+    bool airborne = false;
+    float air_y = 0.0f;
+    float wing_phase = 0.0f;
+    int air_target_idx = -1;
 };
 
 struct EnemyUnit {
@@ -566,6 +574,8 @@ private:
     void clear_swim_bone_pose(irr::scene::IAnimatedMeshSceneNode* anim_node, bool& active_flag);
     bool is_minion_active(const MinionUnit& u) const;
     void sync_mount_minion_visibility();
+    bool is_cavalry_air_mode() const;
+    void update_cavalry_wings(MinionUnit& u, float delta);
     void apply_mounted_cast_pose(float norm_t, int cast_kind);
 
     void cast_skull();

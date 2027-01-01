@@ -1,4 +1,5 @@
 #include "GameWorld.hpp"
+#include "BoneWingsData.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -7,6 +8,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <sstream>
 
 namespace necro {
@@ -100,6 +102,9 @@ float compute_swim_root_y(float x,
 
 constexpr float SKELETON_UNIFORM_HEIGHT = 2.0f;
 constexpr float CAVALRY_UNIFORM_HEIGHT = 2.85f;
+constexpr float CAVALRY_AIR_ENGAGE_RADIUS = 10.0f;  // 3D-расстояние враг — некромант на льве
+constexpr float CAVALRY_AIR_LEASH = 40.0f;          // по горизонтали, затем всадник бросает цель
+constexpr float CAVALRY_AIR_SPACING = 1.7f;         // строй шире, чтобы крылья не пересекались
 
 irr::core::vector3df compose_model_rotation(float facing_yaw_deg,
                                             const SkinnedModelAsset& asset,
@@ -2622,7 +2627,7 @@ void GameWorld::update(float delta, const KeyBindings& keys, const bool* key_dow
                 if (!m_on_raft) {
                     for (int m_i = 0; m_i < static_cast<int>(m_minions.size()); ++m_i) {
                         const MinionUnit& u = m_minions[static_cast<size_t>(m_i)];
-                        if (!is_minion_active(u)) continue;
+                        if (!is_minion_active(u) || u.airborne) continue;
                         if (u.pos.X * u.pos.X + u.pos.Z * u.pos.Z <= SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS) continue;
                         float d_sq = u.pos.getDistanceFromSQ(e.pos);
                         // Tanks generate stronger threat and pull aggro from nearby enemies.
@@ -4166,6 +4171,36 @@ void GameWorld::update_minions(float delta) {
             }
         }
 
+        if (u.unit_type == "cavalry" && is_cavalry_air_mode()) {
+            auto alive = [&](int idx) {
+                return idx >= 0 && idx < static_cast<int>(m_enemies.size()) &&
+                       !m_enemies[static_cast<size_t>(idx)].dead && !m_enemies[static_cast<size_t>(idx)].is_culled;
+            };
+            if (!alive(u.air_target_idx) || m_minion_command_mode == MinionCommandMode::FollowOnly || in_safe ||
+                std::hypot(m_enemies[static_cast<size_t>(u.air_target_idx)].pos.X - m_player_pos.X,
+                           m_enemies[static_cast<size_t>(u.air_target_idx)].pos.Z - m_player_pos.Z) > CAVALRY_AIR_LEASH) {
+                u.air_target_idx = -1;
+            }
+            if (u.air_target_idx < 0 && !in_safe && m_minion_command_mode != MinionCommandMode::FollowOnly) {
+                if (alive(m_forced_target_enemy_idx)) {
+                    u.air_target_idx = m_forced_target_enemy_idx;
+                } else {
+                    float best_sq = CAVALRY_AIR_ENGAGE_RADIUS * CAVALRY_AIR_ENGAGE_RADIUS;
+                    for (int enemy_idx : m_active_enemy_indices) {
+                        if (!alive(enemy_idx)) continue;
+                        const float d_sq = m_enemies[static_cast<size_t>(enemy_idx)].pos.getDistanceFromSQ(m_player_pos);
+                        if (d_sq <= best_sq) {
+                            best_sq = d_sq;
+                            u.air_target_idx = enemy_idx;
+                        }
+                    }
+                }
+            }
+            u.cached_target_idx = u.air_target_idx;
+        } else {
+            u.air_target_idx = -1;
+        }
+
         if (u.cached_target_idx >= 0 && u.cached_target_idx < static_cast<int>(m_enemies.size())) {
             const size_t ti = static_cast<size_t>(u.cached_target_idx);
             if (is_ranged) minion_slot_idx[i] = ranged_slot_total[ti]++;
@@ -4286,6 +4321,11 @@ void GameWorld::update_minions(float delta) {
             eff_local_x = side * (1.15f + static_cast<float>(row % 3) * 0.90f);
             eff_local_z = -2.35f - static_cast<float>(row) * 1.40f;
         }
+        const bool flies_with_player = (u.unit_type == "cavalry") && is_cavalry_air_mode();
+        if (flies_with_player) {
+            eff_local_x *= CAVALRY_AIR_SPACING;
+            eff_local_z *= CAVALRY_AIR_SPACING;
+        }
         const irr::core::vector3df slot_offset(
             std::sin(p_yaw) * eff_local_z + std::cos(p_yaw) * eff_local_x,
             0.0f,
@@ -4298,7 +4338,7 @@ void GameWorld::update_minions(float delta) {
         float desired_move_speed = u.move_speed * move_speed_mult;
         const float eff_run_speed = u.run_speed * move_speed_mult;
 
-        if (m_minion_command_mode == MinionCommandMode::Patrol && u.cached_target_idx < 0 && u.action_lock_timer <= 0.0f) {
+        if (m_minion_command_mode == MinionCommandMode::Patrol && !flies_with_player && u.cached_target_idx < 0 && u.action_lock_timer <= 0.0f) {
             const int g = patrol_group_for_type(u.unit_type);
             const PatrolGroupState& pg = m_patrol_groups[g];
             if (pg.has_target) {
@@ -4354,7 +4394,8 @@ void GameWorld::update_minions(float delta) {
             const float dz = tgt.pos.Z - u.pos.Z;
             const float d_tgt = std::sqrt(dx * dx + dz * dz);
             const float d_slot = std::hypot(desired_pos.X - u.pos.X, desired_pos.Z - u.pos.Z);
-            if (d_tgt <= u.attack_range && (is_ranged || d_slot <= 1.25f || u.attack_cooldown <= 0.15f)) {
+            if (!(u.airborne && u.air_y - effective_ground_y(u.pos.X, u.pos.Z) > 0.4f) &&
+                d_tgt <= u.attack_range && (is_ranged || d_slot <= 1.25f || u.attack_cooldown <= 0.15f)) {
                 u.model_yaw = lerp_angle(u.model_yaw, std::atan2(dx, dz), std::min(1.0f, delta * 12.0f));
                 if (u.attack_cooldown <= 0.0f) {
                     u.attack_cooldown = u.attack_interval / atk_speed_mult;
@@ -4402,6 +4443,10 @@ void GameWorld::update_minions(float delta) {
                 desired_move_speed = (player_horizontal_speed > 0.25f)
                     ? player_horizontal_speed
                     : clampf(d_slot * 2.1f, 2.2f, u.move_speed * move_speed_mult);
+                if (u.airborne) {
+                    // В воздухе догоняем льва: его скорость плюс добавка за отставание.
+                    desired_move_speed = clampf(player_horizontal_speed + d_slot * 1.6f, 4.0f, 45.0f);
+                }
                 if (u.is_swimming) {
                     desired_move_speed = clampf(desired_move_speed * 0.74f, WALK_SPEED * 0.65f, RUN_SPEED * 0.78f);
                 }
@@ -4433,7 +4478,7 @@ void GameWorld::update_minions(float delta) {
 
         const float next_x = u.pos.X + u.vel.X * delta;
         const float next_z = u.pos.Z + u.vel.Z * delta;
-        if (m_minion_command_mode == MinionCommandMode::Patrol && !is_dry_position(next_x, next_z)) {
+        if (m_minion_command_mode == MinionCommandMode::Patrol && !u.airborne && !is_dry_position(next_x, next_z)) {
             u.vel.X = 0.0f;
             u.vel.Z = 0.0f;
             u.patrol_has_target = false;
@@ -4471,7 +4516,7 @@ void GameWorld::update_minions(float delta) {
             float d2 = sx * sx + sz * sz;
             const bool a_cav = (m_minions[a].unit_type == "cavalry");
             const bool b_cav = (m_minions[b].unit_type == "cavalry");
-            const float min_sep = (a_cav && b_cav) ? 2.85f : ((a_cav || b_cav) ? 1.95f : 1.12f);
+            const float min_sep = (a_cav && b_cav) ? ((m_minions[a].airborne || m_minions[b].airborne) ? 4.2f : 2.85f) : ((a_cav || b_cav) ? 1.95f : 1.12f);
             if (d2 < min_sep * min_sep) {
                 if (d2 < 0.0001f) {
                     const float ang = static_cast<float>((a * 7 + b * 13) % 12) * (TAU_F / 12.0f);
@@ -4558,6 +4603,31 @@ void GameWorld::update_minions(float delta) {
             u.pos.Y = m_ground_y;
         }
 
+        if (u.unit_type == "cavalry") {
+            const bool want_air = is_cavalry_air_mode() && u.cached_target_idx < 0;
+            const float floor_y = std::max(m_ground_y, m_water_y);
+            if (want_air && !u.airborne) {
+                u.airborne = true;
+                u.air_y = u.pos.Y;
+            }
+            if (u.airborne) {
+                const float goal_y = want_air ? std::max(floor_y + 2.8f, m_player_pos.Y - 0.6f) : u.pos.Y;
+                const float step = (goal_y > u.air_y ? 12.0f : 16.0f) * delta;
+                u.air_y = std::max(u.pos.Y, move_toward_f(u.air_y, goal_y, step));
+                if (!want_air && u.air_y <= u.pos.Y + 0.05f) {
+                    u.airborne = false;
+                } else {
+                    u.pos.Y = u.air_y;
+                    if (u.air_y > floor_y + 0.4f) {
+                        u.is_swimming = false;
+                        u.swim_blend = 0.0f;
+                        u.swim_pitch_deg = 0.0f;
+                    }
+                }
+            }
+            update_cavalry_wings(u, delta);
+        }
+
         if (u.is_swimming && hspd > 0.55f) {
             u.water_ripple_timer -= delta;
             if (u.water_ripple_timer <= 0.0f) {
@@ -4614,6 +4684,10 @@ void GameWorld::update_minions(float delta) {
                 requested_clip = (u.unit_type == "crossbow" || u.unit_type == "tank") ? "walk_alt" : "walk";
                 clip_speed_scale = clampf(hspd / 4.2f, 0.80f, 1.35f);
             }
+        }
+        if (u.airborne && u.action_lock_timer <= 0.0f && !melee_swing_active) {
+            requested_clip = "gallop";
+            clip_speed_scale = 0.75f;
         }
         if (u.action_lock_timer <= 0.0f && !melee_swing_active) {
             if (u.is_swimming) {
@@ -5574,7 +5648,7 @@ void GameWorld::damage_player(float amount, int attacker_enemy_idx) {
 void GameWorld::damage_minion(int minion_idx, float amount, int attacker_enemy_idx) {
     if (minion_idx < 0 || minion_idx >= static_cast<int>(m_minions.size())) return;
     MinionUnit& u = m_minions[static_cast<size_t>(minion_idx)];
-    if (!is_minion_active(u)) return;
+    if (!is_minion_active(u) || u.airborne) return;
     if (u.pos.X * u.pos.X + u.pos.Z * u.pos.Z <= SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS) return;
     const float tank_dr = (u.unit_type == "tank") ? 0.85f : 1.0f;
     const float res_mult = std::max(0.55f, 1.0f - static_cast<float>(m_grave_resilience_rank) * 0.10f) * tank_dr;
@@ -8624,6 +8698,69 @@ void GameWorld::clear_swim_bone_pose(irr::scene::IAnimatedMeshSceneNode* anim_no
 bool GameWorld::is_minion_active(const MinionUnit& u) const {
     return !((m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Dismounting) &&
              u.unit_type != "cavalry");
+}
+
+bool GameWorld::is_cavalry_air_mode() const {
+    return m_mount_phase == MountPhase::Mounted && m_active_mount_id == "lion" && m_lion_flying;
+}
+
+void GameWorld::update_cavalry_wings(MinionUnit& u, float delta) {
+    if (!m_smgr || !u.root) return;
+    const bool show = u.airborne && u.air_y - effective_ground_y(u.pos.X, u.pos.Z) > 0.35f;
+    if (!u.wing_root) {
+        if (!show) return;
+        auto make_mesh = [](const bonewings::Vertex* v, size_t vn, const unsigned short* idx, size_t in, float side) {
+            auto* buf = new irr::scene::SMeshBuffer();
+            for (size_t i = 0; i < vn; ++i) {
+                buf->Vertices.push_back(irr::video::S3DVertex(
+                    irr::core::vector3df(v[i].x * side, v[i].y, v[i].z), irr::core::vector3df(0.0f, 1.0f, 0.0f),
+                    irr::video::SColor(255, v[i].r, v[i].g, v[i].b), irr::core::vector2df(0.0f, 0.0f)));
+            }
+            for (size_t i = 0; i < in; ++i) buf->Indices.push_back(idx[i]);
+            buf->recalculateBoundingBox();
+            buf->Material.Lighting = false;
+            buf->Material.FogEnable = true;
+            buf->Material.BackfaceCulling = false;
+            auto* mesh = new irr::scene::SMesh();
+            mesh->addMeshBuffer(buf);
+            mesh->recalculateBoundingBox();
+            buf->drop();
+            return mesh;
+        };
+        u.wing_root = m_smgr->addEmptySceneNode(u.root);
+        for (int s = 0; s < 2; ++s) {
+            const float side = (s == 0) ? 1.0f : -1.0f;
+            irr::scene::ISceneNode* parent = u.wing_root;
+            const float* offsets[3] = {bonewings::mount_offset, bonewings::elbow_offset, bonewings::wrist_offset};
+            irr::scene::SMesh* meshes[3] = {
+                make_mesh(bonewings::arm_vertices, std::size(bonewings::arm_vertices), bonewings::arm_indices, std::size(bonewings::arm_indices), side),
+                make_mesh(bonewings::fore_vertices, std::size(bonewings::fore_vertices), bonewings::fore_indices, std::size(bonewings::fore_indices), side),
+                make_mesh(bonewings::hand_vertices, std::size(bonewings::hand_vertices), bonewings::hand_indices, std::size(bonewings::hand_indices), side)};
+            for (int j = 0; j < 3; ++j) {
+                u.wing_joint[s][j] = m_smgr->addMeshSceneNode(meshes[j], parent, -1,
+                    irr::core::vector3df(offsets[j][0] * side, offsets[j][1], offsets[j][2]));
+                meshes[j]->drop();
+                parent = u.wing_joint[s][j];
+            }
+        }
+        u.wing_phase = static_cast<float>(u.id) * 1.7f;
+    }
+    u.wing_root->setVisible(show);
+    if (!show) return;
+    u.wing_root->setPosition(irr::core::vector3df(0.0f, u.base_y, 0.0f));
+    u.wing_root->setScale(irr::core::vector3df(u.base_scale));
+    u.wing_root->setRotation(irr::core::vector3df(0.0f, u.model_yaw * (180.0f / PI_F), 0.0f));
+    u.wing_phase = std::fmod(u.wing_phase + delta * 5.2f, TAU_F);
+    // Углы те же, что flap() в tools/bone_wings.py.
+    const float angle[3] = {8.0f + 30.0f * std::sin(u.wing_phase),
+                            16.0f * std::sin(u.wing_phase - 0.7f),
+                            20.0f * std::sin(u.wing_phase - 1.4f)};
+    for (int s = 0; s < 2; ++s) {
+        const float side = (s == 0) ? 1.0f : -1.0f;
+        for (int j = 0; j < 3; ++j) {
+            if (u.wing_joint[s][j]) u.wing_joint[s][j]->setRotation(irr::core::vector3df(0.0f, 0.0f, angle[j] * side));
+        }
+    }
 }
 
 void GameWorld::sync_mount_minion_visibility() {
