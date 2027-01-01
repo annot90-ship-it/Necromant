@@ -2719,6 +2719,9 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
     if (m_mount_phase == MountPhase::Mounted) {
         if (m_lion_flying) {
             base_speed = is_sprinting ? (SPRINT_SPEED * 2.05f) : (RUN_SPEED * 1.75f);
+        } else if (m_active_mount_id == "lion") {
+            // У льва на земле только шаг и обычный бег, ускорения по Shift нет.
+            base_speed = m_walk_mode ? (WALK_SPEED * 0.5f) : (RUN_SPEED * 1.45f);
         } else {
             base_speed = is_sprinting ? (SPRINT_SPEED * 1.80f) : (m_walk_mode ? (WALK_SPEED * 0.5f) : (RUN_SPEED * 1.45f));
         }
@@ -3122,6 +3125,9 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
                                      (m_mount_phase == MountPhase::Dismounting && !m_dismount_horse_anim_started);
         if (rider_owns_pose) {
             update_mount_state(delta, horiz_spd, airborne_now, is_sprinting, is_turning);
+            if (m_mount_phase == MountPhase::Mounted && m_active_mount_id == "lion") {
+                attach_rider_to_lion_saddle(mount_seat_lift, horiz_spd);
+            }
             if (m_mount_phase == MountPhase::Mounted && m_mounted_cast_timer > 0.0f) {
                 const float norm_t = clampf(1.0f - (m_mounted_cast_timer / std::max(0.01f, m_mounted_cast_duration)), 0.0f, 1.0f);
                 apply_mounted_cast_pose(norm_t, m_mounted_cast_kind);
@@ -7371,15 +7377,13 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
         } else if (horiz_spd <= 0.35f) {
             play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, is_turning ? "walk" : "idle_folded", is_turning ? 0.85f : 1.0f);
             play_player_clip(is_turning ? "mounted_walk" : "mounted_idle", is_turning ? 0.85f : 1.0f);
-        } else if (is_sprinting) {
-            play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "gallop", clampf(horiz_spd / 13.5f, 0.85f, 1.35f));
-            play_player_clip("mounted_gallop", clampf(horiz_spd / 13.5f, 0.85f, 1.35f));
         } else if (m_walk_mode) {
             play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "walk", clampf(horiz_spd / 2.2f, 0.65f, 1.30f));
             play_player_clip("mounted_walk", clampf(horiz_spd / 2.2f, 0.65f, 1.30f));
         } else {
-            play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "trot", clampf(horiz_spd / 8.0f, 0.85f, 1.30f));
-            play_player_clip("mounted_trot", clampf(horiz_spd / 8.0f, 0.85f, 1.30f));
+            const float run_rate = clampf(horiz_spd / (RUN_SPEED * 1.45f), 0.80f, 1.15f);
+            play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "run", run_rate);
+            play_player_clip("mounted_gallop", run_rate);
         }
         return;
     }
@@ -7404,6 +7408,64 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
         play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "trot", clampf(horiz_spd / 8.0f, 0.85f, 1.30f));
         play_player_clip("mounted_trot", clampf(horiz_spd / 8.0f, 0.85f, 1.30f));
     }
+}
+
+// Всадник повторяет все движения седла (кость RiderSeat): качку на бегу и в полёте, наклон и крен льва.
+void GameWorld::attach_rider_to_lion_saddle(float seat_lift, float horiz_spd) {
+    if (!m_player_anim || !m_active_mount_node || !m_winged_lion_asset.mesh) return;
+    irr::scene::ISkinnedMesh* mesh = m_winged_lion_asset.mesh;
+    mesh->animateMesh(m_active_mount_node->getFrameNr(), 1.0f);
+    mesh->skinMesh();
+    const irr::scene::ISkinnedMesh::SJoint* seat = nullptr;
+    const irr::scene::ISkinnedMesh::SJoint* head = nullptr;
+    const auto& joints = mesh->getAllJoints();
+    for (irr::u32 i = 0; i < joints.size(); ++i) {
+        if (joints[i]->Name == "RiderSeat") seat = joints[i];
+        else if (joints[i]->Name == "Head") head = joints[i];
+    }
+    if (!seat || !head) return;
+
+    auto node_matrix = [](const irr::core::vector3df& pos, const irr::core::vector3df& rot,
+                          const irr::core::vector3df& scale) {
+        irr::core::matrix4 m, sm;
+        m.setRotationDegrees(rot);
+        m.setTranslation(pos);
+        sm.setScale(scale);
+        return m * sm;
+    };
+    // Седло в покое: лев без наклона, RiderSeat в позе привязки (0, 1.47, -0.02).
+    const ModelAdjustment hadj = get_model_adjustment("winged_lion");
+    const irr::core::matrix4 rest_lion = node_matrix(
+        m_active_mount_node->getPosition(),
+        compose_model_rotation(0.0f, m_winged_lion_asset, hadj, 0.0f, 0.0f),
+        m_active_mount_node->getScale());
+    irr::core::matrix4 rest_seat_local;
+    rest_seat_local.setTranslation(irr::core::vector3df(0.0f, 1.47f, -0.02f));
+    const irr::core::matrix4 rest_seat = rest_lion * rest_seat_local;
+    const irr::core::matrix4 now_seat = node_matrix(
+        m_active_mount_node->getPosition(), m_active_mount_node->getRotation(),
+        m_active_mount_node->getScale()) * seat->GlobalAnimatedMatrix;
+    irr::core::matrix4 rest_seat_inv;
+    if (!rest_seat.getInverse(rest_seat_inv)) return;
+
+    const ModelAdjustment p_adj = get_model_adjustment("necromancer");
+    irr::core::matrix4 upright;
+    upright.setRotationDegrees(compose_model_rotation(0.0f, m_necro_asset, p_adj, 0.0f, 0.0f));
+    upright.setTranslation(irr::core::vector3df(0.0f, m_player_base_y + seat_lift, 0.0f));
+
+    // Наклон корпуса к холке: сильнее в полёте, умеренно на бегу, чуть на шаге.
+    float lean = 0.0f;
+    if (horiz_spd > 0.35f) lean = m_lion_flying ? 16.0f : (m_walk_mode ? 3.0f : 11.0f);
+    const float toward_head = (head->GlobalAnimatedMatrix.getTranslation().Z >
+                               seat->GlobalAnimatedMatrix.getTranslation().Z) ? 1.0f : -1.0f;
+    const irr::core::vector3df pivot = rest_seat.getTranslation();
+    irr::core::matrix4 to_seat, tilt, from_seat;
+    to_seat.setTranslation(pivot);
+    tilt.setRotationDegrees(irr::core::vector3df(lean * toward_head, 0.0f, 0.0f));
+    from_seat.setTranslation(-pivot);
+    const irr::core::matrix4 rider = now_seat * rest_seat_inv * to_seat * tilt * from_seat * upright;
+    m_player_anim->setPosition(rider.getTranslation());
+    m_player_anim->setRotation(rider.getRotationDegrees());
 }
 
 std::vector<std::string> GameWorld::consume_pending_auto_slots() {

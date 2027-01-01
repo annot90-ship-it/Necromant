@@ -510,6 +510,7 @@ private:
     void toggle_raft();
     void toggle_mount(const std::string& horse_id);
     void force_dismount_instant();
+    void attach_rider_to_lion_saddle(float seat_lift, float horiz_spd);
     void update_mount_state(float delta, float horiz_spd, bool airborne_now, bool is_sprinting, bool is_turning);
     void play_horse_clip(irr::scene::IAnimatedMeshSceneNode* node, const SkinnedModelAsset& asset,
                          const std::string& model_id, std::string& cur_clip,

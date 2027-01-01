@@ -376,7 +376,7 @@ const std::vector<ClipRequest>& ModelLoader::lion_clips() {
         {"idle", {"Idle"}, true},
         {"idle_folded", {"Idle_Folded", "Idle"}, true},
         {"walk", {"Walk"}, true},
-        {"trot", {"Walk"}, true},
+        {"trot", {"Run"}, true},
         {"run", {"Run"}, true},
         {"gallop", {"Run"}, true},
         {"takeoff", {"TakeOff"}, false},
