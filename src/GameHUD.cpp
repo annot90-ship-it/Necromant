@@ -1409,8 +1409,10 @@ irr::video::ITexture* GameHUD::get_skin_texture(const std::string& name) {
     irr::video::ITexture* tex = nullptr;
     std::string path = "assets/ui/skin/" + name + ".png";
     const auto custom = m_theme_files.find(name);
-    if (custom != m_theme_files.end()) path = custom->second;
-    const bool fitted = custom != m_theme_files.end() && (name.rfind("hud_", 0) == 0 || name == "bezel");
+    const bool use_custom = custom != m_theme_files.end() && name != "panel";
+    if (use_custom) path = custom->second;
+    const bool fitted = use_custom && (name.rfind("hud_", 0) == 0 || name == "bezel" ||
+                                       name == "window" || name.rfind("talents_window_", 0) == 0);
     if (m_driver && fitted && m_device->getFileSystem()->existFile(path.c_str())) {
         tex = load_fitted_skin(name, path);
     } else if (m_driver && m_device->getFileSystem()->existFile(path.c_str())) {
@@ -1690,6 +1692,10 @@ void GameHUD::draw_nine_slice(irr::video::ITexture* tex, const irr::core::recti&
 
 // Фон большого окна: металлическая рама и черепа по углам.
 void GameHUD::draw_window(const irr::core::recti& r, irr::u32 alpha) {
+    if (draw_hud_skin("window", r)) {
+        m_own_window = true;
+        return;
+    }
     irr::video::ITexture* frame = get_skin_texture("window");
     if (!frame) {
         draw_panel(r, irr::video::SColor(alpha, 13, 20, 34), color_f(0.76f, 0.60f, 0.24f), 2);
@@ -1736,6 +1742,9 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
     const int y0 = r.UpperLeftCorner.Y;
     const int x1 = r.LowerRightCorner.X;
     const int y1 = r.LowerRightCorner.Y;
+
+    // Own window picture: do not cover it with big section blocks (the bag grid stays).
+    if (m_own_window && !keep_colors && w >= 300 && h >= 150 && r != m_inv_scroll_rect) return;
 
     // Оформление по утверждённому макету: ячейки и панели из assets/ui/skin.
     if (!keep_colors && w >= 14 && h >= 14 && bg.getAlpha() > 0 && border_w > 0) {
@@ -2092,6 +2101,7 @@ void GameHUD::render() {
     m_click_zones.clear();
     m_blocking_rects.clear();
     m_tooltip.visible = false;
+    m_own_window = false;
 
     render_world_nameplates(sw, sh);
     render_player_and_target_frames(sw, sh);
@@ -2101,6 +2111,7 @@ void GameHUD::render() {
     render_chat_log(sw, sh);
     render_action_bar(sw, sh);
     render_micro_menu(sw, sh);
+    m_own_window = false;
     render_toast(sw, sh);
 
     switch (m_modal) {
@@ -2117,6 +2128,7 @@ void GameHUD::render() {
         case HudModal::None: break;
     }
 
+    m_own_window = false;
     render_tooltip(sw, sh);
     render_drag_preview();
 }
@@ -3691,7 +3703,8 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     // Own picture is drawn a little larger than the window, so ornaments can stick out.
     // With an own picture the section backgrounds are not drawn: only cells, buttons and text.
     const bool own_skin = draw_hud_skin("hud_inventory", win);
-    if (!own_skin) {
+    if (own_skin) m_own_window = true;
+    else {
         draw_window(win, 232);
         draw_title_banner(win, "Персонаж и инвентарь");
     }
@@ -3980,7 +3993,8 @@ void GameHUD::render_modal_talents(int sw, int sh) {
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
     const char* talent_window_skins[3] = {"talents_window_army", "talents_window_magic", "talents_window_blood"};
     irr::video::ITexture* talent_window = get_skin_texture(talent_window_skins[clamp_i(m_talent_tab, 0, 2)]);
-    if (talent_window) draw_nine_slice(talent_window, win, 16, 250);
+    if (draw_hud_skin(talent_window_skins[clamp_i(m_talent_tab, 0, 2)], win)) m_own_window = true;
+    else if (talent_window) draw_nine_slice(talent_window, win, 16, 250);
     else draw_window(win, 250);
     m_blocking_rects.push_back(win);
 
@@ -6078,11 +6092,11 @@ void GameHUD::render_modal_settings(int sw, int sh) {
         struct ThemeEntry { std::string id; std::string label; };
         const std::vector<ThemeEntry> entries = {
             {"hud_player", "Фон: панель игрока"}, {"hud_target", "Фон: панель цели"},
-            {"hud_inventory", "Фон: окно инвентаря"}, {"hud_army", "Фон: карточка миньона"},
+            {"window", "Фон: все окна"}, {"hud_inventory", "Фон: окно инвентаря"}, {"hud_army", "Фон: карточка миньона"},
             {"hud_hotbar", "Фон: панель умений"}, {"hud_chat", "Фон: чат"},
             {"hud_menu", "Фон: панель меню"}, {"hud_gold", "Фон: золото"},
             {"world_map", "Основная карта мира"}, {"bezel", "Рамка мини-карты"},
-            {"window", "Рамки окон"}, {"panel", "Панели"}, {"slot", "Ячейки"},
+            {"slot", "Ячейки"},
             {"banner", "Ленты заголовков"}, {"corner", "Угловые элементы"},
             {"btn", "Кнопки обычные"}, {"btn_on", "Кнопки выбранные"},
             {"btn_off", "Кнопки отключённые"}, {"btn_red", "Кнопки закрытия"}, {"close", "Значок закрытия"},
