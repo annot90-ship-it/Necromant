@@ -20,7 +20,9 @@ on:
 permissions:
   contents: write
 
-concurrency: model-previews
+concurrency:
+  group: model-previews
+  cancel-in-progress: true
 
 jobs:
   previews:
