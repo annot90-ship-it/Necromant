@@ -31,6 +31,7 @@ import {
   evaluatePortalSequence,
   PORTAL_SIDE_OFFSET,
   RIDER_WORLD_SCALE,
+  NECRO_MOUNTED_PELVIS_Y,
 } from './scene/mountPortal';
 
 type PresetId = 'hero' | 'front' | 'side' | 'head' | 'paws' | 'wings' | 'top';
@@ -281,6 +282,21 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
     let lastPtrY = 0;
     let disposed = false;
 
+    const attachRiderToSeat = () => {
+      if (!riderRoot || !lionInst?.seatNode) return;
+      if (riderRoot.parent !== lionInst.seatNode) {
+        lionInst.seatNode.add(riderRoot);
+      }
+      riderRoot.position.set(0, -NECRO_MOUNTED_PELVIS_Y / WINGED_LION_SCALE, 0);
+      riderRoot.rotation.set(0, 0, 0);
+    };
+
+    const detachRiderFromSeat = () => {
+      if (riderRoot && riderRoot.parent !== scene) {
+        scene.attach(riderRoot);
+      }
+    };
+
     let cameraTransitionActive = false;
     _targetPos.copy(camera.position);
     _targetLook.copy(controls.target);
@@ -328,7 +344,15 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
           });
           riderRoot = cloned;
           riderRoot.visible = currentShowRider;
-          scene.add(riderRoot);
+          if (
+            lionInst?.seatNode &&
+            currentAnim !== 'Summon' &&
+            currentAnim !== 'Dismiss'
+          ) {
+            attachRiderToSeat();
+          } else {
+            scene.add(riderRoot);
+          }
 
           riderMixer = new THREE.AnimationMixer(cloned);
           gltf.animations.forEach((clip) => {
@@ -365,6 +389,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
 
       if (mode === 'Summon' || mode === 'Dismiss') {
         ensureRiderLoaded();
+        detachRiderFromSeat();
         if (mode === 'Summon') {
           setStatusNote('Портал открывается справа → крылатый лев поднимается → некромант садится в седло');
           activeRiderClip = '';
@@ -392,6 +417,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
         activeRiderClip = '';
         playRiderClip(ANIM_TO_RIDER_CLIP[mode], false);
       } else {
+        attachRiderToSeat();
         portal.setState(0, 0);
         const label = ANIM_OPTIONS.find((a) => a.id === mode)?.label ?? mode;
         setStatusNote(`Winged_Lion_animated.glb — анимация: ${label}`);
@@ -418,6 +444,9 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
         inst.root.scale.setScalar(WINGED_LION_SCALE);
         scene.add(inst.root);
         lionInst = inst;
+        if (riderRoot && currentAnim !== 'Summon' && currentAnim !== 'Dismiss') {
+          attachRiderToSeat();
+        }
         setLoadingLion(false);
         setStatusNote('Winged_Lion_animated.glb загружен (11 клипов, портал справа / сход влево)');
         applyLionClipForMode(currentAnim, true);
@@ -474,7 +503,12 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
       },
       setRider: (show) => {
         currentShowRider = show;
-        if (show) ensureRiderLoaded();
+        if (show) {
+          ensureRiderLoaded();
+          if (currentAnim !== 'Summon' && currentAnim !== 'Dismiss') {
+            attachRiderToSeat();
+          }
+        }
         if (riderRoot) riderRoot.visible = show;
       },
       setFlightDemo: (on) => {
@@ -610,6 +644,9 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
           portalTimer = 0;
           dismissLionPortalStarted = false;
           activeRiderClip = '';
+          if (currentAnim === 'Summon') {
+            attachRiderToSeat();
+          }
           if (lionInst) {
             applyLionClipForMode(currentAnim, true);
           }
@@ -628,18 +665,20 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
         if (riderRoot) {
           const isRaw = currentAnim === 'Summon_Raw' || currentAnim === 'Dismiss_Raw';
           riderRoot.visible = currentShowRider && !isRaw;
-          const seatLift = lionInst
-            ? computeWingedLionSeatOffsetY(lionInst, lionInst.baseSeatLiftY)
-            : 0;
-          const bodyPitch = lionInst ? computeWingedLionBodyPitchX(lionInst) : 0;
-          riderRoot.position.set(0, airborneAlt + seatLift, 0);
-          riderRoot.rotation.set(
-            bodyPitch * 0.45 +
-              (currentAnim === 'TakeOff' ? 0.1 : 0) +
-              (flightDemo ? THREE.MathUtils.clamp(demoPitch * 0.25, -0.18, 0.22) : 0),
-            flightDemo ? demoYaw : 0,
-            flightDemo ? THREE.MathUtils.clamp(demoTurnRate * 0.16, -0.22, 0.22) : 0
-          );
+          if (!lionInst?.seatNode || riderRoot.parent !== lionInst.seatNode) {
+            const seatLift = lionInst
+              ? computeWingedLionSeatOffsetY(lionInst, lionInst.baseSeatLiftY)
+              : 0;
+            const bodyPitch = lionInst ? computeWingedLionBodyPitchX(lionInst) : 0;
+            riderRoot.position.set(0, airborneAlt + seatLift, 0);
+            riderRoot.rotation.set(
+              bodyPitch * 0.45 +
+                (currentAnim === 'TakeOff' ? 0.1 : 0) +
+                (flightDemo ? THREE.MathUtils.clamp(demoPitch * 0.25, -0.18, 0.22) : 0),
+              flightDemo ? demoYaw : 0,
+              flightDemo ? THREE.MathUtils.clamp(demoTurnRate * 0.16, -0.22, 0.22) : 0
+            );
+          }
         }
 
         shadowMesh.position.set(0, 0.002, 0.05);
