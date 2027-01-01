@@ -7,6 +7,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <objidl.h>
 #include <algorithm>
 #include <gdiplus.h>
 #include <atomic>

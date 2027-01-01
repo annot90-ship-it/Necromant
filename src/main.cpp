@@ -101,7 +101,7 @@ int main()
 #ifdef _WIN32
     if (driver) {
         const irr::video::SExposedVideoData& exposed = driver->getExposedVideoData();
-        HWND game_hwnd = exposed.D3D9.HWnd;
+        HWND game_hwnd = reinterpret_cast<HWND>(exposed.D3D9.HWnd);
         HICON app_icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
         if (game_hwnd && app_icon) {
             SendMessageW(game_hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(app_icon));
