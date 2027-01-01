@@ -6,6 +6,10 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <sstream>
 #include <utility>
 #ifdef _WIN32
@@ -528,6 +532,7 @@ void GameHUD::reset_default_keybinds() {
 }
 
 void GameHUD::init() {
+    load_theme_settings();
     load_fonts();
     build_static_textures();
 }
@@ -558,7 +563,7 @@ void GameHUD::build_static_textures() {
     // Pre-bake a single crisp North-Up 1024x1024 island atlas once at startup so the world map
     // opens instantly and zooms/pans like a static photo with zero CPU stalls.
     if (!m_world_atlas_hi.tex) {
-        bake_world_atlas_sync(m_world_atlas_hi, "world_atlas_hi", 6200.0f, 1024, true);
+        bake_world_atlas_sync(m_world_atlas_hi, "world_atlas_hi", 6200.0f, m_world_map_resolution, true);
     }
 }
 
@@ -781,6 +786,10 @@ irr::video::ITexture* GameHUD::get_item_icon(const std::string& icon_key, irr::v
     auto it = m_tex_cache.find(key);
     if (it != m_tex_cache.end()) return it->second;
 
+    if (irr::video::ITexture* custom = get_skin_texture("item_" + icon_key)) {
+        m_tex_cache[key] = custom;
+        return custom;
+    }
     CartoonCanvas cv(64, 64);
     cv.draw_cartoon_bg(accent, 0.08f, 0.10f, 0.17f);
 
@@ -1113,6 +1122,10 @@ irr::video::ITexture* GameHUD::get_talent_icon(const std::string& talent_id, irr
     auto it = m_tex_cache.find(key);
     if (it != m_tex_cache.end()) return it->second;
 
+    if (irr::video::ITexture* custom = get_skin_texture("talent_icon_" + talent_id)) {
+        m_tex_cache[key] = custom;
+        return custom;
+    }
     const std::string asset_path = "assets/ui/talents/" + talent_id + ".png";
     if (irr::video::ITexture* authored = m_driver ? m_driver->getTexture(asset_path.c_str()) : nullptr) {
         m_tex_cache[key] = authored;
@@ -1302,7 +1315,9 @@ irr::video::ITexture* GameHUD::get_skin_texture(const std::string& name) {
     auto it = m_tex_cache.find(key);
     if (it != m_tex_cache.end()) return it->second;
     irr::video::ITexture* tex = nullptr;
-    const std::string path = "assets/ui/skin/" + name + ".png";
+    std::string path = "assets/ui/skin/" + name + ".png";
+    const auto custom = m_theme_files.find(name);
+    if (custom != m_theme_files.end()) path = custom->second;
     if (m_driver && m_device->getFileSystem()->existFile(path.c_str())) {
         const bool prev_mips = m_driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
         m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, false);
@@ -1311,6 +1326,156 @@ irr::video::ITexture* GameHUD::get_skin_texture(const std::string& name) {
     }
     m_tex_cache[key] = tex;
     return tex;
+}
+
+irr::video::ITexture* GameHUD::get_theme_preview_texture(const std::string& id) {
+    if (id == "world_map") {
+        irr::video::ITexture* custom = get_skin_texture(id);
+        return custom ? custom : (m_world_atlas_hi.tex ? m_world_atlas_hi.tex : m_world_atlas_lo.tex);
+    }
+    if (id == "talent_army" || id == "talent_magic" || id == "talent_blood") {
+        irr::video::ITexture* custom = get_skin_texture(id);
+        return custom ? custom : get_talent_backdrop_texture();
+    }
+    if (id.rfind("talent_icon_", 0) == 0) return get_talent_icon(id.substr(12), color_f(0.24f, 0.76f, 0.98f));
+    if (id.rfind("ic_", 0) == 0) return get_ability_icon(id.substr(3), color_f(0.24f, 0.76f, 0.98f));
+    if (id.rfind("item_", 0) == 0) return get_item_icon(id.substr(5), color_f(0.24f, 0.76f, 0.98f));
+    return get_skin_texture(id);
+}
+
+void GameHUD::load_theme_settings() {
+    std::ifstream in("theme_settings.ini");
+    std::string key;
+    while (in >> key) {
+        if (key == "map_resolution") {
+            in >> m_world_map_resolution;
+            if (m_world_map_resolution != 512 && m_world_map_resolution != 1024 &&
+                m_world_map_resolution != 2048 && m_world_map_resolution != 4096) m_world_map_resolution = 1024;
+        } else if (key == "map_zoom_max") {
+            in >> m_world_map_zoom_max;
+            m_world_map_zoom_max = clampf(m_world_map_zoom_max, 12.0f, 64.0f);
+        } else if (key == "map_zoom") {
+            in >> m_world_map_zoom;
+            m_world_map_zoom = clampf(m_world_map_zoom, 0.55f, m_world_map_zoom_max);
+        } else if (key == "selected") {
+            in >> m_theme_selected_index;
+        } else if (key == "skin") {
+            std::string id, path;
+            in >> id >> std::quoted(path);
+            if (!id.empty() && !path.empty() && std::filesystem::exists(path)) m_theme_files[id] = path;
+        }
+    }
+}
+
+void GameHUD::save_theme_settings() const {
+    std::ofstream out("theme_settings.ini", std::ios::trunc);
+    if (!out) return;
+    out << "map_resolution " << m_world_map_resolution << "\n";
+    out << "map_zoom_max " << m_world_map_zoom_max << "\n";
+    out << "map_zoom " << m_world_map_zoom << "\n";
+    out << "selected " << m_theme_selected_index << "\n";
+    for (const auto& entry : m_theme_files) out << "skin " << entry.first << " " << std::quoted(entry.second) << "\n";
+}
+
+void GameHUD::invalidate_theme_texture(const std::string& id) {
+    std::vector<std::string> keys = {"skin_" + id};
+    if (id.rfind("ic_", 0) == 0) keys.push_back("ability_v2_" + id.substr(3));
+    if (id.rfind("talent_icon_", 0) == 0) keys.push_back("talent_v2_" + id.substr(12));
+    if (id.rfind("item_", 0) == 0) keys.push_back("item_v2_" + id.substr(5));
+    irr::video::ITexture* old = nullptr;
+    for (const auto& key : keys) {
+        auto it = m_tex_cache.find(key);
+        if (it == m_tex_cache.end()) continue;
+        if (!old) old = it->second;
+        m_tex_cache.erase(it);
+    }
+    if (old && m_driver) m_driver->removeTexture(old);
+}
+
+void GameHUD::rebuild_world_map_atlas(int resolution) {
+    if (!m_driver) return;
+    if (m_world_atlas_hi.tex) m_driver->removeTexture(m_world_atlas_hi.tex);
+    m_world_atlas_hi = MapPatch{};
+    m_world_map_resolution = resolution;
+    bake_world_atlas_sync(m_world_atlas_hi, "world_atlas_hi", 6200.0f, resolution, true);
+}
+
+void GameHUD::import_theme_file(const std::string& id) {
+#ifdef _WIN32
+    wchar_t file_name[MAX_PATH * 4] = {};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = GetForegroundWindow();
+    ofn.lpstrFilter = L"Изображения (*.png;*.jpg;*.jpeg;*.bmp)\0*.png;*.jpg;*.jpeg;*.bmp\0Все файлы (*.*)\0*.*\0";
+    ofn.lpstrFile = file_name;
+    ofn.nMaxFile = static_cast<DWORD>(sizeof(file_name) / sizeof(file_name[0]));
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn)) return;
+    const std::filesystem::path source(file_name);
+    std::string ext = source.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".bmp") {
+        m_toast_text = "Формат изображения не поддерживается";
+        m_toast_timer = 2.6f;
+        return;
+    }
+    std::error_code ec;
+    std::filesystem::create_directories("user_theme", ec);
+    const std::string destination = "user_theme/" + id + ext;
+    std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) {
+        m_toast_text = "Не удалось импортировать изображение";
+        m_toast_timer = 2.6f;
+        return;
+    }
+    auto old = m_theme_files.find(id);
+    if (old != m_theme_files.end() && old->second != destination) std::filesystem::remove(old->second, ec);
+    m_theme_files[id] = destination;
+    invalidate_theme_texture(id);
+    save_theme_settings();
+    m_toast_text = "Изображение темы импортировано";
+    m_toast_timer = 2.6f;
+#else
+    (void)id;
+    m_toast_text = "Импорт изображений доступен в Windows-сборке";
+    m_toast_timer = 2.6f;
+#endif
+}
+
+void GameHUD::export_theme_file(const std::string& id) {
+#ifdef _WIN32
+    irr::video::ITexture* texture = get_theme_preview_texture(id);
+    if (!texture || !m_driver) {
+        m_toast_text = "Нет изображения для экспорта";
+        m_toast_timer = 2.6f;
+        return;
+    }
+    wchar_t file_name[MAX_PATH * 4] = {};
+    wcscpy_s(file_name, L"theme.png");
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = GetForegroundWindow();
+    ofn.lpstrFilter = L"PNG image (*.png)\0*.png\0";
+    ofn.lpstrFile = file_name;
+    ofn.nMaxFile = static_cast<DWORD>(sizeof(file_name) / sizeof(file_name[0]));
+    ofn.lpstrDefExt = L"png";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetSaveFileNameW(&ofn)) return;
+    irr::video::IImage* image = m_driver->createImage(texture);
+    if (!image) {
+        m_toast_text = "Не удалось подготовить изображение";
+        m_toast_timer = 2.6f;
+        return;
+    }
+    const bool ok = m_driver->writeImageToFile(image, file_name);
+    image->drop();
+    m_toast_text = ok ? "Изображение экспортировано" : "Не удалось сохранить PNG";
+    m_toast_timer = 2.6f;
+#else
+    (void)id;
+    m_toast_text = "Экспорт изображений доступен в Windows-сборке";
+    m_toast_timer = 2.6f;
+#endif
 }
 
 void GameHUD::draw_nine_slice(irr::video::ITexture* tex, const irr::core::recti& r, int slice, irr::u32 alpha) {
@@ -2745,7 +2910,8 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
         if (!m_world_atlas_hi.tex) {
             bake_world_atlas_sync(m_world_atlas_hi, "world_atlas_hi", EXT, 1024, true);
         }
-        irr::video::ITexture* base_atlas = m_world_atlas_hi.tex ? m_world_atlas_hi.tex : m_world_atlas_lo.tex;
+        irr::video::ITexture* base_atlas = get_skin_texture("world_map");
+        if (!base_atlas) base_atlas = m_world_atlas_hi.tex ? m_world_atlas_hi.tex : m_world_atlas_lo.tex;
         if (base_atlas) {
             const irr::core::recti dst(
                 static_cast<int>(std::lround(ox - EXT * scale_px)), static_cast<int>(std::lround(oy - EXT * scale_px)),
@@ -3593,8 +3759,10 @@ void GameHUD::render_modal_talents(int sw, int sh) {
     // Talent Canvas (6 rows x 3 columns)
     const irr::core::recti canvas(x0 + 14, y0 + 93, x0 + w - 14, y0 + h - 48);
     draw_panel(canvas, color_f(0.03f, 0.045f, 0.085f, 0.97f), color_f(0.48f, 0.40f, 0.22f), 2);
-    draw_icon(get_talent_backdrop_texture(), make_rect(canvas.UpperLeftCorner.X + 2, canvas.UpperLeftCorner.Y + 2,
-                                                       canvas.getWidth() - 4, canvas.getHeight() - 4));
+    irr::video::ITexture* branch_backdrop = get_skin_texture(std::string("talent_") + branch_keys[m_talent_tab]);
+    if (!branch_backdrop) branch_backdrop = get_talent_backdrop_texture();
+    draw_icon(branch_backdrop, make_rect(canvas.UpperLeftCorner.X + 2, canvas.UpperLeftCorner.Y + 2,
+                                         canvas.getWidth() - 4, canvas.getHeight() - 4));
 
     const std::string active_branch = branch_keys[m_talent_tab];
     const int node_w = 42, node_h = 42;
@@ -4509,15 +4677,21 @@ void GameHUD::render_modal_world_map(int sw, int sh) {
     m_world_map_rect = map_box;
     render_radar_contents(map_box, true, 1.0f);
     // Keep zoom/pan hint cleanly below the map box so it never covers rivers or borders.
-    draw_text(m_font_11, "Колесо: масштаб  ·  ЛКМ: перемещение  ·  Карта высокого разрешения (1024×1024)",
+    draw_text(m_font_11, "Колесо: масштаб  ·  ЛКМ: перемещение  ·  Разрешение " + std::to_string(m_world_map_resolution) + "×" + std::to_string(m_world_map_resolution),
               make_rect(map_box.UpperLeftCorner.X, map_box.LowerRightCorner.Y + 8, map_box.getWidth(), 18),
               color_f(0.76f, 0.86f, 0.94f), true, true);
 
     const int tx = x0 + 520;
     draw_text(m_font_14, "Обозначения зон:", make_rect(tx, y0 + 56, 250, 22), color_f(0.95f, 0.90f, 0.72f));
     draw_text(m_font_11, "Карта служит для осмотра мира.\nНажатие на область карты не\nперемещает персонажа.", make_rect(tx, y0 + 88, 256, 60), color_f(0.82f, 0.88f, 0.94f));
+    make_button(make_rect(tx, y0 + 152, 236, 28), "Центрировать на персонаже", color_f(0.22f, 0.74f, 0.97f), [this]() {
+        const irr::core::vector3df p = m_world->get_player_pos();
+        const float scale = (486.0f * 0.46f * m_world_map_zoom) / ISLAND_SHORE_RADIUS;
+        m_world_map_pan.X = -p.X * scale;
+        m_world_map_pan.Y = p.Z * scale;
+    }, m_font_11);
     const auto& specs = WorldData::get_zone_specs();
-    int legend_y = y0 + 168;
+    int legend_y = y0 + 190;
     for (const auto& sp : specs) {
         draw_panel(make_rect(tx, legend_y + 4, 12, 12), sp.accent, lighten_col(sp.accent, 0.25f), 1, true);
         draw_text(m_font_11, std::to_string(sp.level) + ". " + sp.biome_name,
@@ -5038,10 +5212,10 @@ void GameHUD::render_modal_settings(int sw, int sh) {
     make_button(make_rect(x0 + w - 134, y0 + 12, 118, 30), "Закрыть [Esc]", color_f(0.94f, 0.27f, 0.27f),
                 [this]() { m_rebinding_action.clear(); m_modal = HudModal::None; });
 
-    const char* tabs[7] = {"Графика", "Звук", "Клавиши", "3D модели", "Админ", "Движение", "Админ звук"};
-    for (int t = 0; t < 7; ++t) {
+    const char* tabs[8] = {"Графика", "Звук", "Клавиши", "3D модели", "Админ", "Движение", "Админ звук", "Тема"};
+    for (int t = 0; t < 8; ++t) {
         const bool sel = (m_settings_tab == t);
-        make_button(make_rect(x0 + 16 + t * 108, y0 + 50, 104, 30), tabs[t],
+        make_button(make_rect(x0 + 16 + t * 94, y0 + 50, 90, 30), tabs[t],
                     sel ? color_f(0.86f, 0.68f, 0.26f) : color_f(0.36f, 0.42f, 0.50f),
                     [this, t]() { m_settings_tab = t; }, m_font_11, false,
                     sel ? color_f(0.16f, 0.14f, 0.08f, 0.98f) : color_f(0.08f, 0.10f, 0.15f, 0.94f));
@@ -5596,6 +5770,143 @@ void GameHUD::render_modal_settings(int sw, int sh) {
         for (size_t hi = 0; hi < hint2.size(); ++hi) {
             draw_text(m_font_11, hint2[hi], make_rect(control_x, list_y + 194 + static_cast<int>(hi) * 16, control_w - 6, 16), color_f(0.70f, 0.78f, 0.88f));
         }
+    } else if (m_settings_tab == 7) {
+        struct ThemeEntry { std::string id; std::string label; };
+        const std::vector<ThemeEntry> entries = {
+            {"world_map", "Основная карта мира"}, {"bezel", "Рамка мини-карты"},
+            {"window", "Рамки окон"}, {"panel", "Панели"}, {"slot", "Ячейки"},
+            {"banner", "Ленты заголовков"}, {"corner", "Угловые элементы"},
+            {"btn", "Кнопки обычные"}, {"btn_on", "Кнопки выбранные"},
+            {"btn_off", "Кнопки отключённые"}, {"btn_red", "Кнопки закрытия"}, {"close", "Значок закрытия"},
+            {"talent_army", "Таланты — ветка армии"}, {"talent_magic", "Таланты — тёмная магия"},
+            {"talent_blood", "Таланты — кровь и кость"},
+            {"ic_blue_skull", "Значок — Синий череп"}, {"ic_bone_blast", "Значок — Костяной взрыв"},
+            {"ic_curse_weakness", "Значок — Проклятие"}, {"ic_dark_heal", "Значок — Тёмное лечение"},
+            {"ic_mount_skeleton_horse", "Значок — Костяной конь"}, {"ic_recall_sanctuary", "Значок — Возврат"},
+            {"ic_summon_cavalry", "Значок — Всадник"}, {"ic_summon_crossbow", "Значок — Арбалетчик"},
+            {"ic_summon_mage", "Значок — Маг"}, {"ic_summon_minion", "Значок — Воин"},
+            {"ic_summon_squad", "Значок — Отряд"}, {"ic_summon_tank", "Значок — Танк"},
+            {"mm_bags", "Меню — Сумки"}, {"mm_book", "Меню — Книга"}, {"mm_hero", "Меню — Персонаж"},
+            {"mm_loot", "Меню — Добыча"}, {"mm_map", "Меню — Карта"}, {"mm_opts", "Меню — Настройки"},
+            {"mm_quest", "Меню — Квесты"}, {"mm_shop", "Меню — Лавка"}, {"mm_talents", "Меню — Таланты"},
+            {"item_head", "Предмет — Голова"}, {"item_neck", "Предмет — Шея"},
+            {"item_shoulder", "Предмет — Наплечники"}, {"item_chest", "Предмет — Грудь"},
+            {"item_waist", "Предмет — Пояс"}, {"item_hands", "Предмет — Перчатки"},
+            {"item_legs", "Предмет — Ноги"}, {"item_feet", "Предмет — Обувь"},
+            {"item_ring1", "Предмет — Кольцо"}, {"item_ring2", "Предмет — Второе кольцо"},
+            {"item_staff", "Предмет — Посох"}, {"item_tome", "Предмет — Фолиант"},
+            {"item_bag", "Предмет — Сумка"}, {"item_potion_hp", "Предмет — Зелье здоровья"},
+            {"item_potion_mana", "Предмет — Зелье маны"}, {"item_scroll_power", "Предмет — Свиток силы"},
+            {"item_scroll_armor", "Предмет — Свиток брони"}, {"item_fish_common", "Предмет — Обычная рыба"},
+            {"item_fish_uncommon", "Предмет — Необычная рыба"}, {"item_fish_rare", "Предмет — Редкая рыба"},
+            {"item_fish_epic", "Предмет — Эпическая рыба"}, {"item_fish_legendary", "Предмет — Легендарная рыба"},
+            {"talent_icon_bone_armor", "Талант — Костяная броня"}, {"talent_icon_bone_nova_power", "Талант — Костяная волна"},
+            {"talent_icon_bone_shield", "Талант — Костяной щит"}, {"talent_icon_crossbow_ranks", "Талант — Арбалетчики"},
+            {"talent_icon_dark_crit", "Талант — Тёмный крит"}, {"talent_icon_dark_pact", "Талант — Тёмный договор"},
+            {"talent_icon_frost_nova_skull", "Талант — Ледяная волна"}, {"talent_icon_heal_mastery", "Талант — Мастер лечения"},
+            {"talent_icon_legion", "Талант — Легион"}, {"talent_icon_mage_ranks", "Талант — Маги"},
+            {"talent_icon_mana_efficiency", "Талант — Эффективность маны"}, {"talent_icon_mana_well", "Талант — Колодец маны"},
+            {"talent_icon_minion_ranks", "Талант — Воины"}, {"talent_icon_minion_vampirism", "Талант — Вампиризм"},
+            {"talent_icon_skull_mastery", "Талант — Владение черепом"}, {"talent_icon_soul_harvest", "Талант — Сбор душ"},
+            {"talent_icon_tank_ranks", "Талант — Танки"}, {"talent_icon_unholy_might", "Талант — Нечестивая сила"}
+        };
+        m_theme_entry_count = static_cast<int>(entries.size());
+        m_theme_selected_index = clamp_i(m_theme_selected_index, 0, m_theme_entry_count - 1);
+        const int list_x = body.UpperLeftCorner.X + 10;
+        const int list_y = body.UpperLeftCorner.Y + 10;
+        const int list_w = 218, row_h = 34, visible_rows = 10;
+        m_theme_scroll_row = clamp_i(m_theme_scroll_row, 0, std::max(0, m_theme_entry_count - visible_rows));
+        if (m_theme_selected_index < m_theme_scroll_row) m_theme_scroll_row = m_theme_selected_index;
+        if (m_theme_selected_index >= m_theme_scroll_row + visible_rows) m_theme_scroll_row = m_theme_selected_index - visible_rows + 1;
+        m_theme_list_rect = make_rect(list_x, list_y, list_w, visible_rows * row_h);
+        draw_panel(m_theme_list_rect, color_f(0.025f, 0.04f, 0.07f, 0.98f), color_f(0.42f, 0.50f, 0.62f), 1);
+        for (int row = 0; row < visible_rows; ++row) {
+            const int idx = m_theme_scroll_row + row;
+            if (idx >= m_theme_entry_count) break;
+            const auto& entry = entries[static_cast<size_t>(idx)];
+            const irr::core::recti rr(list_x + 3, list_y + row * row_h + 2, list_x + list_w - 3, list_y + (row + 1) * row_h - 1);
+            const bool selected_row = idx == m_theme_selected_index;
+            if (selected_row) draw_panel(rr, color_f(0.18f, 0.34f, 0.48f), color_f(0.22f, 0.74f, 0.97f), 1);
+            draw_text(m_font_11, entry.label, make_rect(rr.UpperLeftCorner.X + 5, rr.UpperLeftCorner.Y, rr.getWidth() - 10, rr.getHeight()),
+                      selected_row ? color_f(0.99f, 0.90f, 0.56f) : color_f(0.82f, 0.88f, 0.94f), false, true);
+            m_click_zones.push_back(ClickZone{rr, [this, idx]() { m_theme_selected_index = idx; save_theme_settings(); }, nullptr, nullptr});
+        }
+        make_button(make_rect(list_x, list_y + visible_rows * row_h + 6, 104, 26), "Вверх", color_f(0.40f, 0.50f, 0.62f),
+                    [this]() { m_theme_selected_index = clamp_i(m_theme_selected_index - 1, 0, m_theme_entry_count - 1); save_theme_settings(); }, m_font_11);
+        make_button(make_rect(list_x + 112, list_y + visible_rows * row_h + 6, 104, 26), "Вниз", color_f(0.40f, 0.50f, 0.62f),
+                    [this]() { m_theme_selected_index = clamp_i(m_theme_selected_index + 1, 0, m_theme_entry_count - 1); save_theme_settings(); }, m_font_11);
+        const ThemeEntry& selected = entries[static_cast<size_t>(m_theme_selected_index)];
+        const int control_x = list_x + list_w + 14, control_w = body.LowerRightCorner.X - control_x - 10, by = body.UpperLeftCorner.Y;
+        draw_text(m_font_14, selected.label, make_rect(control_x, by + 6, control_w, 24), color_f(0.96f, 0.86f, 0.48f));
+        const auto custom_it = m_theme_files.find(selected.id);
+        const std::string source_path = custom_it == m_theme_files.end() ? "Стандартный ресурс игры" : custom_it->second;
+        draw_text(m_font_11, truncate_utf8_px(m_font_11, source_path, control_w), make_rect(control_x, by + 32, control_w, 20), color_f(0.72f, 0.82f, 0.92f));
+        make_button(make_rect(control_x, by + 58, 150, 30), "Импортировать", color_f(0.22f, 0.74f, 0.97f),
+                    [this, id = selected.id]() { import_theme_file(id); }, m_font_11);
+        make_button(make_rect(control_x + 158, by + 58, 130, 30), "Экспортировать", color_f(0.24f, 0.80f, 0.56f),
+                    [this, id = selected.id]() { export_theme_file(id); }, m_font_11);
+        make_button(make_rect(control_x + 296, by + 58, 112, 30), "Сбросить", color_f(0.78f, 0.38f, 0.30f),
+                    [this, id = selected.id]() {
+                        auto it = m_theme_files.find(id);
+                        if (it != m_theme_files.end()) {
+                            std::error_code ec;
+                            std::filesystem::remove(it->second, ec);
+                            m_theme_files.erase(it);
+                        }
+                        invalidate_theme_texture(id);
+                        save_theme_settings();
+                        m_toast_text = "Возвращено стандартное оформление";
+                        m_toast_timer = 2.4f;
+                    }, m_font_11, custom_it == m_theme_files.end());
+        const irr::core::recti preview_box = make_rect(control_x, by + 98, control_w, 200);
+        draw_panel(preview_box, color_f(0.025f, 0.035f, 0.06f, 0.98f), color_f(0.42f, 0.50f, 0.62f), 1);
+        irr::video::ITexture* preview = get_theme_preview_texture(selected.id);
+        if (preview) {
+            const irr::core::dimension2du psz = preview->getOriginalSize();
+            const float fit = std::min(static_cast<float>(preview_box.getWidth() - 18) / static_cast<float>(std::max(1u, psz.Width)),
+                                       static_cast<float>(preview_box.getHeight() - 18) / static_cast<float>(std::max(1u, psz.Height)));
+            const int pw = std::max(1, static_cast<int>(psz.Width * fit));
+            const int ph = std::max(1, static_cast<int>(psz.Height * fit));
+            const int px = preview_box.UpperLeftCorner.X + (preview_box.getWidth() - pw) / 2;
+            const int py = preview_box.UpperLeftCorner.Y + (preview_box.getHeight() - ph) / 2;
+            draw_icon(preview, make_rect(px, py, pw, ph));
+            char dim[64]; snprintf(dim, sizeof(dim), "%u × %u", psz.Width, psz.Height);
+            draw_text(m_font_11, dim, make_rect(control_x + 8, by + 278, 130, 18), color_f(0.72f, 0.82f, 0.92f));
+        } else draw_text(m_font_11, "Предпросмотр недоступен", preview_box, color_f(0.72f, 0.82f, 0.92f), true, true);
+        if (selected.id == "world_map") {
+            draw_text(m_font_11, "Разрешение генерируемой карты:", make_rect(control_x, by + 304, 220, 20), color_f(0.90f, 0.92f, 0.96f));
+            const int resolutions[4] = {512, 1024, 2048, 4096};
+            for (int i = 0; i < 4; ++i) {
+                const int value = resolutions[i];
+                make_button(make_rect(control_x + i * 96, by + 326, 90, 26), std::to_string(value) + " px",
+                    m_world_map_resolution == value ? color_f(0.22f, 0.74f, 0.97f) : color_f(0.36f, 0.42f, 0.50f),
+                    [this, value]() {
+                        if (m_world_map_resolution != value) {
+                            rebuild_world_map_atlas(value);
+                            save_theme_settings();
+                            m_toast_text = "Разрешение карты обновлено";
+                            m_toast_timer = 2.4f;
+                        }
+                    }, m_font_11);
+            }
+            draw_text(m_font_11, "Максимальное приближение:", make_rect(control_x, by + 358, 220, 20), color_f(0.90f, 0.92f, 0.96f));
+            const int zoom_limits[4] = {12, 24, 48, 64};
+            for (int i = 0; i < 4; ++i) {
+                const int value = zoom_limits[i];
+                make_button(make_rect(control_x + i * 96, by + 380, 90, 26), std::to_string(value) + "×",
+                    std::fabs(m_world_map_zoom_max - static_cast<float>(value)) < 0.1f ? color_f(0.22f, 0.74f, 0.97f) : color_f(0.36f, 0.42f, 0.50f),
+                    [this, value]() {
+                        m_world_map_zoom_max = static_cast<float>(value);
+                        m_world_map_zoom = clampf(m_world_map_zoom, 0.55f, m_world_map_zoom_max);
+                        save_theme_settings();
+                    }, m_font_11);
+            }
+            draw_text(m_font_11, "4096 px требует больше видеопамяти; 512 px снижает затраты на построение карты.",
+                      make_rect(control_x, by + 408, control_w, 18), color_f(0.70f, 0.78f, 0.88f));
+        } else {
+            draw_text(m_font_11, "PNG, JPG и BMP. После импорта изображение сразу применяется и сохраняется в user_theme.",
+                      make_rect(control_x, by + 310, control_w, 34), color_f(0.70f, 0.78f, 0.88f));
+        }
     } else {
         const int bx = body.UpperLeftCorner.X + 12;
         const int by = body.UpperLeftCorner.Y;
@@ -5920,7 +6231,8 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
             return handle_mouse_release(m.X, m.Y, true);
         } else if (m.Event == irr::EMIE_MOUSE_WHEEL) {
             if (m_modal == HudModal::WorldMap && pt_in_rect(m_mouse_x, m_mouse_y, m_world_map_rect)) {
-                m_world_map_zoom = clampf(m_world_map_zoom * (m.Wheel > 0.0f ? 1.18f : (1.0f / 1.18f)), 0.55f, 12.0f);
+                m_world_map_zoom = clampf(m_world_map_zoom * (m.Wheel > 0.0f ? 1.18f : (1.0f / 1.18f)), 0.55f, m_world_map_zoom_max);
+                save_theme_settings();
             } else if (m_modal == HudModal::Inventory && pt_in_rect(m_mouse_x, m_mouse_y, m_inv_scroll_rect)) {
                 m_inv_scroll_row = std::max(0, m_inv_scroll_row + (m.Wheel < 0.0f ? 1 : -1));
             } else if (m_modal == HudModal::Shop && pt_in_rect(m_mouse_x, m_mouse_y, m_shop_scroll_rect)) {
@@ -5938,8 +6250,11 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
                     if (m_quest_log_index < m_quest_list_scroll_row)
                         m_quest_list_scroll_row = m_quest_log_index;
                 }
+            } else if (m_modal == HudModal::Settings && m_settings_tab == 7 && pt_in_rect(m_mouse_x, m_mouse_y, m_theme_list_rect)) {
+                m_theme_scroll_row = clamp_i(m_theme_scroll_row + (m.Wheel < 0.0f ? 1 : -1),
+                                             0, std::max(0, m_theme_entry_count - 10));
             } else if (m_modal == HudModal::Settings && m_settings_tab == 3 && m_model_settings_subtab == 1 &&
-                       pt_in_rect(m_mouse_x, m_mouse_y, m_model_animation_dropdown_rect)) {
+                       pt_in_rect(m_mouse_x, m_mouse_y, m_model_animation_dropdown_rect))
                 m_model_animation_dropdown_scroll_row = clamp_i(m_model_animation_dropdown_scroll_row + (m.Wheel < 0.0f ? 1 : -1),
                                                                  0, std::max(0, m_model_animation_dropdown_option_count - 8));
             } else if (m_modal == HudModal::Settings && m_settings_tab == 3 && m_model_settings_subtab == 1 &&

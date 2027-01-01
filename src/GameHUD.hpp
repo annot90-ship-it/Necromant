@@ -99,6 +99,13 @@ private:
 
     // 2D drawing primitives (Cartoon Fantasy Style)
     irr::video::ITexture* get_skin_texture(const std::string& name);
+    irr::video::ITexture* get_theme_preview_texture(const std::string& id);
+    void load_theme_settings();
+    void save_theme_settings() const;
+    void invalidate_theme_texture(const std::string& id);
+    void rebuild_world_map_atlas(int resolution);
+    void import_theme_file(const std::string& id);
+    void export_theme_file(const std::string& id);
     void draw_nine_slice(irr::video::ITexture* tex, const irr::core::recti& r, int slice, irr::u32 alpha);
     void draw_window(const irr::core::recti& r, irr::u32 alpha);
     void draw_title_banner(const irr::core::recti& win, const std::string& title);
@@ -255,6 +262,13 @@ private:
     irr::core::position2di m_world_map_press_pos{0, 0};
     irr::core::position2di m_world_map_drag_last{0, 0};
     float m_world_map_zoom = 1.0f;
+    float m_world_map_zoom_max = 64.0f;
+    int m_world_map_resolution = 1024;
+    std::unordered_map<std::string, std::string> m_theme_files;
+    int m_theme_selected_index = 0;
+    int m_theme_scroll_row = 0;
+    int m_theme_entry_count = 0;
+    irr::core::recti m_theme_list_rect;
     irr::core::position2df m_world_map_pan{0.0f, 0.0f};
 
     // Scroll & tab states
@@ -268,7 +282,7 @@ private:
     int m_spellbook_scroll_row = 0;
     irr::core::recti m_spellbook_scroll_rect;
     int m_shop_tab = 0;   // 0=buy, 1=upgrade, 2=sell
-    int m_settings_tab = 0; // 0=gfx, 1=audio, 2=keys, 3=3D models, 4=admin, 5=movement, 6=admin sound
+    int m_settings_tab = 0; // 0=gfx, 1=audio, 2=keys, 3=3D models, 4=admin, 5=movement, 6=admin sound, 7=theme
     int m_model_setting_index = 0;
     int m_model_scroll_row = 0;
     int m_model_entry_count = 33;
