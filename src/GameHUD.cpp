@@ -1992,61 +1992,148 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
              color_f(0.14f, 0.72f, 0.24f), color_f(0.05f, 0.07f, 0.11f, 0.92f), color_f(0.32f, 0.46f, 0.34f), hp_buf, m_font_11);
     draw_bar(R(88, 63, 192, 16), m_world->get_mana() / std::max(1.0f, m_world->get_max_mana()),
              color_f(0.12f, 0.45f, 0.90f), color_f(0.05f, 0.07f, 0.11f, 0.92f), color_f(0.26f, 0.38f, 0.56f), mp_buf, m_font_11);
+    m_click_zones.push_back(ClickZone{
+        pf,
+        [this]() { if (m_world) m_world->select_self(); },
+        nullptr,
+        nullptr
+    });
 
-    // Target Enemy Unit Frame
-    if (const EnemyUnit* tgt = m_world->get_selected_target()) {
-        const bool is_b = (tgt->is_boss || tgt->is_miniboss);
-        const irr::core::recti tf = R(304, 14, 272, 78);
-        draw_panel(tf, color_f(0.08f, 0.06f, 0.08f, 0.92f),
-                   is_b ? color_f(0.96f, 0.72f, 0.22f) : color_f(0.76f, 0.34f, 0.24f), 2);
-        m_blocking_rects.push_back(tf);
-
-        std::string tier_tag;
-        irr::video::SColor tier_c = color_f(0.84f, 0.86f, 0.90f);
-        if (tgt->tier == "boss") { tier_tag = "БОСС"; tier_c = color_f(0.99f, 0.78f, 0.24f); }
-        else if (tgt->tier == "miniboss") { tier_tag = "ЭЛ. БОСС"; tier_c = color_f(0.99f, 0.78f, 0.24f); }
-        else if (tgt->tier == "elite") { tier_tag = "Элита"; tier_c = color_f(0.84f, 0.68f, 0.98f); }
-        else if (tgt->tier == "heavy") { tier_tag = "Боец"; }
-
-        const irr::core::recti name_r = R(314, 21, tier_tag.empty() ? 190 : 126, 18);
-        std::string disp_name = tgt->enemy_name;
-        if (m_font_11 && !disp_name.empty()) {
-            const irr::u32 max_w = static_cast<irr::u32>(std::max(24, name_r.getWidth()));
-            if (m_font_11->getDimension(to_irr_wstr(disp_name).c_str()).Width > max_w) {
-                while (!disp_name.empty()) {
-                    while (!disp_name.empty() && (static_cast<unsigned char>(disp_name.back()) & 0xC0) == 0x80) {
-                        disp_name.pop_back();
-                    }
-                    if (!disp_name.empty()) disp_name.pop_back();
-                    if (disp_name.empty() ||
-                        m_font_11->getDimension(to_irr_wstr(disp_name + "...").c_str()).Width <= max_w) {
-                        break;
-                    }
-                }
-                if (!disp_name.empty()) disp_name += "...";
+    // Unified Target Unit Frame (Enemy, own Minion, friendly NPC, or Self)
+    auto truncate_utf8 = [this](std::string s, const irr::core::recti& box) {
+        if (!m_font_11 || s.empty()) return s;
+        const irr::u32 max_w = static_cast<irr::u32>(std::max(24, box.getWidth()));
+        if (m_font_11->getDimension(to_irr_wstr(s).c_str()).Width <= max_w) return s;
+        while (!s.empty()) {
+            while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xC0) == 0x80) {
+                s.pop_back();
+            }
+            if (!s.empty()) s.pop_back();
+            if (s.empty() || m_font_11->getDimension(to_irr_wstr(s + "...").c_str()).Width <= max_w) {
+                break;
             }
         }
-        draw_text(m_font_11, disp_name, name_r, color_f(0.99f, 0.72f, 0.62f), false, true, true, &name_r);
-        if (!tier_tag.empty()) {
-            const irr::core::recti tier_r = R(444, 22, 62, 16);
-            draw_text(m_font_11, tier_tag, tier_r, tier_c, true, true, true, &tier_r);
+        if (!s.empty()) s += "...";
+        return s;
+    };
+
+    const TargetKind tkind = m_world->get_selected_target_kind();
+    const irr::core::recti tf = R(304, 14, 272, 78);
+    if (tkind == TargetKind::Enemy) {
+        if (const EnemyUnit* tgt = m_world->get_selected_target()) {
+            const bool is_b = (tgt->is_boss || tgt->is_miniboss);
+            draw_panel(tf, color_f(0.08f, 0.06f, 0.08f, 0.92f),
+                       is_b ? color_f(0.96f, 0.72f, 0.22f) : color_f(0.76f, 0.34f, 0.24f), 2);
+            m_blocking_rects.push_back(tf);
+
+            std::string tier_tag;
+            irr::video::SColor tier_c = color_f(0.84f, 0.86f, 0.90f);
+            if (tgt->tier == "boss") { tier_tag = "БОСС"; tier_c = color_f(0.99f, 0.78f, 0.24f); }
+            else if (tgt->tier == "miniboss") { tier_tag = "ЭЛ. БОСС"; tier_c = color_f(0.99f, 0.78f, 0.24f); }
+            else if (tgt->tier == "elite") { tier_tag = "Элита"; tier_c = color_f(0.84f, 0.68f, 0.98f); }
+            else if (tgt->tier == "heavy") { tier_tag = "Боец"; }
+
+            const irr::core::recti name_r = R(314, 21, tier_tag.empty() ? 190 : 126, 18);
+            draw_text(m_font_11, truncate_utf8(tgt->enemy_name, name_r), name_r, color_f(0.99f, 0.72f, 0.62f), false, true, true, &name_r);
+            if (!tier_tag.empty()) {
+                const irr::core::recti tier_r = R(444, 22, 62, 16);
+                draw_text(m_font_11, tier_tag, tier_r, tier_c, true, true, true, &tier_r);
+            }
+
+            char thp_buf[64];
+            snprintf(thp_buf, sizeof(thp_buf), "%d / %d", static_cast<int>(std::lround(std::max(0.0f, tgt->hp))),
+                     static_cast<int>(std::lround(std::max(1.0f, tgt->max_hp))));
+            draw_bar(R(314, 46, 190, 22), std::max(0.0f, tgt->hp) / std::max(1.0f, tgt->max_hp),
+                     color_f(0.80f, 0.16f, 0.18f), color_f(0.06f, 0.04f, 0.06f, 0.92f), color_f(0.50f, 0.24f, 0.24f), thp_buf, m_font_11);
+
+            draw_panel(R(512, 22, 56, 56), color_f(0.05f, 0.04f, 0.06f),
+                       is_b ? color_f(0.96f, 0.72f, 0.22f) : color_f(0.82f, 0.34f, 0.28f), 2);
+            irr::video::ITexture* target_portrait = m_world->get_monster_portrait_tex(tgt->variant_id, is_b);
+            if (!target_portrait) target_portrait = get_portrait_texture(is_b ? "boss" : "enemy");
+            draw_icon(target_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
+
+            const irr::core::recti t_lvl = R(546, 60, 24, 24);
+            draw_panel(t_lvl, color_f(0.10f, 0.06f, 0.07f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
+            draw_text(m_font_11, std::to_string(tgt->mob_level), t_lvl, color_f(0.99f, 0.86f, 0.42f), true, true);
         }
+    } else if (tkind == TargetKind::Minion) {
+        if (const MinionUnit* mu = m_world->get_selected_minion()) {
+            std::string m_name = "Скелет-воин";
+            std::string ab_id = "summon_minion";
+            irr::video::SColor accent = color_f(0.18f, 0.83f, 0.75f);
+            if (mu->unit_type == "tank") { m_name = "Скелет-танк"; ab_id = "summon_tank"; accent = color_f(0.22f, 0.74f, 0.97f); }
+            else if (mu->unit_type == "mage") { m_name = "Скелет-маг"; ab_id = "summon_mage"; accent = color_f(0.75f, 0.52f, 0.99f); }
+            else if (mu->unit_type == "crossbow") { m_name = "Арбалетчик"; ab_id = "summon_crossbow"; accent = color_f(0.20f, 0.83f, 0.60f); }
+            else if (mu->unit_type == "cavalry") { m_name = "Всадник-копейщик"; ab_id = "summon_cavalry"; accent = color_f(0.69f, 0.55f, 1.0f); }
+            const int pg = GameWorld::patrol_group_for_type(mu->unit_type) + 1;
+            const std::string grp_tag = "Отр. " + std::to_string(pg);
 
-        char thp_buf[64];
-        snprintf(thp_buf, sizeof(thp_buf), "%d / %d", static_cast<int>(std::lround(std::max(0.0f, tgt->hp))),
-                      static_cast<int>(std::lround(std::max(1.0f, tgt->max_hp))));
-        draw_bar(R(314, 46, 190, 22), std::max(0.0f, tgt->hp) / std::max(1.0f, tgt->max_hp),
-                 color_f(0.80f, 0.16f, 0.18f), color_f(0.06f, 0.04f, 0.06f, 0.92f), color_f(0.50f, 0.24f, 0.24f), thp_buf, m_font_11);
+            draw_panel(tf, color_f(0.05f, 0.08f, 0.11f, 0.92f), accent, 2);
+            m_blocking_rects.push_back(tf);
 
-        draw_panel(R(512, 22, 56, 56), color_f(0.05f, 0.04f, 0.06f),
-                   is_b ? color_f(0.96f, 0.72f, 0.22f) : color_f(0.82f, 0.34f, 0.28f), 2);
-        irr::video::ITexture* target_portrait = m_world->get_monster_portrait_tex(tgt->variant_id, is_b);
-        if (!target_portrait) target_portrait = get_portrait_texture(is_b ? "boss" : "enemy");
-        draw_icon(target_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
+            const irr::core::recti name_r = R(314, 21, 128, 18);
+            draw_text(m_font_11, truncate_utf8(m_name, name_r), name_r, lighten_col(accent, 0.35f), false, true, true, &name_r);
+            const irr::core::recti tag_r = R(444, 22, 62, 16);
+            draw_text(m_font_11, grp_tag, tag_r, color_f(0.84f, 0.92f, 0.98f), true, true, true, &tag_r);
+
+            char mhp_buf[64];
+            snprintf(mhp_buf, sizeof(mhp_buf), "%d / %d", static_cast<int>(std::lround(std::max(0.0f, mu->hp))),
+                     static_cast<int>(std::lround(std::max(1.0f, mu->max_hp))));
+            draw_bar(R(314, 46, 190, 22), std::max(0.0f, mu->hp) / std::max(1.0f, mu->max_hp),
+                     color_f(0.14f, 0.72f, 0.26f), color_f(0.05f, 0.07f, 0.10f, 0.92f), darken_col(accent, 0.25f), mhp_buf, m_font_11);
+
+            draw_panel(R(512, 22, 56, 56), color_f(0.04f, 0.06f, 0.09f), accent, 2);
+            irr::video::ITexture* m_portrait = m_world->get_minion_portrait_tex(mu->unit_type);
+            if (m_portrait) {
+                draw_icon(m_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
+            } else {
+                draw_icon(get_ability_icon(ab_id, accent), R(514, 24, 52, 52));
+            }
+            const irr::core::recti t_lvl = R(546, 60, 24, 24);
+            draw_panel(t_lvl, color_f(0.07f, 0.09f, 0.12f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
+            draw_text(m_font_11, std::to_string(m_world->get_level()), t_lvl, color_f(0.99f, 0.86f, 0.42f), true, true);
+        }
+    } else if (tkind == TargetKind::Npc) {
+        const NpcTargetInfo info = m_world->get_selected_npc_info();
+        if (!info.id.empty()) {
+            const irr::video::SColor gold = color_f(0.92f, 0.74f, 0.30f);
+            draw_panel(tf, color_f(0.06f, 0.07f, 0.11f, 0.92f), gold, 2);
+            m_blocking_rects.push_back(tf);
+
+            const irr::core::recti name_r = R(314, 21, 132, 18);
+            draw_text(m_font_11, truncate_utf8(info.name, name_r), name_r, color_f(0.99f, 0.90f, 0.56f), false, true, true, &name_r);
+            const irr::core::recti role_r = R(444, 22, 62, 16);
+            draw_text(m_font_11, "NPC", role_r, color_f(0.56f, 0.92f, 0.62f), true, true, true, &role_r);
+
+            draw_bar(R(314, 46, 190, 22), 1.0f,
+                     color_f(0.18f, 0.68f, 0.32f), color_f(0.05f, 0.07f, 0.10f, 0.92f), color_f(0.32f, 0.56f, 0.36f), info.role, m_font_11);
+
+            draw_panel(R(512, 22, 56, 56), color_f(0.04f, 0.05f, 0.08f), gold, 2);
+            irr::video::ITexture* n_portrait = m_world->get_npc_portrait_tex(info.id);
+            if (!n_portrait) n_portrait = get_portrait_texture("lich");
+            draw_icon(n_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
+        }
+    } else if (tkind == TargetKind::Self) {
+        const irr::video::SColor self_col = color_f(0.76f, 0.56f, 0.96f);
+        draw_panel(tf, color_f(0.06f, 0.07f, 0.11f, 0.92f), self_col, 2);
+        m_blocking_rects.push_back(tf);
+
+        const irr::core::recti name_r = R(314, 20, 130, 18);
+        draw_text(m_font_11, "Некромант", name_r, color_f(0.98f, 0.86f, 0.44f), false, true, true, &name_r);
+        const irr::core::recti tag_r = R(444, 21, 62, 16);
+        draw_text(m_font_11, "Вы", tag_r, lighten_col(self_col, 0.30f), true, true, true, &tag_r);
+
+        draw_bar(R(314, 41, 190, 19), m_world->get_hp() / std::max(1.0f, m_world->get_max_hp()),
+                 color_f(0.14f, 0.72f, 0.24f), color_f(0.05f, 0.07f, 0.11f, 0.92f), color_f(0.32f, 0.46f, 0.34f), hp_buf, m_font_11);
+        draw_bar(R(314, 63, 190, 16), m_world->get_mana() / std::max(1.0f, m_world->get_max_mana()),
+                 color_f(0.12f, 0.45f, 0.90f), color_f(0.05f, 0.07f, 0.11f, 0.92f), color_f(0.26f, 0.38f, 0.56f), mp_buf, m_font_11);
+
+        draw_panel(R(512, 22, 56, 56), color_f(0.04f, 0.05f, 0.08f), color_f(0.86f, 0.68f, 0.28f), 2);
+        draw_icon(player_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
 
         const irr::core::recti t_lvl = R(546, 60, 24, 24);
-        draw_panel(t_lvl, color_f(0.10f, 0.06f, 0.07f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
-        draw_text(m_font_11, std::to_string(tgt->mob_level), t_lvl, color_f(0.99f, 0.86f, 0.42f), true, true);
+        draw_panel(t_lvl, color_f(0.09f, 0.08f, 0.11f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
+        draw_text(m_font_11, std::to_string(m_world->get_level()), t_lvl, color_f(0.99f, 0.88f, 0.42f), true, true);
     }
 
     // Compact Minion Health Table directly below Necromancer portrait frame
@@ -2324,7 +2411,7 @@ void GameHUD::render_minion_command_panel(int sw, int sh) {
          "Миньоны прекращают атаки, не выбирают врагов и только следуют за некромантом.",
          "summon_minion", color_f(0.70f, 0.76f, 0.86f)},
         {MinionCommandMode::Patrol, "ПАТР", "Патрулирование",
-         "Миньоны медленно обходят сушу вокруг некроманта в радиусе до 10 м. В воду не заходят; другая команда возвращает их в обычный строй.",
+         "3 независимые группы: всадники, танки с миньонами и маги с арбалетчиками. Работает верхом и сохраняется при спешивании.",
          "auto_attack", color_f(0.82f, 0.68f, 0.30f)}
     };
 
@@ -6160,12 +6247,8 @@ bool GameHUD::handle_key_press(irr::EKEY_CODE kc) {
             release_mouse_look();
             return true;
         }
-        if (m_world && m_world->get_selected_target()) {
+        if (m_world && m_world->has_any_selected_target()) {
             m_world->clear_target();
-            return true;
-        }
-        if (m_world && m_world->get_selected_minion_id() >= 0) {
-            m_world->select_minion(-1);
             return true;
         }
         toggle_modal(HudModal::Settings);

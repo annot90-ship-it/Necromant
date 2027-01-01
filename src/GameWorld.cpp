@@ -2095,7 +2095,7 @@ irr::video::ITexture* GameWorld::capture_static_portrait(const SkinnedModelAsset
     if (!node) return tex;
 
     const float sc = (1.80f / std::max(0.1f, asset.height)) * adj.scale;
-    const irr::core::vector3df rot_deg = compose_model_rotation(180.0f + 14.0f, asset, adj);
+    const irr::core::vector3df rot_deg = compose_model_rotation(180.0f + 12.0f, asset, adj);
     const float ground_y = model_ground_offset(asset, sc, adj);
 
     node->setScale(irr::core::vector3df(sc));
@@ -2106,15 +2106,20 @@ irr::video::ITexture* GameWorld::capture_static_portrait(const SkinnedModelAsset
     node->setMaterialFlag(irr::video::EMF_LIGHTING, false);
     node->setMaterialFlag(irr::video::EMF_FOG_ENABLE, false);
     node->setMaterialFlag(irr::video::EMF_BACK_FACE_CULLING, false);
+    node->setMaterialFlag(irr::video::EMF_ZBUFFER, true);
+    node->setMaterialFlag(irr::video::EMF_ZWRITE_ENABLE, true);
+    node->setJointMode(irr::scene::EJUOR_READ);
 
     node->setFrameLoop(static_cast<irr::s32>(idle_f), static_cast<irr::s32>(idle_f));
     node->setAnimationSpeed(0.0f);
     node->setLoopMode(false);
     node->setCurrentFrame(idle_f);
     node->OnAnimate(0);
+    node->animateJoints(true);
     node->updateAbsolutePosition();
 
-    // Frame upper chest and head cleanly using the transformed bounding box.
+    // Frame upper chest and head cleanly using the transformed bounding box,
+    // refining onto the actual Head/Neck joints when face_crop is enabled.
     irr::core::matrix4 rm;
     rm.setRotationDegrees(rot_deg);
     irr::core::aabbox3df rb = asset.bounds;
@@ -2122,15 +2127,50 @@ irr::video::ITexture* GameWorld::capture_static_portrait(const SkinnedModelAsset
     const float min_y = rb.MinEdge.Y * sc + ground_y;
     const float max_y = rb.MaxEdge.Y * sc + ground_y;
     const float h = std::max(0.3f, max_y - min_y);
-    const float cx = (rb.MinEdge.X + rb.MaxEdge.X) * 0.5f * sc;
-    const float cz = (rb.MinEdge.Z + rb.MaxEdge.Z) * 0.5f * sc;
+    float cx = (rb.MinEdge.X + rb.MaxEdge.X) * 0.5f * sc;
+    float cz = (rb.MinEdge.Z + rb.MaxEdge.Z) * 0.5f * sc;
     const float w = std::max(0.3f, (rb.MaxEdge.X - rb.MinEdge.X) * sc);
-    const float focus_y = min_y + h * (face_crop ? 0.84f : 0.72f);
+    float focus_y = min_y + h * (face_crop ? 0.78f : 0.72f);
+    if (face_crop) {
+        irr::scene::IBoneSceneNode* head_b = node->getJointNode("Head");
+        if (!head_b) head_b = node->getJointNode("head");
+        irr::scene::IBoneSceneNode* neck_b = node->getJointNode("Neck");
+        if (!neck_b) neck_b = node->getJointNode("neck");
+        if (head_b && neck_b) {
+            const irr::core::vector3df hp = head_b->getAbsolutePosition();
+            const irr::core::vector3df np = neck_b->getAbsolutePosition();
+            const float avg_y = (hp.Y + np.Y) * 0.5f + h * 0.03f;
+            if (avg_y > min_y + h * 0.40f && avg_y < max_y + h * 0.10f) {
+                cx = (hp.X + np.X) * 0.5f;
+                cz = (hp.Z + np.Z) * 0.5f;
+                focus_y = avg_y;
+            }
+        } else if (head_b) {
+            const irr::core::vector3df hp = head_b->getAbsolutePosition();
+            if (hp.Y > min_y + h * 0.40f && hp.Y < max_y + h * 0.10f) {
+                cx = hp.X;
+                cz = hp.Z;
+                focus_y = hp.Y;
+            }
+        } else if (neck_b) {
+            const irr::core::vector3df np = neck_b->getAbsolutePosition();
+            if (np.Y > min_y + h * 0.40f && np.Y < max_y + h * 0.10f) {
+                cx = np.X;
+                cz = np.Z;
+                focus_y = np.Y + h * 0.08f;
+            }
+        }
+    }
     const float dist = face_crop
-        ? std::max(0.62f, std::max(h * 0.34f, w * 0.68f))
+        ? clampf(h * 0.48f, 0.88f, 1.42f)
         : std::max(0.92f, std::max(h * 0.52f, w * 0.85f));
     if (m_portrait_cam) {
-        m_portrait_cam->setPosition(irr::core::vector3df(cx + w * 0.06f, focus_y + h * 0.03f, rb.MaxEdge.Z * sc + dist));
+        m_portrait_cam->setNearValue(0.05f);
+        m_portrait_cam->setFarValue(30.0f);
+        m_portrait_cam->setAspectRatio(1.0f);
+        m_portrait_cam->setFOV(36.0f * (PI_F / 180.0f));
+        const float cam_z = std::max(cz + dist, rb.MaxEdge.Z * sc + dist * 0.55f);
+        m_portrait_cam->setPosition(irr::core::vector3df(cx + (face_crop ? 0.04f : w * 0.06f), focus_y + h * 0.02f, cam_z));
         m_portrait_cam->setTarget(irr::core::vector3df(cx, focus_y, cz));
         m_portrait_cam->updateAbsolutePosition();
     }
@@ -2140,6 +2180,7 @@ irr::video::ITexture* GameWorld::capture_static_portrait(const SkinnedModelAsset
     m_driver->setRenderTarget(nullptr, false, false);
     const irr::core::dimension2du ssz = m_driver->getScreenSize();
     m_driver->setViewPort(irr::core::recti(0, 0, static_cast<irr::s32>(ssz.Width), static_cast<irr::s32>(ssz.Height)));
+    m_driver->setMaterial(irr::video::SMaterial());
 
     node->remove();
     return tex;
@@ -2151,11 +2192,11 @@ irr::video::ITexture* GameWorld::get_player_portrait_tex() {
             m_necro_asset,
             get_model_adjustment("necromancer"),
             "portrait_photo_player",
-            irr::video::SColor(255, 16, 21, 34),
+            irr::video::SColor(255, 24, 30, 52),
             m_player_portrait_tex,
             true
         );
-        m_player_portrait_dirty = false;
+        m_player_portrait_dirty = (m_player_portrait_tex == nullptr);
     }
     return m_player_portrait_tex;
 }
@@ -2179,6 +2220,55 @@ irr::video::ITexture* GameWorld::get_monster_portrait_tex(const std::string& var
         m_monster_portrait_dirty[key] = false;
     }
     return m_monster_portrait_cache[key];
+}
+
+irr::video::ITexture* GameWorld::get_minion_portrait_tex(const std::string& unit_type) {
+    auto cache_it = m_minion_portrait_cache.find(unit_type);
+    if (cache_it != m_minion_portrait_cache.end() && cache_it->second) return cache_it->second;
+    auto asset_it = m_minion_assets.find(unit_type);
+    if (asset_it == m_minion_assets.end() || !asset_it->second.valid) return nullptr;
+    const std::string adj_id = "skeleton_" + unit_type;
+    const irr::video::SColor bg(255, 16, 30, 38);
+    irr::video::ITexture* tex = capture_static_portrait(
+        asset_it->second,
+        get_model_adjustment(adj_id),
+        "portrait_photo_minion_" + unit_type,
+        bg,
+        nullptr,
+        unit_type != "cavalry"
+    );
+    if (tex) m_minion_portrait_cache[unit_type] = tex;
+    return tex;
+}
+
+irr::video::ITexture* GameWorld::get_npc_portrait_tex(const std::string& npc_id) {
+    auto cache_it = m_npc_portrait_cache.find(npc_id);
+    if (cache_it != m_npc_portrait_cache.end() && cache_it->second) return cache_it->second;
+    const SkinnedModelAsset* asset = nullptr;
+    std::string adj_id = npc_id;
+    if (npc_id == "merchant") {
+        auto it = m_minion_assets.find("mage");
+        if (it != m_minion_assets.end() && it->second.valid) asset = &it->second;
+        adj_id = "skeleton_mage";
+    } else if (npc_id == "quest_npc" && m_quest_npc_asset.valid) {
+        asset = &m_quest_npc_asset;
+    } else if (npc_id == "angler_npc" && m_angler_npc_asset.valid) {
+        asset = &m_angler_npc_asset;
+    } else if (npc_id == "stable_npc" && m_stable_npc_asset.valid) {
+        asset = &m_stable_npc_asset;
+    }
+    if (!asset) return nullptr;
+    const irr::video::SColor bg(255, 24, 28, 42);
+    irr::video::ITexture* tex = capture_static_portrait(
+        *asset,
+        get_model_adjustment(adj_id),
+        "portrait_photo_npc_" + npc_id,
+        bg,
+        nullptr,
+        true
+    );
+    if (tex) m_npc_portrait_cache[npc_id] = tex;
+    return tex;
 }
 
 void GameWorld::spawn_all_zone_encounters() {
@@ -3119,9 +3209,15 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
     }
 
     if (m_selected_enemy_idx >= 0 && m_selected_enemy_idx < static_cast<int>(m_enemies.size())) {
-        if (m_enemies[static_cast<size_t>(m_selected_enemy_idx)].pos.getDistanceFromSQ(m_player_pos) > 3025.0f) {
+        const EnemyUnit& sel = m_enemies[static_cast<size_t>(m_selected_enemy_idx)];
+        if (sel.dead || sel.is_culled || sel.pos.getDistanceFromSQ(m_player_pos) > 3025.0f) {
             m_selected_enemy_idx = -1;
+            if (m_selected_target_kind == TargetKind::Enemy) {
+                m_selected_target_kind = TargetKind::None;
+            }
         }
+    } else if (m_selected_target_kind == TargetKind::Enemy) {
+        m_selected_target_kind = TargetKind::None;
     }
 
     // Automatic staff melee / necrotic bolt combat when auto-attack is enabled (or low mana)
@@ -3481,7 +3577,7 @@ void GameWorld::handle_world_left_click(int screen_x, int screen_y) {
         }
     }
 
-    // 4. Living minions (lowest click priority)
+    // 4. Living minions (lower click priority than enemies)
     if (hit_kind == 0) {
         for (int i = 0; i < static_cast<int>(m_minions.size()); ++i) {
             const MinionUnit& u = m_minions[static_cast<size_t>(i)];
@@ -3495,21 +3591,35 @@ void GameWorld::handle_world_left_click(int screen_x, int screen_y) {
         }
     }
 
+    // 5. Self (Necromancer, lowest click priority)
+    if (hit_kind == 0 && !m_dead) {
+        const float self_center_y = (m_mount_phase == MountPhase::Mounted) ? 1.55f : 1.05f;
+        const float t = ray_sphere_t(ray, m_player_pos + irr::core::vector3df(0.0f, self_center_y, 0.0f), 0.78f);
+        if (t >= 0.0f && t < best_t) {
+            best_t = t;
+            hit_kind = 8;
+        }
+    }
+
     if (hit_kind == 1) {
+        select_npc("merchant");
         m_shop_open_req = true;
     } else if (hit_kind == 5) {
+        select_npc("quest_npc");
         if (!is_near_quest_npc()) {
             push_toast("Подойдите ближе к Хранителю Заветов!");
         } else {
             m_quest_open_req = true;
         }
     } else if (hit_kind == 6) {
+        select_npc("angler_npc");
         if (!is_near_angler_npc()) {
             push_toast("Подойдите ближе к Старому Рыболову!");
         } else {
             m_angler_open_req = true;
         }
     } else if (hit_kind == 7) {
+        select_npc("stable_npc");
         if (!is_near_stable_npc()) {
             push_toast("Подойдите ближе к Конюху!");
         } else {
@@ -3523,8 +3633,13 @@ void GameWorld::handle_world_left_click(int screen_x, int screen_y) {
         }
     } else if (hit_kind == 3 && hit_idx >= 0) {
         m_selected_enemy_idx = hit_idx;
+        m_selected_minion_id = -1;
+        m_selected_npc_id.clear();
+        m_selected_target_kind = TargetKind::Enemy;
     } else if (hit_kind == 4 && hit_idx > 0) {
         select_minion(hit_idx);
+    } else if (hit_kind == 8) {
+        select_self();
     }
 }
 
@@ -3573,11 +3688,66 @@ void GameWorld::cycle_visible_target() {
         }
     }
     m_selected_enemy_idx = pool[static_cast<size_t>(next_pos)].idx;
+    m_selected_minion_id = -1;
+    m_selected_npc_id.clear();
+    m_selected_target_kind = TargetKind::Enemy;
     if (m_audio) m_audio->play_ui_click();
 }
 
+void GameWorld::clear_target() {
+    m_selected_enemy_idx = -1;
+    m_selected_minion_id = -1;
+    m_selected_npc_id.clear();
+    m_selected_target_kind = TargetKind::None;
+}
+
+bool GameWorld::has_any_selected_target() const {
+    if (m_selected_target_kind == TargetKind::Enemy) return get_selected_target() != nullptr;
+    if (m_selected_target_kind == TargetKind::Minion) return get_selected_minion() != nullptr;
+    if (m_selected_target_kind == TargetKind::Npc) return !m_selected_npc_id.empty();
+    if (m_selected_target_kind == TargetKind::Self) return true;
+    return false;
+}
+
 void GameWorld::select_minion(int minion_id) {
-    m_selected_minion_id = (m_selected_minion_id == minion_id) ? -1 : minion_id;
+    if (minion_id <= 0 || m_selected_minion_id == minion_id) {
+        m_selected_minion_id = -1;
+        if (m_selected_target_kind == TargetKind::Minion) {
+            m_selected_target_kind = TargetKind::None;
+        }
+        return;
+    }
+    m_selected_enemy_idx = -1;
+    m_selected_npc_id.clear();
+    m_selected_minion_id = minion_id;
+    m_selected_target_kind = TargetKind::Minion;
+}
+
+void GameWorld::select_npc(const std::string& npc_id) {
+    if (npc_id.empty()) {
+        m_selected_npc_id.clear();
+        if (m_selected_target_kind == TargetKind::Npc) {
+            m_selected_target_kind = TargetKind::None;
+        }
+        return;
+    }
+    m_selected_enemy_idx = -1;
+    m_selected_minion_id = -1;
+    m_selected_npc_id = npc_id;
+    m_selected_target_kind = TargetKind::Npc;
+}
+
+void GameWorld::select_self() {
+    m_selected_enemy_idx = -1;
+    m_selected_minion_id = -1;
+    m_selected_npc_id.clear();
+    m_selected_target_kind = TargetKind::Self;
+}
+
+int GameWorld::patrol_group_for_type(const std::string& unit_type) {
+    if (unit_type == "cavalry") return 0;
+    if (unit_type == "tank" || unit_type == "minion") return 1;
+    return 2; // crossbow + mage
 }
 
 void GameWorld::command_minions_attack() {
@@ -3621,6 +3791,11 @@ void GameWorld::set_minion_command_mode(MinionCommandMode mode) {
 
     m_minion_command_mode = mode;
     m_forced_target_enemy_idx = -1;
+    for (int g = 0; g < 3; ++g) {
+        m_patrol_groups[g].has_target = false;
+        m_patrol_groups[g].wait_timer = 0.0f;
+        m_patrol_groups[g].phase = m_model_yaw + static_cast<float>(g) * (TAU_F / 3.0f);
+    }
     for (auto& u : m_minions) {
         u.cached_target_idx = -1;
         u.ai_timer = 0.0f;
@@ -3634,7 +3809,7 @@ void GameWorld::set_minion_command_mode(MinionCommandMode mode) {
     if (mode == MinionCommandMode::Patrol) {
         push_toast(m_minions.empty()
             ? "Режим миньонов: Патрулирование (призовите отряд)"
-            : "Миньоны патрулируют сушу вокруг некроманта в радиусе 10 м");
+            : "Патруль: 3 группы — всадники / танки и миньоны / маги и арбалетчики");
     } else if (mode == MinionCommandMode::AutoAggro) {
         push_toast(m_minions.empty()
             ? "Режим миньонов: Автоагрессия (призовите отряд)"
@@ -3694,6 +3869,78 @@ void GameWorld::update_minions(float delta) {
     std::vector<int> ranged_slot_total(m_enemies.size(), 0);
     std::vector<int> minion_slot_idx(m_minions.size(), 0);
 
+    // Precompute independent patrol group waypoints (0=cavalry, 1=tanks+minions, 2=crossbows+mages)
+    int patrol_group_count[3] = {0, 0, 0};
+    irr::core::vector3df patrol_group_centroid[3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+    std::vector<int> minion_patrol_slot(m_minions.size(), 0);
+    if (m_minion_command_mode == MinionCommandMode::Patrol) {
+        for (size_t i = 0; i < m_minions.size(); ++i) {
+            const MinionUnit& u = m_minions[i];
+            if (!is_minion_active(u)) continue;
+            const int g = patrol_group_for_type(u.unit_type);
+            minion_patrol_slot[i] = patrol_group_count[g]++;
+            patrol_group_centroid[g] += u.pos;
+        }
+        for (int g = 0; g < 3; ++g) {
+            PatrolGroupState& pg = m_patrol_groups[g];
+            if (patrol_group_count[g] <= 0) {
+                pg.has_target = false;
+                pg.wait_timer = 0.0f;
+                continue;
+            }
+            patrol_group_centroid[g] /= static_cast<float>(patrol_group_count[g]);
+            pg.wait_timer = std::max(0.0f, pg.wait_timer - delta);
+            if (pg.has_target &&
+                std::hypot(pg.target.X - m_player_pos.X, pg.target.Z - m_player_pos.Z) > 38.0f) {
+                pg.has_target = false;
+                pg.wait_timer = 0.0f;
+            }
+            if (pg.has_target &&
+                std::hypot(pg.target.X - patrol_group_centroid[g].X, pg.target.Z - patrol_group_centroid[g].Z) <= 1.85f) {
+                pg.has_target = false;
+                pg.wait_timer = randf_range(0.6f, 1.45f);
+            }
+            if (!pg.has_target && pg.wait_timer <= 0.0f) {
+                bool found = false;
+                // Prefer well-separated waypoints across the 3 independent groups.
+                for (int pass = 0; pass < 2 && !found; ++pass) {
+                    const float min_r = (pass == 0) ? 14.0f : 7.0f;
+                    const float max_r = (pass == 0) ? 26.0f : 14.0f;
+                    const float min_sep_sq = (pass == 0) ? (9.5f * 9.5f) : (4.0f * 4.0f);
+                    for (int attempt = 0; attempt < 18; ++attempt) {
+                        const float angle = pg.phase + static_cast<float>(attempt) * 0.42f;
+                        const float radius = randf_range(min_r, max_r);
+                        const float px = m_player_pos.X + std::cos(angle) * radius;
+                        const float pz = m_player_pos.Z + std::sin(angle) * radius;
+                        if (!is_dry_position(px, pz)) continue;
+                        if (pass == 0 && !is_dry_path(patrol_group_centroid[g].X, patrol_group_centroid[g].Z, px, pz)) {
+                            continue;
+                        }
+                        bool too_close = false;
+                        for (int og = 0; og < 3; ++og) {
+                            if (og == g || !m_patrol_groups[og].has_target) continue;
+                            const float ddx = m_patrol_groups[og].target.X - px;
+                            const float ddz = m_patrol_groups[og].target.Z - pz;
+                            if (ddx * ddx + ddz * ddz < min_sep_sq) {
+                                too_close = true;
+                                break;
+                            }
+                        }
+                        if (too_close) continue;
+                        pg.target.set(px, effective_ground_y(px, pz), pz);
+                        pg.has_target = true;
+                        pg.phase += randf_range(1.15f, 1.95f);
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    pg.wait_timer = 0.40f;
+                }
+            }
+        }
+    }
+
     for (size_t i = 0; i < m_minions.size(); ++i) {
         MinionUnit& u = m_minions[i];
         if (!is_minion_active(u)) {
@@ -3729,8 +3976,13 @@ void GameWorld::update_minions(float delta) {
                 for (int enemy_idx : m_active_enemy_indices) {
                     if (enemy_idx < 0 || enemy_idx >= static_cast<int>(m_enemies.size())) continue;
                     const EnemyUnit& enemy = m_enemies[static_cast<size_t>(enemy_idx)];
-                    if (enemy.dead || enemy.is_culled || enemy.cached_target_kind != 2 ||
-                        enemy.cached_target_minion < 0 || enemy.cached_target_minion >= static_cast<int>(m_minions.size())) continue;
+                    if (enemy.dead || enemy.is_culled) continue;
+                    const bool hits_minion = (enemy.cached_target_kind == 2 &&
+                        enemy.cached_target_minion >= 0 &&
+                        enemy.cached_target_minion < static_cast<int>(m_minions.size()));
+                    const bool hits_player_near = (enemy.cached_target_kind == 1 &&
+                        enemy.pos.getDistanceFromSQ(u.pos) <= 22.0f * 22.0f);
+                    if (!hits_minion && !hits_player_near) continue;
                     if (enemy.pos.getDistanceFromSQ(u.pos) <= 36.0f * 36.0f) {
                         u.cached_target_idx = enemy_idx;
                         u.patrol_has_target = false;
@@ -3920,42 +4172,35 @@ void GameWorld::update_minions(float delta) {
         const float eff_run_speed = u.run_speed * move_speed_mult;
 
         if (m_minion_command_mode == MinionCommandMode::Patrol && u.cached_target_idx < 0 && u.action_lock_timer <= 0.0f) {
-            u.patrol_wait_timer = std::max(0.0f, u.patrol_wait_timer - delta);
-            if (u.patrol_has_target &&
-                std::hypot(u.patrol_target.X - m_player_pos.X, u.patrol_target.Z - m_player_pos.Z) > 32.0f) {
-                u.patrol_has_target = false;
-            }
-            if (u.patrol_has_target &&
-                std::hypot(u.patrol_target.X - u.pos.X, u.patrol_target.Z - u.pos.Z) <= 0.85f) {
-                u.patrol_has_target = false;
-                u.patrol_wait_timer = randf_range(0.8f, 2.0f);
-            }
-            if (!u.patrol_has_target && u.patrol_wait_timer <= 0.0f) {
-                bool found_patrol_point = false;
-                for (int attempt = 0; attempt < 18; ++attempt) {
-                    const float angle = u.patrol_phase + static_cast<float>(attempt) * 0.71f;
-                    const float radius = randf_range(20.0f, 30.0f);
-                    const float patrol_x = m_player_pos.X + std::cos(angle) * radius;
-                    const float patrol_z = m_player_pos.Z + std::sin(angle) * radius;
-                    if (!is_dry_position(patrol_x, patrol_z) ||
-                        !is_dry_path(u.pos.X, u.pos.Z, patrol_x, patrol_z)) {
-                        continue;
-                    }
-                    u.patrol_target.set(patrol_x, effective_ground_y(patrol_x, patrol_z), patrol_z);
-                    u.patrol_has_target = true;
-                    u.patrol_phase += 2.39996323f;
-                    found_patrol_point = true;
-                    break;
+            const int g = patrol_group_for_type(u.unit_type);
+            const PatrolGroupState& pg = m_patrol_groups[g];
+            if (pg.has_target) {
+                const int cnt = std::max(1, patrol_group_count[g]);
+                const int slot = minion_patrol_slot[i];
+                const float spacing = (g == 0) ? 2.15f : 1.40f;
+                const int cols = (cnt <= 2) ? cnt : ((cnt <= 4) ? 2 : 3);
+                const int col = slot % cols;
+                const int row = slot / cols;
+                const float ox = (static_cast<float>(col) - static_cast<float>(cols - 1) * 0.5f) * spacing;
+                const float oz = (u.unit_type == "tank" ? 0.65f : 0.0f) - static_cast<float>(row) * spacing;
+                float tx = pg.target.X + ox;
+                float tz = pg.target.Z + oz;
+                if (!is_dry_position(tx, tz)) {
+                    tx = pg.target.X;
+                    tz = pg.target.Z;
                 }
-                if (!found_patrol_point) u.patrol_wait_timer = 0.65f;
-            }
-            if (u.patrol_has_target) {
+                u.patrol_target.set(tx, effective_ground_y(tx, tz), tz);
+                u.patrol_has_target = true;
                 desired_pos = u.patrol_target;
-                if (std::hypot(desired_pos.X - u.pos.X, desired_pos.Z - u.pos.Z) > 0.65f) {
-                    want_run = false;
-                    desired_move_speed = 0.825f;
+                const float d_wp = std::hypot(desired_pos.X - u.pos.X, desired_pos.Z - u.pos.Z);
+                if (d_wp > 0.70f) {
+                    const float base_patrol_spd = (g == 0) ? 3.85f : 2.55f;
+                    want_run = (d_wp > 14.0f);
+                    desired_move_speed = want_run ? eff_run_speed : (base_patrol_spd * move_speed_mult);
                     should_move = true;
                 }
+            } else {
+                u.patrol_has_target = false;
             }
         } else if (u.cached_target_idx >= 0 && u.action_lock_timer <= 0.0f) {
             const EnemyUnit& tgt = m_enemies[static_cast<size_t>(u.cached_target_idx)];
@@ -4063,7 +4308,9 @@ void GameWorld::update_minions(float delta) {
             u.vel.X = 0.0f;
             u.vel.Z = 0.0f;
             u.patrol_has_target = false;
-            u.patrol_wait_timer = 0.45f;
+            const int g = patrol_group_for_type(u.unit_type);
+            m_patrol_groups[g].has_target = false;
+            m_patrol_groups[g].wait_timer = 0.35f;
         } else {
             u.pos.X = next_x;
             u.pos.Z = next_z;
@@ -4073,7 +4320,12 @@ void GameWorld::update_minions(float delta) {
     // Remove fallen minions after windups/timers
     for (int i = static_cast<int>(m_minions.size()) - 1; i >= 0; --i) {
         if (m_minions[static_cast<size_t>(i)].hp <= 0.0f) {
-            if (m_minions[static_cast<size_t>(i)].id == m_selected_minion_id) m_selected_minion_id = -1;
+            if (m_minions[static_cast<size_t>(i)].id == m_selected_minion_id) {
+                m_selected_minion_id = -1;
+                if (m_selected_target_kind == TargetKind::Minion) {
+                    m_selected_target_kind = TargetKind::None;
+                }
+            }
             if (m_minions[static_cast<size_t>(i)].root) m_minions[static_cast<size_t>(i)].root->remove();
             m_minions.erase(m_minions.begin() + i);
             want_run_arr.erase(want_run_arr.begin() + i);
@@ -4796,7 +5048,12 @@ void GameWorld::cast_skull() {
     }
     if (target_idx < 0) {
         target_idx = nearest_enemy_within(m_player_pos, 24.0f);
-        if (target_idx >= 0) m_selected_enemy_idx = target_idx;
+        if (target_idx >= 0) {
+            m_selected_enemy_idx = target_idx;
+            m_selected_minion_id = -1;
+            m_selected_npc_id.clear();
+            m_selected_target_kind = TargetKind::Enemy;
+        }
     }
 
     irr::core::vector3df target_pos;
@@ -5024,6 +5281,9 @@ void GameWorld::cast_death_grip() {
 
     EnemyUnit& e = m_enemies[static_cast<size_t>(target_idx)];
     m_selected_enemy_idx = target_idx;
+    m_selected_minion_id = -1;
+    m_selected_npc_id.clear();
+    m_selected_target_kind = TargetKind::Enemy;
     m_forced_target_enemy_idx = target_idx;
     const float pull_yaw = std::atan2(e.pos.X - m_player_pos.X, e.pos.Z - m_player_pos.Z);
     float px = m_player_pos.X + std::sin(pull_yaw) * 2.8f;
@@ -5202,6 +5462,14 @@ void GameWorld::damage_enemy(int enemy_idx, float amount, int source_kind, bool 
         e.respawn_at_sec = m_elapsed_sec + static_cast<double>(randf_range(35.0f, 45.0f));
         e.vel.set(0, 0, 0);
         if (e.ring_node) e.ring_node->setVisible(false);
+        if (m_selected_enemy_idx >= 0 &&
+            m_selected_enemy_idx < static_cast<int>(m_enemies.size()) &&
+            &e == &m_enemies[static_cast<size_t>(m_selected_enemy_idx)]) {
+            m_selected_enemy_idx = -1;
+            if (m_selected_target_kind == TargetKind::Enemy) {
+                m_selected_target_kind = TargetKind::None;
+            }
+        }
         if (m_audio) m_audio->play_enemy_death(e.is_boss || e.is_miniboss);
         play_enemy_clip(e, "death", 1.0f, true);
         on_enemy_killed(e);
@@ -5468,7 +5736,12 @@ void GameWorld::reconcile_squad_caps() {
     }
     for (auto& kv : buckets) {
         for (auto& extra : kv.second) {
-            if (extra.id == m_selected_minion_id) m_selected_minion_id = -1;
+            if (extra.id == m_selected_minion_id) {
+                m_selected_minion_id = -1;
+                if (m_selected_target_kind == TargetKind::Minion) {
+                    m_selected_target_kind = TargetKind::None;
+                }
+            }
             if (extra.root) extra.root->remove();
         }
     }
@@ -7064,9 +7337,26 @@ float GameWorld::get_ability_max_cooldown(const std::string& id) const {
 
 const EnemyUnit* GameWorld::get_selected_target() const {
     if (m_selected_enemy_idx >= 0 && m_selected_enemy_idx < static_cast<int>(m_enemies.size())) {
-        return &m_enemies[static_cast<size_t>(m_selected_enemy_idx)];
+        const EnemyUnit& e = m_enemies[static_cast<size_t>(m_selected_enemy_idx)];
+        if (!e.dead && !e.is_culled) return &e;
     }
     return nullptr;
+}
+
+const MinionUnit* GameWorld::get_selected_minion() const {
+    if (m_selected_minion_id <= 0) return nullptr;
+    for (const auto& u : m_minions) {
+        if (u.id == m_selected_minion_id && is_minion_active(u)) return &u;
+    }
+    return nullptr;
+}
+
+NpcTargetInfo GameWorld::get_selected_npc_info() const {
+    if (m_selected_npc_id == "merchant") return {"merchant", "Моргрейн", "Торговец"};
+    if (m_selected_npc_id == "quest_npc") return {"quest_npc", "Хранитель Заветов", "Задания"};
+    if (m_selected_npc_id == "angler_npc") return {"angler_npc", "Старый Рыболов", "Рыбалка"};
+    if (m_selected_npc_id == "stable_npc") return {"stable_npc", "Конюх", "Скакуны"};
+    return {};
 }
 
 std::vector<std::string> GameWorld::consume_pending_toasts() {
@@ -8168,7 +8458,12 @@ void GameWorld::sync_mount_minion_visibility() {
             u.pending_target_idx = -1;
             u.windup_timer = 0.0f;
             u.vel.set(0.0f, 0.0f, 0.0f);
-            if (m_selected_minion_id == u.id) m_selected_minion_id = -1;
+            if (m_selected_minion_id == u.id) {
+                m_selected_minion_id = -1;
+                if (m_selected_target_kind == TargetKind::Minion) {
+                    m_selected_target_kind = TargetKind::None;
+                }
+            }
         } else {
             const float sx = m_player_pos.X + std::sin(p_yaw) * u.form_local_z + std::cos(p_yaw) * u.form_local_x;
             const float sz = m_player_pos.Z + std::cos(p_yaw) * u.form_local_z - std::sin(p_yaw) * u.form_local_x;
@@ -8178,11 +8473,20 @@ void GameWorld::sync_mount_minion_visibility() {
             u.cached_target_idx = -1;
             u.pending_target_idx = -1;
             u.windup_timer = 0.0f;
+            u.patrol_has_target = false;
+            u.patrol_wait_timer = 0.0f;
             if (u.root) {
                 u.root->setPosition(u.pos);
                 u.root->setVisible(true);
             }
             play_minion_clip(u, "idle", 1.0f, true);
+        }
+    }
+    if (!mounted && m_minion_command_mode == MinionCommandMode::Patrol) {
+        for (int g = 1; g < 3; ++g) {
+            m_patrol_groups[g].has_target = false;
+            m_patrol_groups[g].wait_timer = 0.0f;
+            m_patrol_groups[g].phase = m_model_yaw + static_cast<float>(g) * (TAU_F / 3.0f);
         }
     }
     if (mounted) {

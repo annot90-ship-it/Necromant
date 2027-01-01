@@ -254,6 +254,27 @@ enum class MinionCommandMode {
     Patrol = 4
 };
 
+enum class TargetKind {
+    None = 0,
+    Enemy = 1,
+    Minion = 2,
+    Npc = 3,
+    Self = 4
+};
+
+struct NpcTargetInfo {
+    std::string id;
+    std::string name;
+    std::string role;
+};
+
+struct PatrolGroupState {
+    bool has_target = false;
+    irr::core::vector3df target{0.0f, 0.0f, 0.0f};
+    float wait_timer = 0.0f;
+    float phase = 0.0f;
+};
+
 struct ActiveQuestState {
     std::string quest_id;
     std::vector<int> progress;
@@ -318,9 +339,13 @@ public:
     void on_mouse_wheel(float wheel_delta);
     void handle_world_left_click(int screen_x, int screen_y);
     void cycle_visible_target();
-    void clear_target() { m_selected_enemy_idx = -1; }
+    void clear_target();
     void select_minion(int minion_id);
+    void select_npc(const std::string& npc_id);
+    void select_self();
     int get_selected_minion_id() const { return m_selected_minion_id; }
+    TargetKind get_selected_target_kind() const { return m_selected_target_kind; }
+    bool has_any_selected_target() const;
 
     // Gameplay triggers from HUD
     void trigger_ability(const std::string& ability_id);
@@ -370,6 +395,8 @@ public:
     // Static cached 3D photo portraits for unit frames
     irr::video::ITexture* get_player_portrait_tex();
     irr::video::ITexture* get_monster_portrait_tex(const std::string& variant_id, bool is_boss);
+    irr::video::ITexture* get_minion_portrait_tex(const std::string& unit_type);
+    irr::video::ITexture* get_npc_portrait_tex(const std::string& npc_id);
 
     // Accessors for HUD
     float get_hp() const { return m_hp; }
@@ -420,6 +447,9 @@ public:
     float get_ability_max_cooldown(const std::string& id) const;
 
     const EnemyUnit* get_selected_target() const;
+    const MinionUnit* get_selected_minion() const;
+    NpcTargetInfo get_selected_npc_info() const;
+    static int patrol_group_for_type(const std::string& unit_type);
     const std::vector<MinionUnit>& get_minions() const { return m_minions; }
     const std::vector<FloatingCombatText>& get_floating_texts() const { return m_floating_texts; }
     const std::vector<EnemyUnit>& get_enemies() const { return m_enemies; }
@@ -737,7 +767,10 @@ private:
 
     int m_selected_enemy_idx = -1;
     int m_selected_minion_id = -1;
+    std::string m_selected_npc_id;
+    TargetKind m_selected_target_kind = TargetKind::None;
     MinionCommandMode m_minion_command_mode = MinionCommandMode::AutoAggro;
+    PatrolGroupState m_patrol_groups[3];
     int m_next_minion_id = 1;
     int m_forced_target_enemy_idx = -1;
     int m_known_minions = 1;
@@ -887,6 +920,8 @@ private:
     bool m_player_portrait_dirty = true;
     std::unordered_map<std::string, irr::video::ITexture*> m_monster_portrait_cache;
     std::unordered_map<std::string, bool> m_monster_portrait_dirty;
+    std::unordered_map<std::string, irr::video::ITexture*> m_minion_portrait_cache;
+    std::unordered_map<std::string, irr::video::ITexture*> m_npc_portrait_cache;
 };
 
 } // namespace necro
