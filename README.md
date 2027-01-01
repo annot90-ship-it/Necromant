@@ -41,6 +41,63 @@
 ## Winged_Lion
 ![Winged_Lion](Winged_Lion.png)
 
+## Winged_Lion_Rider_Review
+![Winged_Lion_Rider_Review](Winged_Lion_Rider_Review.png)
+
+## Winged_Lion_Rider_fly_front
+![Winged_Lion_Rider_fly_front](Winged_Lion_Rider_fly_front.png)
+
+## Winged_Lion_Rider_fly_side
+![Winged_Lion_Rider_fly_side](Winged_Lion_Rider_fly_side.png)
+
+## Winged_Lion_Rider_fly_three-quarter
+![Winged_Lion_Rider_fly_three-quarter](Winged_Lion_Rider_fly_three-quarter.png)
+
+## Winged_Lion_Rider_hover_front
+![Winged_Lion_Rider_hover_front](Winged_Lion_Rider_hover_front.png)
+
+## Winged_Lion_Rider_hover_side
+![Winged_Lion_Rider_hover_side](Winged_Lion_Rider_hover_side.png)
+
+## Winged_Lion_Rider_hover_three-quarter
+![Winged_Lion_Rider_hover_three-quarter](Winged_Lion_Rider_hover_three-quarter.png)
+
+## Winged_Lion_Rider_idle-folded_front
+![Winged_Lion_Rider_idle-folded_front](Winged_Lion_Rider_idle-folded_front.png)
+
+## Winged_Lion_Rider_idle-folded_side
+![Winged_Lion_Rider_idle-folded_side](Winged_Lion_Rider_idle-folded_side.png)
+
+## Winged_Lion_Rider_idle-folded_three-quarter
+![Winged_Lion_Rider_idle-folded_three-quarter](Winged_Lion_Rider_idle-folded_three-quarter.png)
+
+## Winged_Lion_Rider_land_front
+![Winged_Lion_Rider_land_front](Winged_Lion_Rider_land_front.png)
+
+## Winged_Lion_Rider_land_side
+![Winged_Lion_Rider_land_side](Winged_Lion_Rider_land_side.png)
+
+## Winged_Lion_Rider_land_three-quarter
+![Winged_Lion_Rider_land_three-quarter](Winged_Lion_Rider_land_three-quarter.png)
+
+## Winged_Lion_Rider_run_front
+![Winged_Lion_Rider_run_front](Winged_Lion_Rider_run_front.png)
+
+## Winged_Lion_Rider_run_side
+![Winged_Lion_Rider_run_side](Winged_Lion_Rider_run_side.png)
+
+## Winged_Lion_Rider_run_three-quarter
+![Winged_Lion_Rider_run_three-quarter](Winged_Lion_Rider_run_three-quarter.png)
+
+## Winged_Lion_Rider_walk_front
+![Winged_Lion_Rider_walk_front](Winged_Lion_Rider_walk_front.png)
+
+## Winged_Lion_Rider_walk_side
+![Winged_Lion_Rider_walk_side](Winged_Lion_Rider_walk_side.png)
+
+## Winged_Lion_Rider_walk_three-quarter
+![Winged_Lion_Rider_walk_three-quarter](Winged_Lion_Rider_walk_three-quarter.png)
+
 ## Winged_Lion_animated
 ![Winged_Lion_animated](Winged_Lion_animated.png)
 
