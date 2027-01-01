@@ -2247,6 +2247,12 @@ void GameWorld::update(float delta, const KeyBindings& keys, const bool* key_dow
             e.ai_timer -= delta;
 
             const float base_aggro_r = e.is_boss ? 18.0f : (e.is_miniboss ? 15.0f : 12.5f);
+            const bool player_attackable = m_player_pos.Y <= effective_ground_y(m_player_pos.X, m_player_pos.Z) + 3.0f;
+            if (e.cached_target_kind == 1 && !player_attackable) {
+                e.cached_target_kind = 0;
+                e.player_aggro_timer = 0.0f;
+                e.player_threat_memory_timer = 0.0f;
+            }
             if (e.ai_timer <= 0.0f) {
                 e.ai_timer = 0.22f;
                 if (e.cached_target_kind == 1) {
@@ -2260,7 +2266,7 @@ void GameWorld::update(float delta, const KeyBindings& keys, const bool* key_dow
                 int best_kind = 0;
                 int best_minion = -1;
                 const float pr_sq = m_player_pos.X * m_player_pos.X + m_player_pos.Z * m_player_pos.Z;
-                const bool player_outside_safe = (!m_dead && pr_sq > SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS);
+                const bool player_outside_safe = (!m_dead && player_attackable && pr_sq > SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS);
                 if (!player_outside_safe) {
                     e.player_aggro_timer = 0.0f;
                 }
@@ -2315,7 +2321,7 @@ void GameWorld::update(float delta, const KeyBindings& keys, const bool* key_dow
 
             irr::core::vector3df target_pos;
             bool has_target = false;
-            if (e.cached_target_kind == 1 && !m_dead &&
+            if (e.cached_target_kind == 1 && player_attackable && !m_dead &&
                 (m_player_pos.X * m_player_pos.X + m_player_pos.Z * m_player_pos.Z > SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS)) {
                 target_pos = m_player_pos;
                 has_target = true;
@@ -5123,25 +5129,30 @@ void GameWorld::trigger_ability(const std::string& ability_id) {
         }
         return;
     }
+    const bool flying_winged_lion = (m_mount_phase == MountPhase::Mounted && m_active_mount_id == "lion" && m_lion_flying);
     if (ability_id == "summon_raft") {
+        if (flying_winged_lion) return;
         force_dismount_instant();
         toggle_raft();
         return;
     }
     if (ability_id == "mount_draft_horse") {
+        if (flying_winged_lion) return;
         toggle_mount("draft");
         return;
     }
     if (ability_id == "mount_skeleton_horse") {
+        if (flying_winged_lion) return;
         toggle_mount("skeleton");
         return;
     }
     if (ability_id == "mount_winged_lion") {
+        if (flying_winged_lion) return;
         toggle_mount("lion");
         return;
     }
 
-    if (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Mounting) {
+    if (!flying_winged_lion && (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Mounting)) {
         const bool can_cast_mounted = (ability_id == "auto_attack" || ability_id == "blue_skull" || ability_id == "bone_blast");
         if (!can_cast_mounted) {
             force_dismount_instant();
