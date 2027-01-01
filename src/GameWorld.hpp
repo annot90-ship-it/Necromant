@@ -662,7 +662,7 @@ private:
     float m_player_swim_pitch_deg = 0.0f;
     float m_player_swim_phase = 0.0f;
     bool m_god_mode = false;
-    bool m_walk_mode = true;
+    bool m_walk_mode = false;
     float m_fly_speed = 2.0f;
     bool m_was_airborne = false;
     float m_landing_squash = 0.0f;
