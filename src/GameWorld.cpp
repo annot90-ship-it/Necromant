@@ -7,7 +7,6 @@
 #include <cstdio>
 #include <fstream>
 #include <iomanip>
-#include <iomanip>
 #include <sstream>
 
 namespace necro {
@@ -1728,7 +1727,7 @@ void GameWorld::populate_nature() {
 void GameWorld::save_game() const {
     std::ofstream save("game_save.ini", std::ios::trunc);
     if (!save) return;
-    save << "NECROMANT_SAVE 1\n"
+    save << "NECROMANT_SAVE 2\n"
          << std::setprecision(9)
          << m_player_pos.X << " " << m_player_pos.Z << " " << m_model_yaw << " " << m_cam_yaw << " " << m_cam_pitch << " " << m_target_zoom << "\n"
          << m_player_level << " " << m_player_xp << " " << m_player_xp_next << " " << m_player_gold << " " << m_kills_count << " " << m_talent_points << "\n"
@@ -1746,13 +1745,28 @@ void GameWorld::save_game() const {
     }
     save << m_completed_quests.size() << "\n";
     for (const auto& quest_id : m_completed_quests) save << std::quoted(quest_id) << "\n";
+    auto write_item = [&](const Item& item) {
+        save << std::quoted(item.uid) << " " << std::quoted(item.kind) << " " << std::quoted(item.icon_key) << " "
+             << std::quoted(item.effect_id) << " " << std::quoted(item.name) << " " << std::quoted(item.base_name) << " "
+             << std::quoted(item.slot) << " " << std::quoted(item.rarity) << " " << std::quoted(item.desc) << " "
+             << item.item_level << " " << item.upgrade_level << " " << item.gold_value << " " << item.buy_price << " "
+             << item.bag_capacity << " " << item.count << " " << item.stats.intellect << " " << item.stats.stamina << " "
+             << item.stats.spell_power << " " << item.stats.armor << " " << item.stats.max_minions << " "
+             << item.stats.max_tanks << " " << item.stats.max_crossbow << " " << item.stats.max_mages << " "
+             << item.stats.max_cavalry << " " << item.stats.attack_damage << " " << item.valid << "\\n";
+    };
+    save << m_equipped_gear.size() << "\\n";
+    for (const auto& entry : m_equipped_gear) { save << std::quoted(entry.first) << " "; write_item(entry.second); }
+    for (const auto& item : m_bag_slots) write_item(item);
+    save << m_inventory.size() << "\\n";
+    for (const auto& item : m_inventory) write_item(item);
 }
 
 void GameWorld::load_game() {
     std::ifstream save("game_save.ini");
     std::string signature;
     int format = 0;
-    if (!(save >> signature >> format) || signature != "NECROMANT_SAVE" || format != 1) return;
+    if (!(save >> signature >> format) || signature != "NECROMANT_SAVE" || format != 2) return;
     float saved_x = 0.0f, saved_z = 0.0f, saved_yaw = 0.0f;
     float saved_cam_yaw = 0.0f, saved_cam_pitch = -0.32f, saved_zoom = 11.5f;
     if (!(save >> saved_x >> saved_z >> saved_yaw >> saved_cam_yaw >> saved_cam_pitch >> saved_zoom)) return;
@@ -1785,6 +1799,32 @@ void GameWorld::load_game() {
         std::string quest_id;
         if (!(save >> std::quoted(quest_id))) return;
         m_completed_quests.push_back(std::move(quest_id));
+    }
+    auto read_item = [&](Item& item) -> bool {
+        return static_cast<bool>(save >> std::quoted(item.uid) >> std::quoted(item.kind) >> std::quoted(item.icon_key)
+            >> std::quoted(item.effect_id) >> std::quoted(item.name) >> std::quoted(item.base_name)
+            >> std::quoted(item.slot) >> std::quoted(item.rarity) >> std::quoted(item.desc)
+            >> item.item_level >> item.upgrade_level >> item.gold_value >> item.buy_price >> item.bag_capacity >> item.count
+            >> item.stats.intellect >> item.stats.stamina >> item.stats.spell_power >> item.stats.armor
+            >> item.stats.max_minions >> item.stats.max_tanks >> item.stats.max_crossbow >> item.stats.max_mages
+            >> item.stats.max_cavalry >> item.stats.attack_damage >> item.valid);
+    };
+    if (!(save >> count) || count > 128) return;
+    m_equipped_gear.clear();
+    for (size_t i = 0; i < count; ++i) {
+        std::string slot;
+        Item item;
+        if (!(save >> std::quoted(slot)) || !read_item(item)) return;
+        m_equipped_gear[slot] = std::move(item);
+    }
+    for (auto& item : m_bag_slots) if (!read_item(item)) return;
+    if (!(save >> count) || count > 10000) return;
+    m_inventory.clear();
+    m_inventory.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        Item item;
+        if (!read_item(item)) return;
+        m_inventory.push_back(std::move(item));
     }
     saved_x = clampf(saved_x, -6000.0f, 6000.0f);
     saved_z = clampf(saved_z, -6000.0f, 6000.0f);
