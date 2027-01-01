@@ -131,7 +131,7 @@ int main()
             world.update(delta, hud.get_keybinds(), hud.get_key_down_state(), hud.is_ui_blocking_world());
             hud.update(delta);
             save_timer += delta;
-            if (save_timer >= 10.0) { world.save_game(); save_timer = 0.0; }
+            if (save_timer >= 10.0) { world.save_game(); hud.notify_autosave(); save_timer = 0.0; }
 
             if (driver && smgr) {
                 driver->beginScene(true, true, sky_bg);
