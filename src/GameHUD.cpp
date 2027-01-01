@@ -1316,6 +1316,92 @@ irr::video::ITexture* GameHUD::get_talent_icon(const std::string& talent_id, irr
     return tex;
 }
 
+irr::video::ITexture* GameHUD::load_fitted_skin(const std::string& id, const std::string& path) {
+    irr::video::IImage* source = m_driver->createImageFromFile(path.c_str());
+    if (!source) return nullptr;
+    const irr::core::dimension2du size = source->getDimension();
+    irr::video::IImage* image = m_driver->createImage(irr::video::ECF_A8R8G8B8, size);
+    if (!image) { source->drop(); return nullptr; }
+    source->copyTo(image);
+    source->drop();
+
+    const int w = static_cast<int>(size.Width), h = static_cast<int>(size.Height);
+    irr::u32* px = static_cast<irr::u32*>(image->lock());
+    if (!px || w < 8 || h < 8) { image->unlock(); image->drop(); return nullptr; }
+    const std::vector<irr::u32> original(px, px + static_cast<size_t>(w) * h);
+
+    const auto visible = [](irr::u32 p) { return (p >> 24) > 40u; };
+    const auto similar = [](irr::u32 a, irr::u32 b) {
+        for (int shift = 0; shift <= 16; shift += 8) {
+            if (std::abs(static_cast<int>((a >> shift) & 255u) - static_cast<int>((b >> shift) & 255u)) > 14) return false;
+        }
+        return true;
+    };
+    // Clear one flat area (margins around the frame, or the hole of a round frame).
+    const auto flood = [&](std::vector<int> stack, irr::u32 color) {
+        while (!stack.empty()) {
+            const int i = stack.back();
+            stack.pop_back();
+            if (!visible(px[i]) || !similar(px[i], color)) continue;
+            px[i] = 0u;
+            const int x = i % w, y = i / w;
+            if (x > 0) stack.push_back(i - 1);
+            if (x + 1 < w) stack.push_back(i + 1);
+            if (y > 0) stack.push_back(i - w);
+            if (y + 1 < h) stack.push_back(i + w);
+        }
+    };
+    const irr::u32 corner = px[0];
+    if (visible(corner) && similar(corner, px[w - 1]) && similar(corner, px[(h - 1) * w]) && similar(corner, px[h * w - 1])) {
+        std::vector<int> edge;
+        for (int x = 0; x < w; ++x) { edge.push_back(x); edge.push_back((h - 1) * w + x); }
+        for (int y = 0; y < h; ++y) { edge.push_back(y * w); edge.push_back(y * w + w - 1); }
+        flood(std::move(edge), corner);
+    }
+    if (id == "bezel") {
+        const int center = (h / 2) * w + w / 2;
+        flood({center}, px[center]);
+    }
+
+    std::vector<int> left(h, w), right(h, -1);
+    int x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if (!visible(px[y * w + x])) continue;
+            left[y] = std::min(left[y], x);
+            right[y] = x;
+        }
+        if (right[y] < 0) continue;
+        x0 = std::min(x0, left[y]);
+        x1 = std::max(x1, right[y]);
+        y0 = std::min(y0, y);
+        y1 = y;
+    }
+    // A plain one-colour picture must not be wiped out: keep it as it was.
+    if (x1 - x0 < w / 3 || y1 - y0 < h / 3) {
+        std::copy(original.begin(), original.end(), px);
+        x0 = 0; y0 = 0; x1 = w - 1; y1 = h - 1;
+    } else if (id != "bezel") {
+        // The frame starts at the first row that reaches both sides; skulls and wings
+        // sticking out above it stay outside the panel.
+        const int tolerance = (x1 - x0) * 3 / 100;
+        const auto full = [&](int y) { return left[y] <= x0 + tolerance && right[y] >= x1 - tolerance; };
+        int top = y0, bottom = y1;
+        while (top < y1 && !full(top)) ++top;
+        while (bottom > top && !full(bottom)) --bottom;
+        if (bottom - top > (y1 - y0) / 2) { y0 = top; y1 = bottom; }
+    }
+    image->unlock();
+
+    const bool prev_mips = m_driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
+    m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, false);
+    irr::video::ITexture* texture = m_driver->addTexture(("fitted_" + id).c_str(), image);
+    m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, prev_mips);
+    image->drop();
+    if (texture) m_skin_frames[id] = irr::core::recti(x0, y0, x1 + 1, y1 + 1);
+    return texture;
+}
+
 irr::video::ITexture* GameHUD::get_skin_texture(const std::string& name) {
     const std::string key = "skin_" + name;
     auto it = m_tex_cache.find(key);
@@ -1324,7 +1410,10 @@ irr::video::ITexture* GameHUD::get_skin_texture(const std::string& name) {
     std::string path = "assets/ui/skin/" + name + ".png";
     const auto custom = m_theme_files.find(name);
     if (custom != m_theme_files.end()) path = custom->second;
-    if (m_driver && m_device->getFileSystem()->existFile(path.c_str())) {
+    const bool fitted = custom != m_theme_files.end() && (name.rfind("hud_", 0) == 0 || name == "bezel");
+    if (m_driver && fitted && m_device->getFileSystem()->existFile(path.c_str())) {
+        tex = load_fitted_skin(name, path);
+    } else if (m_driver && m_device->getFileSystem()->existFile(path.c_str())) {
         const bool prev_mips = m_driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
         m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, false);
         tex = m_driver->getTexture(path.c_str());
@@ -1339,7 +1428,19 @@ bool GameHUD::draw_hud_skin(const std::string& id, const irr::core::recti& r) {
     irr::video::ITexture* tex = get_skin_texture(id);
     if (!tex) return false;
     const irr::core::dimension2du size = tex->getOriginalSize();
-    m_driver->draw2DImage(tex, r, irr::core::recti(0, 0, static_cast<int>(size.Width), static_cast<int>(size.Height)),
+    // Stretch so that the frame corners land exactly on the panel corners;
+    // whatever sticks out of the frame is drawn outside the panel.
+    irr::core::recti dest = r;
+    const auto frame = m_skin_frames.find(id);
+    if (frame != m_skin_frames.end() && frame->second.getWidth() > 0 && frame->second.getHeight() > 0) {
+        const float sx = static_cast<float>(r.getWidth()) / static_cast<float>(frame->second.getWidth());
+        const float sy = static_cast<float>(r.getHeight()) / static_cast<float>(frame->second.getHeight());
+        const int left = r.UpperLeftCorner.X - static_cast<int>(std::lround(frame->second.UpperLeftCorner.X * sx));
+        const int top = r.UpperLeftCorner.Y - static_cast<int>(std::lround(frame->second.UpperLeftCorner.Y * sy));
+        dest = irr::core::recti(left, top, left + static_cast<int>(std::lround(size.Width * sx)),
+                                top + static_cast<int>(std::lround(size.Height * sy)));
+    }
+    m_driver->draw2DImage(tex, dest, irr::core::recti(0, 0, static_cast<int>(size.Width), static_cast<int>(size.Height)),
                           nullptr, nullptr, true);
     return true;
 }
@@ -2611,8 +2712,11 @@ void GameHUD::render_minimap(int sw, int) {
     const int rrad = radar_sz / 2;
     draw_circle_filled(rcx, rcy, rrad + 4, color_f(0.04f, 0.05f, 0.09f, 0.94f));
     render_radar_contents(radar_box, false, m_minimap_zoom);
-    irr::video::ITexture* bezel = get_skin_texture("bezel");
-    draw_icon(bezel ? bezel : get_minimap_bezel_texture(), make_rect(radar_x - 6, radar_y - 6, radar_sz + 12, radar_sz + 12));
+    const irr::core::recti bezel_rect = make_rect(radar_x - 6, radar_y - 6, radar_sz + 12, radar_sz + 12);
+    if (!draw_hud_skin("bezel", bezel_rect)) {
+        irr::video::ITexture* bezel = get_skin_texture("bezel");
+        draw_icon(bezel ? bezel : get_minimap_bezel_texture(), bezel_rect);
+    }
     m_blocking_rects.push_back(make_rect(radar_x - 6, radar_y - 6, radar_sz + 12, radar_sz + 12));
 
     // Rotating cardinal compass badges inside the circular frame (player-up orientation)
@@ -3585,9 +3689,9 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     const int y0 = (sh - h) / 2;
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
     // Own picture is drawn a little larger than the window, so ornaments can stick out.
-    if (draw_hud_skin("hud_inventory", irr::core::recti(x0 - 16, y0 - 40, x0 + w + 16, y0 + h + 16))) {
-        draw_text(m_font_18, "Персонаж и инвентарь", make_rect(x0, y0 - 8, w, 48), color_f(0.94f, 0.89f, 0.77f), true, true);
-    } else {
+    // With an own picture the section backgrounds are not drawn: only cells, buttons and text.
+    const bool own_skin = draw_hud_skin("hud_inventory", win);
+    if (!own_skin) {
         draw_window(win, 232);
         draw_title_banner(win, "Персонаж и инвентарь");
     }
@@ -3603,7 +3707,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
 
     // Left Paperdoll Panel
     const int lp_x = x0 + 12, lp_y = y0 + 64, lp_w = 416, lp_h = h - 76;
-    draw_panel(make_rect(lp_x, lp_y, lp_w, lp_h), color_f(0.04f, 0.05f, 0.09f, 0.62f), color_f(0.45f, 0.38f, 0.24f), 2);
+    if (!own_skin) draw_panel(make_rect(lp_x, lp_y, lp_w, lp_h), color_f(0.04f, 0.05f, 0.09f, 0.62f), color_f(0.45f, 0.38f, 0.24f), 2);
 
     char banner[64];
     snprintf(banner, sizeof(banner), "НЕКРОМАНТ - УРОВЕНЬ %d", m_world->get_level());
@@ -3670,7 +3774,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
 
     // Center Stats box
     const irr::core::recti st_box(lp_x + 84, lp_y + 346, lp_x + 84 + 248, lp_y + 346 + 90);
-    draw_panel(st_box, color_f(0.06f, 0.08f, 0.12f, 0.96f), color_f(0.32f, 0.36f, 0.44f), 1);
+    if (!own_skin) draw_panel(st_box, color_f(0.06f, 0.08f, 0.12f, 0.96f), color_f(0.32f, 0.36f, 0.44f), 1);
     const PlayerStatsSummary& st = m_world->get_stats_summary();
     const SquadCaps caps = m_world->compute_squad_caps();
     char sb1[64], sb2[80], sb3[64], sb4[64];
@@ -3694,7 +3798,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
 
     // Right Panel: 8 Bag Slots + Inventory Grid + Inspector
     const int rp_x = lp_x + lp_w + 12, rp_y = lp_y, rp_w = w - 24 - lp_w - 12, rp_h = lp_h;
-    draw_panel(make_rect(rp_x, rp_y, rp_w, rp_h), color_f(0.04f, 0.05f, 0.09f, 0.62f), color_f(0.45f, 0.38f, 0.24f), 2);
+    if (!own_skin) draw_panel(make_rect(rp_x, rp_y, rp_w, rp_h), color_f(0.04f, 0.05f, 0.09f, 0.62f), color_f(0.45f, 0.38f, 0.24f), 2);
 
     const auto& inv = m_world->get_inventory();
     int used_count = 0;
@@ -3706,7 +3810,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     draw_text(m_font_14, cap_b, make_rect(rp_x + rp_w - 180, rp_y + 8, 168, 20), color_f(0.18f, 0.85f, 0.76f), true, true);
 
     const auto& bags = m_world->get_bag_slots();
-    draw_panel(make_rect(rp_x + 10, rp_y + 32, rp_w - 20, 60), color_f(0.05f, 0.07f, 0.11f, 0.94f), color_f(0.30f, 0.34f, 0.42f), 1);
+    if (!own_skin) draw_panel(make_rect(rp_x + 10, rp_y + 32, rp_w - 20, 60), color_f(0.05f, 0.07f, 0.11f, 0.94f), color_f(0.30f, 0.34f, 0.42f), 1);
     for (int i = 0; i < 8; ++i) {
         const int bx = rp_x + 18 + i * 71;
         const int by = rp_y + 38;
@@ -3809,7 +3913,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
 
     // Inspector Box
     const irr::core::recti insp(rp_x + 10, rp_y + 406, rp_x + rp_w - 10, rp_y + 516);
-    draw_panel(insp, color_f(0.06f, 0.08f, 0.13f, 0.96f), color_f(0.45f, 0.38f, 0.24f), 1);
+    if (!own_skin) draw_panel(insp, color_f(0.06f, 0.08f, 0.13f, 0.96f), color_f(0.45f, 0.38f, 0.24f), 1);
 
     const Item* sel_item = nullptr;
     if (m_selected_source == "inv" && m_selected_inv_idx >= 0 && m_selected_inv_idx < static_cast<int>(inv.size()) && inv[static_cast<size_t>(m_selected_inv_idx)].valid) {

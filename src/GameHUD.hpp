@@ -104,6 +104,10 @@ private:
     irr::video::ITexture* get_skin_texture(const std::string& name);
     // Draws the player's own background picture for a HUD panel; false if none was imported.
     bool draw_hud_skin(const std::string& id, const irr::core::recti& r);
+    // Loads an imported picture, clears its flat margins and finds the frame inside it.
+    irr::video::ITexture* load_fitted_skin(const std::string& id, const std::string& path);
+    // Where the frame corners are in each fitted picture (pixels of the picture).
+    std::unordered_map<std::string, irr::core::recti> m_skin_frames;
     irr::video::ITexture* get_theme_preview_texture(const std::string& id);
     void load_theme_settings();
     void save_theme_settings() const;
