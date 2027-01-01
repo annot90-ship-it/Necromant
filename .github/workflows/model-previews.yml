@@ -5,6 +5,16 @@ on:
   push:
     branches: [main]
     paths: ['assets/models/**', 'tools/model_preview.py', '.github/workflows/model-previews.yml']
+  pull_request:
+    branches: [main]
+    paths:
+      - '_legacy_web/src/WingedLionPreview.tsx'
+      - '_legacy_web/src/scene/wingedLionGlb.ts'
+      - '_legacy_web/src/scene/wingedLionWings.ts'
+      - '_legacy_web/src/scene/mountManager.ts'
+      - '_legacy_web/src/scene/GameEngine.ts'
+      - '_legacy_web/capture-winged-lion-review.mjs'
+      - '.github/workflows/model-previews.yml'
   workflow_dispatch:
 
 permissions:
@@ -20,6 +30,51 @@ jobs:
         with:
           fetch-depth: 0
       - run: pip install numpy pillow
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Установить зависимости веб-превью
+        working-directory: _legacy_web
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Проверить веб-код
+        working-directory: _legacy_web
+        run: |
+          npm run lint
+          npm run build
+      - name: Запустить превью
+        working-directory: _legacy_web
+        run: |
+          (npm run dev -- --host 127.0.0.1 > /tmp/winged-lion-vite.log 2>&1 &)
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/ > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/winged-lion-vite.log
+          exit 1
+      - name: Снять льва вместе с некромантом
+        working-directory: _legacy_web
+        run: node capture-winged-lion-review.mjs /tmp/previews
+      - name: Собрать контактный лист ракурсов
+        run: |
+          python - <<'PY'
+          from PIL import Image, ImageDraw
+          from pathlib import Path
+          states = ['idle-folded', 'walk', 'run', 'fly', 'hover', 'land']
+          views = ['three-quarter', 'side', 'front']
+          tile_w, tile_h, label_h = 640, 360, 28
+          sheet = Image.new('RGB', (tile_w * 3, (tile_h + label_h) * len(states)), (18, 24, 35))
+          draw = ImageDraw.Draw(sheet)
+          for row, state in enumerate(states):
+              for col, view in enumerate(views):
+                  path = Path('/tmp/previews') / f'Winged_Lion_Rider_{state}_{view}.png'
+                  im = Image.open(path).convert('RGB').resize((tile_w, tile_h), Image.Resampling.LANCZOS)
+                  x, y = col * tile_w, row * (tile_h + label_h)
+                  sheet.paste(im, (x, y + label_h))
+                  draw.text((x + 10, y + 7), f'{state.upper()} · {view}', fill=(240, 220, 170))
+          sheet.save('/tmp/previews/Winged_Lion_Rider_Review.png', optimize=True)
+          PY
       - name: Нарисовать
         env:
           BEFORE: ${{ github.event.before }}
