@@ -183,14 +183,14 @@ def apply_wings(clip, times, weight, flap=0.012, cycles=1):
 
 
 # ---------------------------------------------------------------- новый бег
-RUN_T = 0.50  # два шага бега ровно укладываются в 1 с взмаха крыльев
-STANCE = 0.40
+RUN_T = 0.80  # мягкий размашистый бег
+STANCE = 0.30  # меньше половины цикла: между диагоналями все лапы в воздухе
 LEGS = {  # фаза касания, полушаг, кости (сверху вниз)
     # диагонали: левая передняя + правая задняя, затем правая передняя + левая задняя
-    'LH': (0.50, 0.40, ['LegLH_1', 'LegLH_2', 'LegLH_3', 'LegLH_4']),
-    'RH': (0.00, 0.40, ['LegRH_1', 'LegRH_2', 'LegRH_3', 'LegRH_4']),
-    'LF': (0.00, 0.36, ['LegLF_1', 'LegLF_2', 'LegLF_3']),
-    'RF': (0.50, 0.36, ['LegRF_1', 'LegRF_2', 'LegRF_3']),
+    'LH': (0.50, 0.50, ['LegLH_1', 'LegLH_2', 'LegLH_3', 'LegLH_4']),
+    'RH': (0.00, 0.50, ['LegRH_1', 'LegRH_2', 'LegRH_3', 'LegRH_4']),
+    'LF': (0.00, 0.46, ['LegLF_1', 'LegLF_2', 'LegLF_3']),
+    'RF': (0.50, 0.46, ['LegRF_1', 'LegRF_2', 'LegRF_3']),
 }
 
 
@@ -221,12 +221,12 @@ def fk(offs, ang, eff):
 
 def pivot_pose(ph):
     # качка дважды за цикл: ниже в середине опоры, выше между диагоналями
-    y = 0.86 - 0.035 - 0.035 * np.cos(4*np.pi*(ph - STANCE/2))
-    pitch = 0.025 * np.sin(4*np.pi*ph)
+    y = 0.86 - 0.02 - 0.085 * np.cos(4*np.pi*(ph - STANCE/2))  # присел — оттолкнулся — завис
+    pitch = 0.07 * np.sin(4*np.pi*(ph - 0.08))
     return np.array([0, y, 0]), pitch
 
 
-def solve_leg(leg, ph):
+def solve_leg(leg, ph, air=False):
     phase, half, names = LEGS[leg]
     ids, offs, rest = chain(names)
     hind = len(ids) == 4
@@ -238,16 +238,21 @@ def solve_leg(leg, ph):
     eff = M.T @ (sole_w - root - last)
     home = sole_w.copy()
     u = (ph - phase) % 1.0
-    if u < STANCE:
+    if air:  # в воздухе опоры нет: лапа плывёт по плавной дуге без остановок и рывков
+        a = 2*np.pi*u
+        z = half * np.cos(a)
+        y = 0.16 + 0.14 * np.sin(a - np.pi)
+        curl = 0.45 - 0.45 * np.sin(a)
+    elif u < STANCE:
         v = u / STANCE
         z, y, curl = half - 2*half*v, 0.0, 0.25 * max(0, v - 0.6) / 0.4
     else:
         v = (u - STANCE) / (1 - STANCE)
         z = -half + 2*half*smooth(v)
-        y = (0.27 if hind else 0.25) * np.sin(np.pi*v) ** 0.9
+        y = (0.34 if hind else 0.40) * np.sin(np.pi*v) ** 0.9
         curl = 0.25 * (1 - smooth(v*3)) + 1.0 * np.sin(np.pi*v) * (1 - 0.6*v)
     target = home + np.array([0, y, z])
-    bpos, bp = pivot_pose(ph)
+    bpos, bp = (piv, 0.0) if air else pivot_pose(ph)
     Rb = qmat(rx(bp))
     local = Rb.T @ (target - bpos) - (root - piv)
     foot_world = sum(rest) + curl
@@ -277,7 +282,7 @@ def solve_leg(leg, ph):
 
 
 def build_run(clip):
-    times = np.linspace(0, RUN_T, 25)
+    times = np.linspace(0, RUN_T, 33)
     old = clip.dur
     rot = {k: [] for k in list(clip.tr) if k[1] == 'rotation'}
     legs, pos, prot = {}, [], []
@@ -319,15 +324,17 @@ def keys(c, step=0.1):
     return np.linspace(0, c.dur, int(round(c.dur / step)) + 1)
 
 
-# в полёте (взмахи и планирование) лев перебирает лапами так же, как на бегу
-run = clips['Run']
-for name in ('Fly', 'Glide'):
+# в полёте (взмахи и планирование) лев плавно «бежит по воздуху»
+for name, cycles in (('Fly', 1), ('Glide', 3)):
     c = clips[name]
-    cycles = max(1, int(round(c.dur / RUN_T)))
-    times = np.linspace(0, c.dur, cycles * 20 + 1)
-    for bone in [b for leg in LEGS.values() for b in leg[2]]:
-        i = idx[bone]
-        c.put(i, 'rotation', times, np.array([run.get(i, 'rotation', (t / c.dur * cycles % 1.0) * RUN_T) for t in times]))
+    times = np.linspace(0, c.dur, cycles * 32 + 1)
+    poses = {}
+    for t in times:
+        for leg in LEGS:
+            for i, q in solve_leg(leg, (t / c.dur * cycles) % 1.0, air=True).items():
+                poses.setdefault(i, []).append(q)
+    for i, q in poses.items():
+        c.put(i, 'rotation', times, np.array(q))
     c.__init__(c.a)
 
 for name, flap, cyc in (('Idle', 0.012, 2), ('Idle_Folded', 0.012, 2), ('Walk', 0.015, 2), ('Run', 0.035, 1)):

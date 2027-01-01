@@ -7365,7 +7365,7 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
                 play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "glide", 1.0f);
                 play_player_clip("mounted_gallop", 0.85f);
             } else if (horiz_spd > 0.8f) {
-                play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "fly", clampf(horiz_spd / 13.0f, 0.90f, 1.35f));
+                play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "fly", clampf(horiz_spd / 13.0f, 0.85f, 1.0f));
                 play_player_clip("mounted_gallop", 0.95f);
             } else {
                 play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "hover", 1.0f);
@@ -7381,7 +7381,7 @@ void GameWorld::update_mount_state(float delta, float horiz_spd, bool airborne_n
             play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "walk", clampf(horiz_spd / 2.2f, 0.65f, 1.30f));
             play_player_clip("mounted_walk", clampf(horiz_spd / 2.2f, 0.65f, 1.30f));
         } else {
-            const float run_rate = clampf(horiz_spd / (RUN_SPEED * 1.45f), 0.80f, 1.15f);
+            const float run_rate = clampf(horiz_spd / (RUN_SPEED * 1.45f), 0.80f, 1.0f);
             play_horse_clip(m_active_mount_node, ha, model_id, m_active_mount_clip, "run", run_rate);
             play_player_clip("mounted_gallop", run_rate);
         }
