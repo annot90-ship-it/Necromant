@@ -105,7 +105,7 @@ jobs:
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           if git fetch origin previews; then git checkout -f previews; else git checkout --orphan previews && git rm -rfq .; fi
-          cp /tmp/previews/Winged_Lion_Rider_Review.png .
+          cp /tmp/previews/*.png .
           { echo "# Картинки моделей"; echo; echo "Слева вид сбоку, справа спереди."; echo
             for f in *.png; do echo "## ${f%.png}"; echo "![${f%.png}]($f)"; echo; done; } > README.md
           git add README.md *.png
