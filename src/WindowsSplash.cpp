@@ -10,9 +10,11 @@
 #include <objidl.h>
 #include <algorithm>
 #include <gdiplus.h>
+#include <shlwapi.h>
 #include <atomic>
 #include <thread>
 #pragma comment(lib, "gdiplus.lib")
+#pragma comment(lib, "shlwapi.lib")
 namespace {
 constexpr wchar_t SPLASH_CLASS_NAME[] = L"NecromancerSplashWindow";
 constexpr UINT_PTR SPLASH_TIMER_ID = 1;
@@ -24,6 +26,22 @@ std::atomic<bool> g_splash_ready{false};
 std::atomic<int> g_progress_target{0}; // 0..1000
 std::thread g_splash_thread;
 Gdiplus::Image* g_splash_image = nullptr;
+IStream* g_splash_stream = nullptr; // must live as long as the image
+constexpr DWORD SPLASH_STYLE = WS_OVERLAPPEDWINDOW; // same frame as the game window
+
+// The picture is built into the exe (resource 102), so no file name or folder can break it.
+void load_splash_image() {
+    const HMODULE module = GetModuleHandleW(nullptr);
+    const HRSRC res = FindResourceW(module, MAKEINTRESOURCEW(102), MAKEINTRESOURCEW(10));
+    if (!res) return;
+    const HGLOBAL data = LoadResource(module, res);
+    const void* bytes = data ? LockResource(data) : nullptr;
+    if (!bytes) return;
+    g_splash_stream = SHCreateMemStream(static_cast<const BYTE*>(bytes), SizeofResource(module, res));
+    if (!g_splash_stream) return;
+    g_splash_image = new Gdiplus::Image(g_splash_stream);
+    if (g_splash_image->GetLastStatus() != Gdiplus::Ok) { delete g_splash_image; g_splash_image = nullptr; }
+}
 ULONG_PTR g_gdiplus_token = 0;
 float g_progress_shown = 0.0f; // 0..1000
 HDC g_back_dc = nullptr, g_art_dc = nullptr;
@@ -106,6 +124,16 @@ LRESULT CALLBACK splash_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
+    case WM_SIZE:
+        destroy_buffers(); // rebuilt at the new size on the next paint
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    case WM_SYSCOMMAND: {
+        const WPARAM command = wp & 0xFFF0;
+        if (command == SC_CLOSE) ExitProcess(0); // closing during loading quits the game
+        if (command == SC_SIZE || command == SC_MOVE || command == SC_MAXIMIZE) return 0;
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    }
     case WM_ERASEBKGND:
         return 1; // no background clearing: this is what made the window blink
     case WM_PAINT: {
@@ -131,22 +159,28 @@ LRESULT CALLBACK splash_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 void splash_thread_main() {
     Gdiplus::GdiplusStartupInput input;
     if (Gdiplus::GdiplusStartup(&g_gdiplus_token,&input,nullptr)==Gdiplus::Ok) {
-        g_splash_image=new Gdiplus::Image(L"Заставка Окна.png");
-        if (g_splash_image->GetLastStatus()!=Gdiplus::Ok) { delete g_splash_image; g_splash_image=nullptr; }
+        load_splash_image();
     }
     WNDCLASSEXW wc{};
     wc.cbSize=sizeof(wc); wc.hInstance=GetModuleHandleW(nullptr); wc.lpfnWndProc=splash_wnd_proc;
     wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512)); wc.lpszClassName=SPLASH_CLASS_NAME;
     wc.hIcon=LoadIconW(wc.hInstance,MAKEINTRESOURCEW(101)); wc.hIconSm=wc.hIcon;
     RegisterClassExW(&wc);
-    HWND hwnd=CreateWindowExW(WS_EX_TOPMOST,SPLASH_CLASS_NAME,L"Necromant",WS_POPUP,0,0,
-        GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN),nullptr,nullptr,wc.hInstance,nullptr);
+    // 1280x720 client area, centred: the same place the game window opens.
+    RECT frame{0,0,1280,720};
+    AdjustWindowRect(&frame,SPLASH_STYLE,FALSE);
+    const int width=frame.right-frame.left, height=frame.bottom-frame.top;
+    const int x=std::max(0,(GetSystemMetrics(SM_CXSCREEN)-width)/2);
+    const int y=std::max(0,(GetSystemMetrics(SM_CYSCREEN)-height)/2);
+    HWND hwnd=CreateWindowExW(WS_EX_TOPMOST,SPLASH_CLASS_NAME,L"Некромант: Повелитель Плети",SPLASH_STYLE,
+        x,y,width,height,nullptr,nullptr,wc.hInstance,nullptr);
     g_splash_hwnd.store(hwnd);
     if(hwnd){ ShowWindow(hwnd,SW_SHOW); SetForegroundWindow(hwnd); UpdateWindow(hwnd); }
     g_splash_ready.store(true);
     MSG msg{};
     while(hwnd && GetMessageW(&msg,nullptr,0,0)>0){ TranslateMessage(&msg); DispatchMessageW(&msg); }
     delete g_splash_image; g_splash_image=nullptr;
+    if(g_splash_stream){ g_splash_stream->Release(); g_splash_stream=nullptr; }
     if(g_gdiplus_token) Gdiplus::GdiplusShutdown(g_gdiplus_token);
     g_gdiplus_token=0;
     UnregisterClassW(SPLASH_CLASS_NAME,wc.hInstance);
@@ -154,9 +188,14 @@ void splash_thread_main() {
 }
 namespace necro {
 void set_splash_progress(float value){ g_progress_target.store(static_cast<int>(std::max(0.0f,std::min(1.0f,value))*1000.0f)); }
+void align_windows_splash(void* game_window){
+    HWND hwnd=g_splash_hwnd.load(); RECT r{};
+    if(hwnd && game_window && GetWindowRect(static_cast<HWND>(game_window),&r))
+        SetWindowPos(hwnd,HWND_TOPMOST,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOACTIVATE);
+}
 void start_windows_splash(){ g_splash_ready.store(false); g_progress_target.store(0); g_progress_shown=0.0f; g_splash_thread=std::thread(splash_thread_main); while(!g_splash_ready.load()) Sleep(5); }
 void stop_windows_splash(){ HWND hwnd=g_splash_hwnd.load(); if(hwnd) PostMessageW(hwnd,WM_CLOSE,0,0); if(g_splash_thread.joinable()) g_splash_thread.join(); }
 }
 #else
-namespace necro { void start_windows_splash(){} void stop_windows_splash(){} void set_splash_progress(float){} }
+namespace necro { void start_windows_splash(){} void stop_windows_splash(){} void set_splash_progress(float){} void align_windows_splash(void*){} }
 #endif

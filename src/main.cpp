@@ -112,6 +112,7 @@ int main()
         game_window = game_hwnd;
         // Stays hidden until everything is loaded.
         if (game_window) ShowWindow(game_window, SW_HIDE);
+        necro::align_windows_splash(game_window);
         HICON app_icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
         if (game_hwnd && app_icon) {
             SendMessageW(game_hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(app_icon));

@@ -97,10 +97,11 @@ if(WIN32)
     if(NOT ICON_GENERATION_RESULT EQUAL 0)
         message(FATAL_ERROR "Failed to generate Necromancer application icon.")
     endif()
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/Заставка Окна.png" "${CMAKE_CURRENT_BINARY_DIR}/splash.png" COPYONLY)
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/Necromancer.rc"
-        "101 ICON \"${NECROMANCER_ICON}\"\n")
+        "101 ICON \"${NECROMANCER_ICON}\"\n102 RCDATA \"${CMAKE_CURRENT_BINARY_DIR}/splash.png\"\n")
     target_sources(Necromancer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Necromancer.rc")
-    target_link_libraries(Necromancer PRIVATE d3d9 dinput8 dxguid winmm comdlg32 gdiplus)
+    target_link_libraries(Necromancer PRIVATE d3d9 dinput8 dxguid winmm comdlg32 gdiplus shlwapi)
 endif()
 
 if(MSVC)
