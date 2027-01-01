@@ -1730,12 +1730,13 @@ void GameWorld::save_game() const {
     const std::string saved_mount_id = save_mounted ? m_active_mount_id : std::string();
     std::ofstream save("game_save.ini", std::ios::trunc);
     if (!save) return;
-    save << "NECROMANT_SAVE 3\n"
+    save << "NECROMANT_SAVE 4\n"
          << std::setprecision(9)
          << m_player_pos.X << " " << m_player_pos.Z << " " << m_model_yaw << " " << m_cam_yaw << " " << m_cam_pitch << " " << m_target_zoom << "\n"
-         << std::quoted(m_mount_phase == MountPhase::Mounted ? m_active_mount_id : std::string()) << " "
-         << (m_mount_phase == MountPhase::Mounted && m_lion_flying) << " "
-         << m_lion_pitch_deg << " " << m_lion_bank_deg << " " << m_player_pos.Y << "\n"
+         << std::quoted(saved_mount_id) << " "
+         << (save_mounted && m_active_mount_id == "lion" && m_lion_flying) << " "
+         << m_lion_pitch_deg << " " << m_lion_bank_deg << " " << m_player_pos.Y << " "
+         << (save_mounted && !m_on_floor) << "\n"
          << m_player_level << " " << m_player_xp << " " << m_player_xp_next << " " << m_player_gold << " " << m_kills_count << " " << m_talent_points << "\n"
          << m_hp << " " << m_max_hp << " " << m_mana << " " << m_max_mana << "\n"
          << m_known_minions << " " << m_known_tanks << " " << m_known_crossbows << " " << m_known_mages << " " << m_known_cavalry << "\n"
