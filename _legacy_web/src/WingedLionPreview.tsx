@@ -287,7 +287,7 @@ export const WingedLionPreview: React.FC<WingedLionPreviewProps> = ({
       if (riderRoot.parent !== lionInst.seatNode) {
         lionInst.seatNode.add(riderRoot);
       }
-      riderRoot.position.set(0, -NECRO_MOUNTED_PELVIS_Y / WINGED_LION_SCALE, 0);
+      riderRoot.position.set(0, -NECRO_MOUNTED_PELVIS_Y, 0);
       riderRoot.rotation.set(0, 0, 0);
     };
 
