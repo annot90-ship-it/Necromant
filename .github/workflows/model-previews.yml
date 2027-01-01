@@ -77,15 +77,21 @@ jobs:
           PY
       - name: Нарисовать
         env:
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.before || github.event.pull_request.base.sha }}
         run: |
           files=""
           if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE" 2>/dev/null; then
             files=$(git diff --name-only --diff-filter=AMR "$BEFORE" HEAD -- 'assets/models/*.glb' 'assets/models/*.gltf')
           fi
-          # ручной запуск или изменился сам инструмент: все скелеты, кони и некромант
-          [ -n "$files" ] || files=$(ls assets/models/*.glb assets/models/*.gltf)
-          python tools/model_preview.py $files -o /tmp/previews
+          if [ -n "$files" ]; then
+            python tools/model_preview.py $files -o /tmp/previews
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            echo "Модели не менялись — пропускаем общий рендер; контактный лист всадника уже создан выше."
+          else
+            # ручной запуск или изменение самого инструмента: все скелеты, кони и некромант
+            files=$(ls assets/models/*.glb assets/models/*.gltf)
+            python tools/model_preview.py $files -o /tmp/previews
+          fi
       - name: Опубликовать в ветку previews
         run: |
           git config user.name "github-actions"
