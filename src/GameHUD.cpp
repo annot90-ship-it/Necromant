@@ -1432,13 +1432,25 @@ bool GameHUD::draw_hud_skin(const std::string& id, const irr::core::recti& r) {
     const irr::core::dimension2du size = tex->getOriginalSize();
     // Stretch so that the frame corners land exactly on the panel corners;
     // whatever sticks out of the frame is drawn outside the panel.
-    irr::core::recti dest = r;
+    irr::core::recti area = r;
+    const auto pad = [&area](int left, int top, int right, int bottom) {
+        area.UpperLeftCorner.X -= left;
+        area.UpperLeftCorner.Y -= top;
+        area.LowerRightCorner.X += right;
+        area.LowerRightCorner.Y += bottom;
+    };
+    if (id == "hud_hotbar") pad(16, 14, 16, 4);
+    else if (id == "hud_commands") pad(8, 10, 8, 2);
+    else if (id == "hud_menu") pad(10, 8, 8, 6);
+    else if (id == "hud_gold") pad(8, 4, 8, 4);
+    else if (id == "window" || id == "hud_inventory" || id.rfind("talents_window_", 0) == 0) pad(12, 14, 12, 12);
+    irr::core::recti dest = area;
     const auto frame = m_skin_frames.find(id);
     if (frame != m_skin_frames.end() && frame->second.getWidth() > 0 && frame->second.getHeight() > 0) {
-        const float sx = static_cast<float>(r.getWidth()) / static_cast<float>(frame->second.getWidth());
-        const float sy = static_cast<float>(r.getHeight()) / static_cast<float>(frame->second.getHeight());
-        const int left = r.UpperLeftCorner.X - static_cast<int>(std::lround(frame->second.UpperLeftCorner.X * sx));
-        const int top = r.UpperLeftCorner.Y - static_cast<int>(std::lround(frame->second.UpperLeftCorner.Y * sy));
+        const float sx = static_cast<float>(area.getWidth()) / static_cast<float>(frame->second.getWidth());
+        const float sy = static_cast<float>(area.getHeight()) / static_cast<float>(frame->second.getHeight());
+        const int left = area.UpperLeftCorner.X - static_cast<int>(std::lround(frame->second.UpperLeftCorner.X * sx));
+        const int top = area.UpperLeftCorner.Y - static_cast<int>(std::lround(frame->second.UpperLeftCorner.Y * sy));
         dest = irr::core::recti(left, top, left + static_cast<int>(std::lround(size.Width * sx)),
                                 top + static_cast<int>(std::lround(size.Height * sy)));
     }
@@ -2565,7 +2577,7 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
         const int max_rows = std::max(1, (max_bottom - start_y) / (card_h + gap_y));
 
         const irr::core::recti army_hdr = make_rect(start_x, start_y - 25, card_w * 2 + gap_x, 22);
-        draw_panel(army_hdr, color_f(0.05f, 0.07f, 0.11f, 0.90f), color_f(0.47f, 0.48f, 0.54f), 1);
+        if (!draw_hud_skin("hud_army_title", army_hdr)) draw_panel(army_hdr, color_f(0.05f, 0.07f, 0.11f, 0.90f), color_f(0.47f, 0.48f, 0.54f), 1);
         draw_text(m_font_14, "Армия нежити · " + std::to_string(minions.size()), army_hdr,
                   color_f(0.94f, 0.89f, 0.77f), true, true);
         m_blocking_rects.push_back(army_hdr);
@@ -2722,10 +2734,12 @@ void GameHUD::render_minimap(int sw, int) {
     const int rcx = radar_x + radar_sz / 2;
     const int rcy = radar_y + radar_sz / 2;
     const int rrad = radar_sz / 2;
-    draw_circle_filled(rcx, rcy, rrad + 4, color_f(0.04f, 0.05f, 0.09f, 0.94f));
-    render_radar_contents(radar_box, false, m_minimap_zoom);
     const irr::core::recti bezel_rect = make_rect(radar_x - 6, radar_y - 6, radar_sz + 12, radar_sz + 12);
-    if (!draw_hud_skin("bezel", bezel_rect)) {
+    const int pad = radar_sz * 14 / 100;
+    const bool own_bezel = draw_hud_skin("bezel", make_rect(radar_x - pad, radar_y - pad, radar_sz + pad * 2, radar_sz + pad * 2));
+    if (!own_bezel) draw_circle_filled(rcx, rcy, rrad + 4, color_f(0.04f, 0.05f, 0.09f, 0.94f));
+    render_radar_contents(radar_box, false, m_minimap_zoom);
+    if (!own_bezel) {
         irr::video::ITexture* bezel = get_skin_texture("bezel");
         draw_icon(bezel ? bezel : get_minimap_bezel_texture(), bezel_rect);
     }
@@ -2803,7 +2817,7 @@ void GameHUD::render_minion_command_panel(int sw, int sh) {
     // Дополнительная панелька, пристыкованная сверху к правой части панели действий.
     const irr::core::recti dock(first_cell.UpperLeftCorner.X - 8, y - 6,
                                 last_cell.LowerRightCorner.X + 8, last_cell.LowerRightCorner.Y + 4);
-    draw_panel(dock, color_f(0.055f, 0.068f, 0.105f, 0.96f), color_f(0.68f, 0.56f, 0.30f), 2);
+    if (!draw_hud_skin("hud_commands", dock)) draw_panel(dock, color_f(0.055f, 0.068f, 0.105f, 0.96f), color_f(0.68f, 0.56f, 0.30f), 2);
     m_blocking_rects.push_back(dock);
     const MinionCommandMode active_mode = m_world->get_minion_command_mode();
 
@@ -6093,6 +6107,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
         const std::vector<ThemeEntry> entries = {
             {"hud_player", "Фон: панель игрока"}, {"hud_target", "Фон: панель цели"},
             {"window", "Фон: все окна"}, {"hud_inventory", "Фон: окно инвентаря"}, {"hud_army", "Фон: карточка миньона"},
+            {"hud_army_title", "Фон: заголовок армии"}, {"hud_commands", "Фон: команды армии"},
             {"hud_hotbar", "Фон: панель умений"}, {"hud_chat", "Фон: чат"},
             {"hud_menu", "Фон: панель меню"}, {"hud_gold", "Фон: золото"},
             {"world_map", "Основная карта мира"}, {"bezel", "Рамка мини-карты"},
