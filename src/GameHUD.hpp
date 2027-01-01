@@ -59,6 +59,7 @@ public:
     void init();
     void update(float delta);
     void render();
+    void notify_autosave() { m_autosave_timer = 1.35f; }
 
     bool OnEvent(const irr::SEvent& event) override;
 
@@ -298,6 +299,7 @@ private:
     float m_minimap_zoom = 2.2f;
     std::string m_toast_text;
     float m_toast_timer = 0.0f;
+    float m_autosave_timer = 0.0f;
     float m_ui_time = 0.0f;
     float m_frame_delta = 0.016f;
 
