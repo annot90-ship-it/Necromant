@@ -4688,8 +4688,10 @@ void GameWorld::update_minions(float delta) {
             }
         }
         if (u.airborne && u.action_lock_timer <= 0.0f && !melee_swing_active) {
-            requested_clip = "gallop";
-            clip_speed_scale = 0.75f;
+            // На месте (зависание) всадник стоит, скачет только при движении; разные пороги против мерцания.
+            const bool air_moving = hspd > ((u.cur_clip == "gallop") ? 0.6f : 1.4f);
+            requested_clip = air_moving ? "gallop" : "idle";
+            clip_speed_scale = air_moving ? 0.75f : 1.0f;
         }
         if (u.action_lock_timer <= 0.0f && !melee_swing_active) {
             if (u.is_swimming) {
