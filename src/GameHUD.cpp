@@ -1469,14 +1469,22 @@ void GameHUD::export_theme_file(const std::string& id) {
     ofn.lpstrDefExt = L"png";
     ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (!GetSaveFileNameW(&ofn)) return;
-    irr::video::IImage* image = m_driver->createImage(texture);
+    void* pixels = texture->lock();
+    if (!pixels) {
+        m_toast_text = "Не удалось прочитать текстуру";
+        m_toast_timer = 2.6f;
+        return;
+    }
+    irr::video::IImage* image = m_driver->createImageFromData(texture->getColorFormat(), texture->getSize(), pixels, false, false);
     if (!image) {
+        texture->unlock();
         m_toast_text = "Не удалось подготовить изображение";
         m_toast_timer = 2.6f;
         return;
     }
     const bool ok = m_driver->writeImageToFile(image, file_name);
     image->drop();
+    texture->unlock();
     m_toast_text = ok ? "Изображение экспортировано" : "Не удалось сохранить PNG";
     m_toast_timer = 2.6f;
 #else
