@@ -1,3 +1,49 @@
+## Этап v1.0.62 — способности и защита от атак в полёте Крылатого льва (2027-01-01)
+
+- Эталон до изменений: версия `1.0.61`; резервная ветка `backup/v1.0.61-before-winged-lion-combat-fix-20270101`.
+- Изменён только `src/GameWorld.cpp`.
+- В `GameWorld::trigger_ability()` полёт на Крылатом льве больше не прерывается обычными способностями. Команды смены скакуна и призыва плота во время полёта игнорируются, чтобы не отзывать льва и не оставлять персонажа в воздухе без маунта. Для остальных маунтов и для льва вне полёта прежнее поведение сохранено.
+- В AI мобов добавлена проверка вертикальной досягаемости: игрок выше чем на 3,0 м относительно эффективной поверхности земли не выбирается целью и сбрасывается из уже сохранённой цели. Наземные атаки и обычное поведение мобов на земле не менялись.
+- Версия повышена до `1.0.62`; README, HISTORY, NEXT_AI и PROMPT синхронизированы.
+- Кодовый commit: `ce3b11ec2a9b8fc3eb77b0212afb9137f4dfbeeb`.
+- Windows x64 GitHub Actions и игровой тест на компьютере пользователя ещё не подтверждены. Следующий шаг: дождаться CI и проверить все способности во время полёта, а также отсутствие атак мобов при высоте более 3 м; отдельно убедиться, что обычный бой на земле не изменился.
+
+### Точный diff исходника
+
+```diff
+-    if (ability_id == "summon_raft") {
++    const bool flying_winged_lion = (m_mount_phase == MountPhase::Mounted && m_active_mount_id == "lion" && m_lion_flying);
++    if (ability_id == "summon_raft") {
++        if (flying_winged_lion) return;
+         force_dismount_instant();
+...
+     if (ability_id == "mount_draft_horse") {
++        if (flying_winged_lion) return;
+...
+     if (ability_id == "mount_skeleton_horse") {
++        if (flying_winged_lion) return;
+...
+     if (ability_id == "mount_winged_lion") {
++        if (flying_winged_lion) return;
+...
+-    if (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Mounting) {
++    if (!flying_winged_lion && (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Mounting)) {
+...
+             const float base_aggro_r = e.is_boss ? 18.0f : (e.is_miniboss ? 15.0f : 12.5f);
++            const bool player_attackable = m_player_pos.Y <= effective_ground_y(m_player_pos.X, m_player_pos.Z) + 3.0f;
++            if (e.cached_target_kind == 1 && !player_attackable) {
++                e.cached_target_kind = 0;
++                e.player_aggro_timer = 0.0f;
++                e.player_threat_memory_timer = 0.0f;
++            }
+...
+-                const bool player_outside_safe = (!m_dead && pr_sq > SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS);
++                const bool player_outside_safe = (!m_dead && player_attackable && pr_sq > SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS);
+...
+-            if (e.cached_target_kind == 1 && !m_dead &&
++            if (e.cached_target_kind == 1 && player_attackable && !m_dead &&
+```
+
 ## Этап v1.0.60 — Крылатый лев в C++-игре (Конюх, Книга умений, полёт) и оптимизация веб-версии для телефонов (2026-12-31)
 
 - **C++-версия (`src/ModelLoader.{hpp,cpp}`, `src/GameWorld.{hpp,cpp}`, `src/GameHUD.cpp`)**:
