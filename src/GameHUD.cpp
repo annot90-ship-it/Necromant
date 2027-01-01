@@ -2376,15 +2376,14 @@ void GameHUD::render_minimap(int sw, int) {
 void GameHUD::render_minion_command_panel(int sw, int sh) {
     if (!m_world || !m_driver) return;
 
-    // Five command buttons are aligned directly above the hotbar.
-    const irr::core::recti f1_slot = get_action_slot_rect(ACTION_BAR_COLS - 5, sw, sh);
-    const int cell_w = 42;
-    const int cell_h = 42;
-    const int gap = 4;
-    const int x = f1_slot.UpperLeftCorner.X;
-    const int y = sh - 171;
+    // Five command buttons are aligned directly above the hotbar via shared helper.
+    const irr::core::recti first_cell = get_minion_command_rect(0, sw, sh);
+    const irr::core::recti last_cell = get_minion_command_rect(4, sw, sh);
+    const int cell_w = first_cell.getWidth();
+    const int y = first_cell.UpperLeftCorner.Y;
     // Дополнительная панелька, пристыкованная сверху к правой части панели действий.
-    const irr::core::recti dock(x - 8, sh - 177, x + 5 * cell_w + 4 * gap + 8, sh - 125);
+    const irr::core::recti dock(first_cell.UpperLeftCorner.X - 8, y - 6,
+                                last_cell.LowerRightCorner.X + 8, last_cell.LowerRightCorner.Y + 4);
     draw_panel(dock, color_f(0.055f, 0.068f, 0.105f, 0.96f), color_f(0.68f, 0.56f, 0.30f), 2);
     m_blocking_rects.push_back(dock);
     const MinionCommandMode active_mode = m_world->get_minion_command_mode();
@@ -2405,7 +2404,7 @@ void GameHUD::render_minion_command_panel(int sw, int sh) {
          "Каждый миньон самостоятельно выбирает ближайшего противника и атакует его.",
          "auto_attack", color_f(0.24f, 0.88f, 0.62f)},
         {MinionCommandMode::DefendNecromancer, "ЗАЩ", "Защита некроманта",
-         "Миньоны атакуют врагов, которые атакуют некроманта, а также тех, кто недавно преследовал его и переключился на миньона.",
+         "Миньоны атакуют врагов, которые бьют некроманта, а также отвечают тем, кто атакует самих скелетов.",
          "bone_shield", color_f(0.28f, 0.72f, 0.98f)},
         {MinionCommandMode::FollowOnly, "СТОЙ", "Бездействие",
          "Миньоны прекращают атаки, не выбирают врагов и только следуют за некромантом.",
@@ -2416,8 +2415,8 @@ void GameHUD::render_minion_command_panel(int sw, int sh) {
     };
 
     for (int i = 0; i < 5; ++i) {
-        const int bx = x + i * (cell_w + gap);
-        const irr::core::recti cell(bx, y, bx + cell_w, y + cell_h);
+        const irr::core::recti cell = get_minion_command_rect(i, sw, sh);
+        const int bx = cell.UpperLeftCorner.X;
         const ModeButton& b = buttons[static_cast<size_t>(m_minion_command_order[static_cast<size_t>(i)])];
         const bool active = (active_mode == b.mode);
         const bool hovered = pt_in_rect(m_mouse_x, m_mouse_y, cell);
@@ -3009,6 +3008,16 @@ irr::core::recti GameHUD::get_action_slot_rect(int slot_idx, int sw, int sh) con
     return make_rect(sx, sy, slot_w, slot_h);
 }
 
+irr::core::recti GameHUD::get_minion_command_rect(int slot_idx, int sw, int sh) const {
+    const irr::core::recti f1_slot = get_action_slot_rect(ACTION_BAR_COLS - 5, sw, sh);
+    const int cell_w = 42;
+    const int cell_h = 42;
+    const int gap = 4;
+    const int x = f1_slot.UpperLeftCorner.X + slot_idx * (cell_w + gap);
+    const int y = sh - 171;
+    return make_rect(x, y, cell_w, cell_h);
+}
+
 void GameHUD::render_action_bar(int sw, int sh) {
     const int slot_w = 42, slot_h = 42, gap_x = 4;
     const int bar_inner_w = ACTION_BAR_COLS * slot_w + (ACTION_BAR_COLS - 1) * gap_x;
@@ -3254,7 +3263,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     draw_panel(make_rect(x0 + 24, y0 + 10, 44, 44), color_f(0.04f, 0.05f, 0.08f), color_f(0.86f, 0.68f, 0.26f), 2);
     irr::video::ITexture* inventory_portrait = m_world->get_player_portrait_tex();
     if (!inventory_portrait) inventory_portrait = get_portrait_texture("necro");
-    draw_icon(inventory_portrait, make_rect(x0 + 27, y0 + 13, 38, 38));
+    draw_icon(inventory_portrait, make_rect(x0 + 27, y0 + 13, 38, 38), irr::video::SColor(255, 255, 255, 255), nullptr, false);
     make_button(make_rect(x0 + w - 62, y0 + 10, 48, 44), "X", color_f(0.98f, 0.16f, 0.16f),
                 [this]() { m_modal = HudModal::None; }, m_font_18);
 
@@ -3545,7 +3554,7 @@ void GameHUD::render_modal_talents(int sw, int sh) {
     draw_panel(make_rect(x0 + 24, y0 + 8, 42, 42), color_f(0.04f, 0.05f, 0.08f), color_f(0.88f, 0.70f, 0.28f), 2);
     irr::video::ITexture* hdr_portrait = m_world->get_player_portrait_tex();
     if (!hdr_portrait) hdr_portrait = get_portrait_texture("lich");
-    draw_icon(hdr_portrait, make_rect(x0 + 26, y0 + 10, 38, 38));
+    draw_icon(hdr_portrait, make_rect(x0 + 26, y0 + 10, 38, 38), irr::video::SColor(255, 255, 255, 255), nullptr, false);
 
     draw_title_banner(win, std::string("Таланты — ") + branch_titles[m_talent_tab]);
     make_button(make_rect(x0 + w - 126, y0 + 12, 74, 34), "Книга [" + key_short(m_keybinds.spellbook_win) + "]",
@@ -3817,8 +3826,8 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
         "Таланты некроманта", "Управление миньонами", "Рыбалка", "Скакуны"
     };
     const std::array<const char*, 4> category_descriptions = {
-        "Атакующие и поддерживающие способности некроманта",
-        "Призыв нежити, приказы и управление армией",
+        "Все умения некроманта, призыв нежити, портал, автоатака посохом и навыки из талантов",
+        "Приказы поведения и управления призванной армией",
         "Брёвенчатый плот, удочка и автоматическая ловля",
         "Приобретённые ездовые животные"
     };
@@ -3828,12 +3837,13 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
         const irr::core::recti tab = make_rect(x0 + 14 + i * (tab_w + 8), y0 + 56, tab_w, 32);
         make_button(tab, category_titles[static_cast<size_t>(i)],
                     selected ? color_f(0.99f, 0.84f, 0.42f) : color_f(0.66f, 0.74f, 0.84f),
-                    [this, i]() { m_spellbook_category = i; }, m_font_11, false,
+                    [this, i]() { m_spellbook_category = i; m_spellbook_scroll_row = 0; }, m_font_11, false,
                     selected ? color_f(0.16f, 0.23f, 0.34f, 0.98f) : color_f(0.05f, 0.07f, 0.12f, 0.96f));
     }
 
     const irr::core::recti section = make_rect(x0 + 14, y0 + 94, w - 28, h - 124);
     draw_panel(section, color_f(0.032f, 0.044f, 0.076f, 0.97f), color_f(0.48f, 0.40f, 0.24f), 2);
+    m_spellbook_scroll_rect = section;
     const int category = clamp_i(m_spellbook_category, 0, 3);
     draw_text(m_font_11, category_descriptions[static_cast<size_t>(category)],
               make_rect(section.UpperLeftCorner.X + 12, section.UpperLeftCorner.Y + 27, section.getWidth() - 24, 18),
@@ -3848,9 +3858,7 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
         return id == "mount_draft_horse" || id == "mount_skeleton_horse" || id == "mount_winged_lion";
     };
     auto is_minion_skill = [](const std::string& id) {
-        return id == "auto_attack" || id == "attack_target" || id == "recall_sanctuary" ||
-               id == "summon_squad" || id == "summon_minion" || id == "summon_tank" ||
-               id == "summon_mage" || id == "summon_crossbow" || id == "summon_cavalry";
+        return id == "attack_target";
     };
     auto belongs_to_category = [&](const std::string& id) {
         if (category == 1) return is_minion_skill(id);
@@ -3863,115 +3871,222 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
     for (const std::string& id : order) {
         if (belongs_to_category(id) && defs.find(id) != defs.end()) visible_order.push_back(id);
     }
+
+    struct MinionModeCard {
+        MinionCommandMode mode;
+        const char* label;
+        const char* title;
+        const char* desc;
+        const char* icon;
+        irr::video::SColor accent;
+    };
+    const std::array<MinionModeCard, 5> mode_cards = {{
+        {MinionCommandMode::AutoAggro, "АВТО", "Автобой (АВТО)",
+         "Миньоны сами находят и атакуют ближайших врагов рядом с собой или героем.",
+         "auto_attack", color_f(0.24f, 0.88f, 0.62f)},
+        {MinionCommandMode::DefendNecromancer, "ЗАЩ", "Защита (ЗАЩ)",
+         "Атакуют врагов, бьющих некроманта, и отвечают тем, кто атакует самих скелетов.",
+         "bone_shield", color_f(0.28f, 0.72f, 0.98f)},
+        {MinionCommandMode::FocusTarget, "ЦЕЛЬ", "Цель (ЦЕЛЬ)",
+         "Все призванные миньоны бегут атаковать выбранную вами цель (ЛКМ или Tab).",
+         "attack_target", color_f(0.96f, 0.34f, 0.28f)},
+        {MinionCommandMode::FollowOnly, "СТОЙ", "Бездействие (СТОЙ)",
+         "Останавливает все атаки: миньоны никого не бьют и просто бегут за вами.",
+         "summon_minion", color_f(0.70f, 0.76f, 0.86f)},
+        {MinionCommandMode::Patrol, "ПАТР", "Патруль (ПАТР)",
+         "3 отдельные группы: всадники, танки с миньонами, маги с арбалетчиками. Работает верхом.",
+         "auto_attack", color_f(0.82f, 0.68f, 0.30f)}
+    }};
+
+    const size_t total_cards = visible_order.size() + (category == 1 ? mode_cards.size() : 0);
     draw_text(m_font_14,
-              std::string(category_titles[static_cast<size_t>(category)]) + " · " + std::to_string(visible_order.size()),
+              std::string(category_titles[static_cast<size_t>(category)]) + " · " + std::to_string(total_cards),
               make_rect(section.UpperLeftCorner.X + 12, section.UpperLeftCorner.Y + 7, section.getWidth() - 24, 20),
               color_f(0.99f, 0.86f, 0.46f), false, true);
 
     const int gap_x = 10, gap_y = 8;
-    const int cw = (section.getWidth() - 24 - gap_x) / 2;
     const int ch = 68;
-    const int rows = static_cast<int>((visible_order.size() + 1) / 2);
-    const int content_h = rows > 0 ? rows * ch + (rows - 1) * gap_y : 0;
+    const int total_rows = static_cast<int>((total_cards + 1) / 2);
     const int cards_region_y = section.UpperLeftCorner.Y + 50;
-    const int cards_region_h = section.getHeight() - 62;
-    const int cards_y = cards_region_y + std::max(0, (cards_region_h - content_h) / 2);
+    const int cards_region_h = section.getHeight() - 72;
+    const int visible_rows = std::max(1, (cards_region_h + gap_y) / (ch + gap_y));
+    const int max_scroll_row = std::max(0, total_rows - visible_rows);
+    m_spellbook_scroll_row = clamp_i(m_spellbook_scroll_row, 0, max_scroll_row);
+    const bool needs_scroll = (max_scroll_row > 0);
+    const int right_pad = needs_scroll ? 34 : 12;
+    const int cw = (section.getWidth() - 12 - right_pad - gap_x) / 2;
+    const int shown_rows = std::min(total_rows, visible_rows);
+    const int content_h = shown_rows > 0 ? shown_rows * ch + (shown_rows - 1) * gap_y : 0;
+    const int cards_y = needs_scroll
+        ? cards_region_y
+        : (cards_region_y + std::max(0, (cards_region_h - content_h) / 2));
 
-    for (size_t i = 0; i < visible_order.size(); ++i) {
-        const std::string& ab_id = visible_order[i];
-        const ActionAbilityDef& def = defs.at(ab_id);
+    const MinionCommandMode active_mode = m_world->get_minion_command_mode();
+    for (size_t i = 0; i < total_cards; ++i) {
         const int col = static_cast<int>(i % 2);
         const int row = static_cast<int>(i / 2);
+        const int vis_row = row - m_spellbook_scroll_row;
+        if (vis_row < 0 || vis_row >= visible_rows) continue;
         const int cx = section.UpperLeftCorner.X + 12 + col * (cw + gap_x);
-        const int cy = cards_y + row * (ch + gap_y);
+        const int cy = cards_y + vis_row * (ch + gap_y);
         const irr::core::recti card(cx, cy, cx + cw, cy + ch);
 
-        const bool unlocked = m_world->is_ability_unlocked(ab_id);
-        const bool fish_skill = is_fish_skill(ab_id);
-        const bool horse_skill = is_horse_skill(ab_id);
-        const bool hov = pt_in_rect(m_mouse_x, m_mouse_y, card);
-        const irr::video::SColor bd = unlocked ? (hov ? lighten_col(def.color, 0.25f) : def.color) : color_f(0.28f, 0.32f, 0.40f);
-        const irr::video::SColor bg = unlocked ? (hov ? color_f(0.09f, 0.13f, 0.21f, 0.98f) : color_f(0.06f, 0.09f, 0.15f, 0.96f))
-                                               : color_f(0.04f, 0.05f, 0.08f, 0.88f);
-        draw_panel(card, bg, bd, hov ? 2 : 1, hov && unlocked);
+        if (i < visible_order.size()) {
+            const std::string& ab_id = visible_order[i];
+            const ActionAbilityDef& def = defs.at(ab_id);
+            const bool unlocked = m_world->is_ability_unlocked(ab_id);
+            const bool fish_skill = is_fish_skill(ab_id);
+            const bool horse_skill = is_horse_skill(ab_id);
+            const bool hov = pt_in_rect(m_mouse_x, m_mouse_y, card);
+            const irr::video::SColor bd = unlocked ? (hov ? lighten_col(def.color, 0.25f) : def.color) : color_f(0.28f, 0.32f, 0.40f);
+            const irr::video::SColor bg = unlocked ? (hov ? color_f(0.09f, 0.13f, 0.21f, 0.98f) : color_f(0.06f, 0.09f, 0.15f, 0.96f))
+                                                   : color_f(0.04f, 0.05f, 0.08f, 0.88f);
+            draw_panel(card, bg, bd, hov ? 2 : 1, hov && unlocked);
 
-        const irr::core::recti icon_box(cx + 7, cy + 8, cx + 59, cy + 60);
-        draw_panel(icon_box, color_f(0.03f, 0.04f, 0.07f, 0.95f),
-                   unlocked ? def.color : color_f(0.28f, 0.30f, 0.36f), 1, unlocked);
-        const irr::video::SColor icon_tint = unlocked ? irr::video::SColor(255, 255, 255, 255) : irr::video::SColor(170, 105, 110, 125);
-        draw_icon(get_ability_icon(ab_id, def.color), make_rect(cx + 11, cy + 12, 44, 44), icon_tint);
+            const irr::core::recti icon_box(cx + 7, cy + 8, cx + 59, cy + 60);
+            draw_panel(icon_box, color_f(0.03f, 0.04f, 0.07f, 0.95f),
+                       unlocked ? def.color : color_f(0.28f, 0.30f, 0.36f), 1, unlocked);
+            const irr::video::SColor icon_tint = unlocked ? irr::video::SColor(255, 255, 255, 255) : irr::video::SColor(170, 105, 110, 125);
+            draw_icon(get_ability_icon(ab_id, def.color), make_rect(cx + 11, cy + 12, 44, 44), icon_tint);
 
-        const irr::core::recti title_r(cx + 68, cy + 7, cx + cw - 130, cy + 29);
-        draw_text(m_font_14, truncate_utf8_px(m_font_14, def.full_name, title_r.getWidth()),
-                  title_r, unlocked ? lighten_col(def.color, 0.28f) : color_f(0.60f, 0.64f, 0.72f), false, true, true, &title_r);
+            const irr::core::recti title_r(cx + 68, cy + 7, cx + cw - 126, cy + 29);
+            draw_text(m_font_14, truncate_utf8_px(m_font_14, def.full_name, title_r.getWidth()),
+                      title_r, unlocked ? lighten_col(def.color, 0.28f) : color_f(0.60f, 0.64f, 0.72f), false, true, true, &title_r);
 
-        std::string badge;
-        irr::video::SColor bcol = color_f(0.38f, 0.82f, 1.0f);
-        if (!unlocked) {
-            badge = horse_skill ? "У Конюха" : (fish_skill ? "У Рыболова" : "В талантах");
-            bcol = color_f(0.92f, 0.44f, 0.44f);
-        } else if (ab_id == "auto_attack") {
-            badge = m_world->is_auto_attack_enabled() ? "АВТО: ВКЛ" : "АВТО: ВЫКЛ";
-            bcol = m_world->is_auto_attack_enabled() ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.75f, 0.78f, 0.84f);
-        } else if (ab_id == "summon_raft") {
-            badge = m_world->is_on_raft() ? "НА ПЛОТУ" : "Готово";
-            bcol = m_world->is_on_raft() ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.34f, 0.90f, 0.62f);
-        } else if (horse_skill) {
-            const std::string want_id = (ab_id == "mount_skeleton_horse")
-                ? "skeleton"
-                : ((ab_id == "mount_winged_lion") ? "lion" : "draft");
-            const bool riding_this = (m_world->is_mounted() || m_world->is_mount_transition()) &&
-                                     m_world->get_active_mount_id() == want_id;
-            badge = riding_this ? "ВЕРХОМ" : "Готово";
-            bcol = riding_this ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.96f, 0.82f, 0.36f);
-        } else if (ab_id == "fishing_rod") {
-            badge = m_world->is_fishing_active() ? "В ПРОЦЕССЕ" : "Готово";
-            bcol = m_world->is_fishing_active() ? color_f(0.99f, 0.86f, 0.24f) : color_f(0.34f, 0.90f, 0.62f);
-        } else if (ab_id == "auto_fishing") {
-            badge = m_world->is_auto_fishing_enabled() ? "АВТО: ВКЛ" : "АВТО: ВЫКЛ";
-            bcol = m_world->is_auto_fishing_enabled() ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.75f, 0.78f, 0.84f);
-        } else if (def.cost != "0") {
-            badge = "Мана: " + def.cost;
-        } else {
-            badge = "Доступно";
-            bcol = color_f(0.34f, 0.90f, 0.62f);
-        }
-        const irr::core::recti badge_r(cx + cw - 122, cy + 8, cx + cw - 8, cy + 29);
-        draw_panel(badge_r, color_f(0.03f, 0.05f, 0.09f, 0.85f),
-                   color_f(bcol.getRed() / 255.0f, bcol.getGreen() / 255.0f, bcol.getBlue() / 255.0f, 0.55f), 1, true);
-        draw_text(m_font_11, badge, badge_r, bcol, true, true, true, &badge_r);
-
-        const irr::core::recti desc_r(cx + 68, cy + 34, cx + cw - 8, cy + 59);
-        draw_text(m_font_11, truncate_utf8_px(m_font_11, def.desc, desc_r.getWidth()),
-                  desc_r, unlocked ? color_f(0.80f, 0.86f, 0.93f) : color_f(0.54f, 0.58f, 0.66f), false, true, true, &desc_r);
-
-        m_click_zones.push_back(ClickZone{
-            card,
-            [this, ab_id]() {
-                m_drag_ability = ab_id;
-                m_drag_slot = -1;
-                m_drag_start_x = m_mouse_x;
-                m_drag_start_y = m_mouse_y;
-                m_drag_active = false;
-            },
-            [this, ab_id]() {
-                if (m_world) m_world->trigger_ability(ab_id);
-            },
-            [this, def, unlocked, fish_skill, horse_skill]() {
-                set_ability_tooltip(def);
-                m_tooltip.hint = unlocked
-                    ? "Перетащите ЛКМ на слот панели действий · ПКМ — применить"
-                    : (horse_skill
-                        ? "Купите у Конюха в Святилище (10–15 зол.) · можно вынести на панель заранее"
-                        : (fish_skill
-                            ? "Изучите у Старого Рыболова в Святилище · можно вынести на панель заранее"
-                            : "Откройте умение в окне Талантов [N] · можно вынести на панель заранее"));
+            std::string badge;
+            irr::video::SColor bcol = color_f(0.38f, 0.82f, 1.0f);
+            if (!unlocked) {
+                badge = horse_skill ? "У Конюха" : (fish_skill ? "У Рыболова" : "В талантах");
+                bcol = color_f(0.92f, 0.44f, 0.44f);
+            } else if (ab_id == "auto_attack") {
+                badge = m_world->is_auto_attack_enabled() ? "АВТО: ВКЛ" : "АВТО: ВЫКЛ";
+                bcol = m_world->is_auto_attack_enabled() ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.75f, 0.78f, 0.84f);
+            } else if (ab_id == "summon_raft") {
+                badge = m_world->is_on_raft() ? "НА ПЛОТУ" : "Готово";
+                bcol = m_world->is_on_raft() ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.34f, 0.90f, 0.62f);
+            } else if (horse_skill) {
+                const std::string want_id = (ab_id == "mount_skeleton_horse")
+                    ? "skeleton"
+                    : ((ab_id == "mount_winged_lion") ? "lion" : "draft");
+                const bool riding_this = (m_world->is_mounted() || m_world->is_mount_transition()) &&
+                                         m_world->get_active_mount_id() == want_id;
+                badge = riding_this ? "ВЕРХОМ" : "Готово";
+                bcol = riding_this ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.96f, 0.82f, 0.36f);
+            } else if (ab_id == "fishing_rod") {
+                badge = m_world->is_fishing_active() ? "В ПРОЦЕССЕ" : "Готово";
+                bcol = m_world->is_fishing_active() ? color_f(0.99f, 0.86f, 0.24f) : color_f(0.34f, 0.90f, 0.62f);
+            } else if (ab_id == "auto_fishing") {
+                badge = m_world->is_auto_fishing_enabled() ? "АВТО: ВКЛ" : "АВТО: ВЫКЛ";
+                bcol = m_world->is_auto_fishing_enabled() ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.75f, 0.78f, 0.84f);
+            } else if (def.cost != "0") {
+                badge = "Мана: " + def.cost;
+            } else {
+                badge = "Доступно";
+                bcol = color_f(0.34f, 0.90f, 0.62f);
             }
-        });
+            const irr::core::recti badge_r(cx + cw - 118, cy + 8, cx + cw - 8, cy + 29);
+            draw_panel(badge_r, color_f(0.03f, 0.05f, 0.09f, 0.85f),
+                       color_f(bcol.getRed() / 255.0f, bcol.getGreen() / 255.0f, bcol.getBlue() / 255.0f, 0.55f), 1, true);
+            draw_text(m_font_11, badge, badge_r, bcol, true, true, true, &badge_r);
+
+            const irr::core::recti desc_r(cx + 68, cy + 34, cx + cw - 8, cy + 59);
+            draw_text(m_font_11, truncate_utf8_px(m_font_11, def.desc, desc_r.getWidth()),
+                      desc_r, unlocked ? color_f(0.80f, 0.86f, 0.93f) : color_f(0.54f, 0.58f, 0.66f), false, true, true, &desc_r);
+
+            m_click_zones.push_back(ClickZone{
+                card,
+                [this, ab_id]() {
+                    m_drag_ability = ab_id;
+                    m_drag_slot = -1;
+                    m_drag_start_x = m_mouse_x;
+                    m_drag_start_y = m_mouse_y;
+                    m_drag_active = false;
+                },
+                [this, ab_id]() {
+                    if (m_world) m_world->trigger_ability(ab_id);
+                },
+                [this, def, unlocked, fish_skill, horse_skill]() {
+                    set_ability_tooltip(def);
+                    m_tooltip.hint = unlocked
+                        ? "Перетащите ЛКМ на слот панели действий · ПКМ — применить"
+                        : (horse_skill
+                            ? "Купите у Конюха в Святилище (10–15 зол.) · можно вынести на панель заранее"
+                            : (fish_skill
+                                ? "Изучите у Старого Рыболова в Святилище · можно вынести на панель заранее"
+                                : "Откройте умение в окне Талантов [N] · можно вынести на панель заранее"));
+                }
+            });
+        } else {
+            const MinionModeCard& mc = mode_cards[i - visible_order.size()];
+            const bool is_active = (active_mode == mc.mode);
+            const bool hov = pt_in_rect(m_mouse_x, m_mouse_y, card);
+            const irr::video::SColor bd = is_active ? mc.accent : (hov ? lighten_col(mc.accent, 0.22f) : darken_col(mc.accent, 0.28f));
+            const irr::video::SColor bg = is_active
+                ? color_f(0.10f, 0.16f, 0.22f, 0.98f)
+                : (hov ? color_f(0.08f, 0.12f, 0.19f, 0.98f) : color_f(0.055f, 0.085f, 0.14f, 0.96f));
+            draw_panel(card, bg, bd, is_active ? 2 : 1, is_active || hov);
+
+            const irr::core::recti icon_box(cx + 7, cy + 8, cx + 59, cy + 60);
+            draw_panel(icon_box, color_f(0.03f, 0.04f, 0.07f, 0.95f), mc.accent, 1, true);
+            draw_icon(get_ability_icon(mc.icon, mc.accent), make_rect(cx + 11, cy + 12, 44, 44));
+
+            const irr::core::recti title_r(cx + 68, cy + 7, cx + cw - 118, cy + 29);
+            draw_text(m_font_14, truncate_utf8_px(m_font_14, mc.title, title_r.getWidth()),
+                      title_r, lighten_col(mc.accent, 0.28f), false, true, true, &title_r);
+
+            const irr::core::recti badge_r(cx + cw - 110, cy + 8, cx + cw - 8, cy + 29);
+            const irr::video::SColor bcol = is_active ? color_f(0.32f, 0.94f, 0.56f) : color_f(0.75f, 0.80f, 0.88f);
+            draw_panel(badge_r, color_f(0.03f, 0.05f, 0.09f, 0.85f),
+                       color_f(bcol.getRed() / 255.0f, bcol.getGreen() / 255.0f, bcol.getBlue() / 255.0f, 0.55f), 1, true);
+            draw_text(m_font_11, is_active ? "АКТИВНО" : "ВКЛЮЧИТЬ", badge_r, bcol, true, true, true, &badge_r);
+
+            const irr::core::recti desc_r(cx + 68, cy + 34, cx + cw - 8, cy + 59);
+            draw_text(m_font_11, truncate_utf8_px(m_font_11, mc.desc, desc_r.getWidth()),
+                      desc_r, color_f(0.80f, 0.86f, 0.93f), false, true, true, &desc_r);
+
+            m_click_zones.push_back(ClickZone{
+                card,
+                [this, mode = mc.mode]() { if (m_world) m_world->set_minion_command_mode(mode); },
+                [this, mode = mc.mode]() { if (m_world) m_world->set_minion_command_mode(mode); },
+                [this, mc]() {
+                    m_tooltip = TooltipData{};
+                    m_tooltip.visible = true;
+                    m_tooltip.border_col = mc.accent;
+                    m_tooltip.title_col = lighten_col(mc.accent, 0.30f);
+                    m_tooltip.title = mc.title;
+                    m_tooltip.sub = mc.desc;
+                    m_tooltip.hint = "ЛКМ/ПКМ — переключить режим команды (также доступно над панелью действий).";
+                }
+            });
+        }
     }
 
-    draw_text(m_font_11, std::to_string(visible_order.size()) + " умений в разделе",
-              make_rect(section.UpperLeftCorner.X + 12, section.LowerRightCorner.Y - 20, 220, 14),
+    if (needs_scroll) {
+        const int sb_x = section.LowerRightCorner.X - 26;
+        make_button(make_rect(sb_x, cards_region_y, 20, 24), "^", color_f(0.68f, 0.78f, 0.90f),
+                    [this]() { m_spellbook_scroll_row = std::max(0, m_spellbook_scroll_row - 1); });
+        make_button(make_rect(sb_x, cards_region_y + cards_region_h - 24, 20, 24), "v", color_f(0.68f, 0.78f, 0.90f),
+                    [this, max_scroll_row]() { m_spellbook_scroll_row = std::min(max_scroll_row, m_spellbook_scroll_row + 1); });
+        const int track_y = cards_region_y + 28;
+        const int track_h = std::max(24, cards_region_h - 56);
+        const irr::core::recti track(sb_x + 6, track_y, sb_x + 14, track_y + track_h);
+        draw_panel(track, color_f(0.06f, 0.08f, 0.12f, 0.90f), color_f(0.28f, 0.34f, 0.44f), 1, false);
+        const int thumb_h = std::max(18, (track_h * visible_rows) / std::max(1, total_rows));
+        const int thumb_y = track_y + (max_scroll_row > 0
+            ? ((track_h - thumb_h) * m_spellbook_scroll_row) / max_scroll_row
+            : 0);
+        draw_panel(make_rect(sb_x + 6, thumb_y, 8, thumb_h),
+                   color_f(0.62f, 0.52f, 0.30f, 0.96f), color_f(0.92f, 0.78f, 0.44f), 1, false);
+    }
+
+    const std::string footer = needs_scroll
+        ? (std::to_string(total_cards) + " умений в разделе · колесо мыши: строка " +
+           std::to_string(m_spellbook_scroll_row + 1) + "–" +
+           std::to_string(std::min(total_rows, m_spellbook_scroll_row + visible_rows)) +
+           " из " + std::to_string(total_rows))
+        : (std::to_string(total_cards) + " умений в разделе");
+    draw_text(m_font_11, footer,
+              make_rect(section.UpperLeftCorner.X + 12, section.LowerRightCorner.Y - 20, section.getWidth() - 24, 14),
               color_f(0.66f, 0.78f, 0.88f), false, true);
 }
 
@@ -5810,6 +5925,8 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
                 m_inv_scroll_row = std::max(0, m_inv_scroll_row + (m.Wheel < 0.0f ? 1 : -1));
             } else if (m_modal == HudModal::Shop && pt_in_rect(m_mouse_x, m_mouse_y, m_shop_scroll_rect)) {
                 m_shop_scroll_row = std::max(0, m_shop_scroll_row + (m.Wheel < 0.0f ? 1 : -1));
+            } else if (m_modal == HudModal::Spellbook && pt_in_rect(m_mouse_x, m_mouse_y, m_spellbook_scroll_rect)) {
+                m_spellbook_scroll_row = std::max(0, m_spellbook_scroll_row + (m.Wheel < 0.0f ? 1 : -1));
             } else if (m_modal == HudModal::QuestLog && pt_in_rect(m_mouse_x, m_mouse_y, m_quest_list_rect)) {
                 const auto& quests = m_world->get_active_quests();
                 if (!quests.empty()) {
@@ -5998,12 +6115,8 @@ bool GameHUD::handle_mouse_press(int x, int y, bool is_rmb) {
             const irr::core::dimension2du ssz = m_driver->getScreenSize();
             const int sw = static_cast<int>(ssz.Width);
             const int sh = static_cast<int>(ssz.Height);
-            const irr::core::recti f1_slot = get_action_slot_rect(18, sw, sh);
-            const int row_x = f1_slot.UpperLeftCorner.X;
-            const int row_y = sh - 174;
             for (int i = 0; i < 5; ++i) {
-                const int bx = row_x + i * 46;
-                const irr::core::recti cell(bx, row_y, bx + 42, row_y + 42);
+                const irr::core::recti cell = get_minion_command_rect(i, sw, sh);
                 if (pt_in_rect(x, y, cell)) {
                     m_drag_minion_command_slot = i;
                     m_minion_command_drag_start_x = x;
@@ -6118,12 +6231,8 @@ bool GameHUD::handle_mouse_release(int x, int y, bool is_rmb) {
             const irr::core::dimension2du ssz = m_driver->getScreenSize();
             const int sw = static_cast<int>(ssz.Width);
             const int sh = static_cast<int>(ssz.Height);
-            const irr::core::recti f1_slot = get_action_slot_rect(18, sw, sh);
-            const int row_x = f1_slot.UpperLeftCorner.X;
-            const int row_y = sh - 174;
             for (int i = 0; i < 5; ++i) {
-                const int bx = row_x + i * 46;
-                const irr::core::recti cell(bx, row_y, bx + 42, row_y + 42);
+                const irr::core::recti cell = get_minion_command_rect(i, sw, sh);
                 if (pt_in_rect(x, y, cell)) {
                     hit_slot = i;
                     break;

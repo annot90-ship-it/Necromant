@@ -2095,31 +2095,29 @@ irr::video::ITexture* GameWorld::capture_static_portrait(const SkinnedModelAsset
     if (!node) return tex;
 
     const float sc = (1.80f / std::max(0.1f, asset.height)) * adj.scale;
-    const irr::core::vector3df rot_deg = compose_model_rotation(180.0f + 12.0f, asset, adj);
-    const float ground_y = model_ground_offset(asset, sc, adj);
+    const irr::core::vector3df rot_deg = compose_model_rotation(180.0f, asset, adj);
+    const float ground_y = model_ground_offset(asset, sc, adj) + adj.ground_offset;
 
     node->setScale(irr::core::vector3df(sc));
     node->setRotation(rot_deg);
     node->setPosition(irr::core::vector3df(0.0f, ground_y, 0.0f));
     node->setVisible(true);
     node->setAutomaticCulling(irr::scene::EAC_OFF);
+    node->setJointMode(irr::scene::EJUOR_NONE);
     node->setMaterialFlag(irr::video::EMF_LIGHTING, false);
     node->setMaterialFlag(irr::video::EMF_FOG_ENABLE, false);
     node->setMaterialFlag(irr::video::EMF_BACK_FACE_CULLING, false);
     node->setMaterialFlag(irr::video::EMF_ZBUFFER, true);
     node->setMaterialFlag(irr::video::EMF_ZWRITE_ENABLE, true);
-    node->setJointMode(irr::scene::EJUOR_READ);
 
     node->setFrameLoop(static_cast<irr::s32>(idle_f), static_cast<irr::s32>(idle_f));
     node->setAnimationSpeed(0.0f);
     node->setLoopMode(false);
     node->setCurrentFrame(idle_f);
-    node->OnAnimate(0);
-    node->animateJoints(true);
     node->updateAbsolutePosition();
 
-    // Frame upper chest and head cleanly using the transformed bounding box,
-    // refining onto the actual Head/Neck joints when face_crop is enabled.
+    // Frame reliably from transformed bounding box (no duplicate glTF "Head" joint lookup):
+    // face_crop frames waist/chest, shoulders, neck, face, and hood clearly inside 128x128.
     irr::core::matrix4 rm;
     rm.setRotationDegrees(rot_deg);
     irr::core::aabbox3df rb = asset.bounds;
@@ -2127,55 +2125,30 @@ irr::video::ITexture* GameWorld::capture_static_portrait(const SkinnedModelAsset
     const float min_y = rb.MinEdge.Y * sc + ground_y;
     const float max_y = rb.MaxEdge.Y * sc + ground_y;
     const float h = std::max(0.3f, max_y - min_y);
-    float cx = (rb.MinEdge.X + rb.MaxEdge.X) * 0.5f * sc;
-    float cz = (rb.MinEdge.Z + rb.MaxEdge.Z) * 0.5f * sc;
+    const float cx = (rb.MinEdge.X + rb.MaxEdge.X) * 0.5f * sc;
+    const float cz = (rb.MinEdge.Z + rb.MaxEdge.Z) * 0.5f * sc;
     const float w = std::max(0.3f, (rb.MaxEdge.X - rb.MinEdge.X) * sc);
-    float focus_y = min_y + h * (face_crop ? 0.78f : 0.72f);
-    if (face_crop) {
-        irr::scene::IBoneSceneNode* head_b = node->getJointNode("Head");
-        if (!head_b) head_b = node->getJointNode("head");
-        irr::scene::IBoneSceneNode* neck_b = node->getJointNode("Neck");
-        if (!neck_b) neck_b = node->getJointNode("neck");
-        if (head_b && neck_b) {
-            const irr::core::vector3df hp = head_b->getAbsolutePosition();
-            const irr::core::vector3df np = neck_b->getAbsolutePosition();
-            const float avg_y = (hp.Y + np.Y) * 0.5f + h * 0.03f;
-            if (avg_y > min_y + h * 0.40f && avg_y < max_y + h * 0.10f) {
-                cx = (hp.X + np.X) * 0.5f;
-                cz = (hp.Z + np.Z) * 0.5f;
-                focus_y = avg_y;
-            }
-        } else if (head_b) {
-            const irr::core::vector3df hp = head_b->getAbsolutePosition();
-            if (hp.Y > min_y + h * 0.40f && hp.Y < max_y + h * 0.10f) {
-                cx = hp.X;
-                cz = hp.Z;
-                focus_y = hp.Y;
-            }
-        } else if (neck_b) {
-            const irr::core::vector3df np = neck_b->getAbsolutePosition();
-            if (np.Y > min_y + h * 0.40f && np.Y < max_y + h * 0.10f) {
-                cx = np.X;
-                cz = np.Z;
-                focus_y = np.Y + h * 0.08f;
-            }
-        }
-    }
+
+    const float focus_y = min_y + h * (face_crop ? 0.72f : 0.60f);
     const float dist = face_crop
-        ? clampf(h * 0.48f, 0.88f, 1.42f)
-        : std::max(0.92f, std::max(h * 0.52f, w * 0.85f));
+        ? clampf(std::max(h * 0.88f, 1.38f), 1.38f, 2.25f)
+        : std::max(1.15f, std::max(h * 0.85f, w * 0.90f));
     if (m_portrait_cam) {
         m_portrait_cam->setNearValue(0.05f);
         m_portrait_cam->setFarValue(30.0f);
         m_portrait_cam->setAspectRatio(1.0f);
-        m_portrait_cam->setFOV(36.0f * (PI_F / 180.0f));
+        m_portrait_cam->setFOV(40.0f * (PI_F / 180.0f));
         const float cam_z = std::max(cz + dist, rb.MaxEdge.Z * sc + dist * 0.55f);
-        m_portrait_cam->setPosition(irr::core::vector3df(cx + (face_crop ? 0.04f : w * 0.06f), focus_y + h * 0.02f, cam_z));
+        m_portrait_cam->setPosition(irr::core::vector3df(cx, focus_y + h * (face_crop ? 0.03f : 0.02f), cam_z));
         m_portrait_cam->setTarget(irr::core::vector3df(cx, focus_y, cz));
         m_portrait_cam->updateAbsolutePosition();
     }
 
+    const irr::core::dimension2du tsz = tex->getSize();
     m_driver->setRenderTarget(tex, true, true, bg_col);
+    m_driver->setViewPort(irr::core::recti(0, 0, static_cast<irr::s32>(tsz.Width), static_cast<irr::s32>(tsz.Height)));
+    m_driver->setMaterial(irr::video::SMaterial());
+    m_driver->setTransform(irr::video::ETS_WORLD, irr::core::matrix4());
     m_portrait_smgr->drawAll();
     m_driver->setRenderTarget(nullptr, false, false);
     const irr::core::dimension2du ssz = m_driver->getScreenSize();
@@ -2187,12 +2160,13 @@ irr::video::ITexture* GameWorld::capture_static_portrait(const SkinnedModelAsset
 }
 
 irr::video::ITexture* GameWorld::get_player_portrait_tex() {
-    if (m_player_portrait_dirty && m_necro_asset.valid) {
+    if (m_player_portrait_dirty && m_necro_asset.valid && m_necro_asset.mesh &&
+        m_necro_asset.mesh->getMeshBufferCount() > 0) {
         m_player_portrait_tex = capture_static_portrait(
             m_necro_asset,
             get_model_adjustment("necromancer"),
             "portrait_photo_player",
-            irr::video::SColor(255, 24, 30, 52),
+            irr::video::SColor(255, 14, 16, 26),
             m_player_portrait_tex,
             true
         );
@@ -2531,9 +2505,12 @@ void GameWorld::update(float delta, const KeyBindings& keys, const bool* key_dow
                 const float eff_player_aggro_r = (e.player_aggro_timer > 0.0f && home_d_sq <= 65.0f * 65.0f) ? 58.0f : base_aggro_r;
                 float best_d_sq = base_aggro_r * base_aggro_r;
 
+                const float body_h_aggro = std::max(0.8f, e.target_height * e.tier_scale);
                 if (player_outside_safe) {
+                    const float p_dy = m_player_pos.Y - (e.pos.Y + e.hover_offset);
+                    const bool flying_above_melee = (!e.is_ranged) && (p_dy > body_h_aggro + 0.8f || p_dy < -body_h_aggro - 1.25f);
                     const float d_sq = m_player_pos.getDistanceFromSQ(e.pos);
-                    if (d_sq < eff_player_aggro_r * eff_player_aggro_r) {
+                    if (!flying_above_melee && d_sq < eff_player_aggro_r * eff_player_aggro_r) {
                         best_d_sq = d_sq;
                         best_kind = 1;
                     }
@@ -2597,12 +2574,30 @@ void GameWorld::update(float delta, const KeyBindings& keys, const bool* key_dow
             if (has_target) {
                 const float dx = target_pos.X - e.pos.X;
                 const float dz = target_pos.Z - e.pos.Z;
+                const float dy = target_pos.Y - (e.pos.Y + e.hover_offset);
                 const float dist = std::sqrt(dx * dx + dz * dz);
+                const float dist_3d = std::sqrt(dx * dx + dy * dy + dz * dz);
+                const float body_h = std::max(0.8f, e.target_height * e.tier_scale);
+                const float body_r = ((e.is_boss || e.is_miniboss) ? 1.05f : 0.55f) * e.tier_scale;
+                const float target_r = (e.cached_target_kind == 1 && m_mount_phase == MountPhase::Mounted) ? 0.55f : 0.35f;
+                const float eff_attack_range = e.is_ranged
+                    ? e.attack_range
+                    : std::min(e.attack_range, body_r + target_r + 0.25f);
+                const bool vertical_in_reach = e.is_ranged
+                    ? true
+                    : (dy <= body_h * 0.95f && dy >= -1.25f);
+                const bool target_in_range = e.is_ranged
+                    ? (dist_3d <= eff_attack_range)
+                    : (dist <= eff_attack_range && vertical_in_reach);
                 e.model_yaw = lerp_angle(e.model_yaw, std::atan2(dx, dz), std::min(1.0f, delta * 9.0f));
-                if (e.root_timer > 0.0f && dist > e.attack_range) {
+                if (e.root_timer > 0.0f && !target_in_range) {
                     e.vel.X = 0.0f;
                     e.vel.Z = 0.0f;
-                } else if (dist > e.attack_range) {
+                } else if (!e.is_ranged && !vertical_in_reach && dist <= eff_attack_range) {
+                    // Target is flying above or far below this melee enemy's body height: hold position, do not hit.
+                    e.vel.X = move_toward_f(e.vel.X, 0.0f, 22.0f * delta);
+                    e.vel.Z = move_toward_f(e.vel.Z, 0.0f, 22.0f * delta);
+                } else if (e.is_ranged ? (dist_3d > eff_attack_range) : (dist > eff_attack_range)) {
                     const float inv = 1.0f / std::max(0.001f, dist);
                     const float nx = e.pos.X + dx * inv * eff_speed * delta;
                     const float nz = e.pos.Z + dz * inv * eff_speed * delta;
@@ -2614,7 +2609,7 @@ void GameWorld::update(float delta, const KeyBindings& keys, const bool* key_dow
                         e.vel.X = move_toward_f(e.vel.X, 0.0f, 22.0f * delta);
                         e.vel.Z = move_toward_f(e.vel.Z, 0.0f, 22.0f * delta);
                     }
-                } else {
+                } else if (target_in_range) {
                     e.vel.X = move_toward_f(e.vel.X, 0.0f, 22.0f * delta);
                     e.vel.Z = move_toward_f(e.vel.Z, 0.0f, 22.0f * delta);
                     if (e.attack_cooldown <= 0.0f) {
@@ -3993,8 +3988,9 @@ void GameWorld::update_minions(float delta) {
         } else if (m_minion_command_mode == MinionCommandMode::DefendNecromancer) {
             if (u.cached_target_idx >= 0) {
                 const EnemyUnit& current = m_enemies[static_cast<size_t>(u.cached_target_idx)];
-                if (current.dead || current.is_culled ||
-                    (current.cached_target_kind != 1 && current.player_threat_memory_timer <= 0.0f) ||
+                const bool attacking_player_or_minion =
+                    (current.cached_target_kind == 1 || current.cached_target_kind == 2 || current.player_threat_memory_timer > 0.0f);
+                if (current.dead || current.is_culled || !attacking_player_or_minion ||
                     current.pos.getDistanceFromSQ(m_player_pos) > combat_leash_sq) {
                     u.cached_target_idx = -1;
                 }
@@ -4006,8 +4002,9 @@ void GameWorld::update_minions(float delta) {
                 for (int enemy_idx : m_active_enemy_indices) {
                     if (enemy_idx < 0 || enemy_idx >= static_cast<int>(m_enemies.size())) continue;
                     const EnemyUnit& enemy = m_enemies[static_cast<size_t>(enemy_idx)];
-                    if (enemy.dead || enemy.is_culled ||
-                        (enemy.cached_target_kind != 1 && enemy.player_threat_memory_timer <= 0.0f)) continue;
+                    const bool attacking_player_or_minion =
+                        (enemy.cached_target_kind == 1 || enemy.cached_target_kind == 2 || enemy.player_threat_memory_timer > 0.0f);
+                    if (enemy.dead || enemy.is_culled || !attacking_player_or_minion) continue;
                     if (enemy.pos.getDistanceFromSQ(m_player_pos) > combat_leash_sq) continue;
                     const float dist_sq = enemy.pos.getDistanceFromSQ(u.pos);
                     if (dist_sq < best_dist_sq) {
@@ -5571,7 +5568,9 @@ void GameWorld::trigger_ability(const std::string& ability_id) {
         return;
     }
     if (ability_id == "summon_raft") {
-        force_dismount_instant();
+        if (m_mount_phase != MountPhase::None || m_active_mount_node != nullptr) {
+            force_dismount_instant();
+        }
         toggle_raft();
         return;
     }
@@ -7538,6 +7537,7 @@ void GameWorld::play_horse_clip(irr::scene::IAnimatedMeshSceneNode* node, const 
 }
 
 void GameWorld::force_dismount_instant() {
+    const bool was_mounted = (m_mount_phase == MountPhase::Mounted);
     if (m_active_mount_node) {
         m_active_mount_node->remove();
         m_active_mount_node = nullptr;
@@ -7564,7 +7564,9 @@ void GameWorld::force_dismount_instant() {
     m_lion_bank_deg = 0.0f;
     m_mounted_cast_timer = 0.0f;
     clear_swim_bone_pose(m_player_anim, m_mounted_cast_joint_active);
-    sync_mount_minion_visibility();
+    if (was_mounted) {
+        sync_mount_minion_visibility();
+    }
     if (m_player_anim && !m_dead) {
         play_player_clip("idle", 1.0f, true);
     }
@@ -7627,7 +7629,16 @@ void GameWorld::toggle_mount(const std::string& horse_id) {
     }
 
     cancel_fishing(false);
-    force_dismount_instant();
+    if (m_mount_phase != MountPhase::None || m_active_mount_node != nullptr) {
+        force_dismount_instant();
+    } else if (m_dismiss_horse_root) {
+        m_dismiss_horse_root->remove();
+        m_dismiss_horse_root = nullptr;
+        m_dismiss_horse_node = nullptr;
+        m_dismiss_horse_id.clear();
+        m_dismiss_horse_clip.clear();
+        m_dismiss_horse_timer = 0.0f;
+    }
 
     const irr::core::vector3df right_dir(std::cos(m_model_yaw), 0.0f, -std::sin(m_model_yaw));
     m_active_mount_id = horse_id;
@@ -8465,20 +8476,23 @@ void GameWorld::sync_mount_minion_visibility() {
                 }
             }
         } else {
-            const float sx = m_player_pos.X + std::sin(p_yaw) * u.form_local_z + std::cos(p_yaw) * u.form_local_x;
-            const float sz = m_player_pos.Z + std::cos(p_yaw) * u.form_local_z - std::sin(p_yaw) * u.form_local_x;
-            u.pos.set(sx, effective_ground_y(sx, sz), sz);
-            u.vel.set(0.0f, 0.0f, 0.0f);
-            u.model_yaw = p_yaw;
+            const bool was_hidden = (u.root && !u.root->isVisible());
+            if (!was_hidden) continue;
+            const float dist_to_player = std::hypot(u.pos.X - m_player_pos.X, u.pos.Z - m_player_pos.Z);
+            if (dist_to_player > 14.0f) {
+                const float sx = m_player_pos.X + std::sin(p_yaw) * u.form_local_z + std::cos(p_yaw) * u.form_local_x;
+                const float sz = m_player_pos.Z + std::cos(p_yaw) * u.form_local_z - std::sin(p_yaw) * u.form_local_x;
+                u.pos.set(sx, effective_ground_y(sx, sz), sz);
+                u.vel.set(0.0f, 0.0f, 0.0f);
+                u.model_yaw = p_yaw;
+                u.patrol_has_target = false;
+                u.patrol_wait_timer = 0.0f;
+                if (u.root) u.root->setPosition(u.pos);
+            }
             u.cached_target_idx = -1;
             u.pending_target_idx = -1;
             u.windup_timer = 0.0f;
-            u.patrol_has_target = false;
-            u.patrol_wait_timer = 0.0f;
-            if (u.root) {
-                u.root->setPosition(u.pos);
-                u.root->setVisible(true);
-            }
+            if (u.root) u.root->setVisible(true);
             play_minion_clip(u, "idle", 1.0f, true);
         }
     }
