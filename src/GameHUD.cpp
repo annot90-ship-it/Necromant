@@ -1381,13 +1381,21 @@ void GameHUD::invalidate_theme_texture(const std::string& id) {
     std::vector<std::string> keys = {"skin_" + id};
     if (id.rfind("ic_", 0) == 0) keys.push_back("ability_v2_" + id.substr(3));
     if (id.rfind("talent_icon_", 0) == 0) keys.push_back("talent_v2_" + id.substr(12));
-    if (id.rfind("item_", 0) == 0) keys.push_back("item_v2_" + id.substr(5));
     irr::video::ITexture* old = nullptr;
     for (const auto& key : keys) {
         auto it = m_tex_cache.find(key);
         if (it == m_tex_cache.end()) continue;
         if (!old) old = it->second;
         m_tex_cache.erase(it);
+    }
+    if (id.rfind("item_", 0) == 0) {
+        const std::string prefix = "item_v2_" + id.substr(5) + "_";
+        for (auto it = m_tex_cache.begin(); it != m_tex_cache.end();) {
+            if (it->first.rfind(prefix, 0) == 0) {
+                if (!old) old = it->second;
+                it = m_tex_cache.erase(it);
+            } else ++it;
+        }
     }
     if (old && m_driver) m_driver->removeTexture(old);
 }
@@ -6254,7 +6262,7 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
                 m_theme_scroll_row = clamp_i(m_theme_scroll_row + (m.Wheel < 0.0f ? 1 : -1),
                                              0, std::max(0, m_theme_entry_count - 10));
             } else if (m_modal == HudModal::Settings && m_settings_tab == 3 && m_model_settings_subtab == 1 &&
-                       pt_in_rect(m_mouse_x, m_mouse_y, m_model_animation_dropdown_rect))
+                       pt_in_rect(m_mouse_x, m_mouse_y, m_model_animation_dropdown_rect)) {
                 m_model_animation_dropdown_scroll_row = clamp_i(m_model_animation_dropdown_scroll_row + (m.Wheel < 0.0f ? 1 : -1),
                                                                  0, std::max(0, m_model_animation_dropdown_option_count - 8));
             } else if (m_modal == HudModal::Settings && m_settings_tab == 3 && m_model_settings_subtab == 1 &&
