@@ -3702,7 +3702,13 @@ void GameWorld::handle_world_left_click(int screen_x, int screen_y) {
 
     if (hit_kind == 1) {
         select_npc("merchant");
-        m_shop_open_req = true;
+        const float mdx = m_player_pos.X - m_merchant_pos.X;
+        const float mdz = m_player_pos.Z - m_merchant_pos.Z;
+        if (mdx * mdx + mdz * mdz > (2.0f * 2.0f)) {
+            push_toast("Подойдите ближе к Интенданту Моргрейну!");
+        } else {
+            m_shop_open_req = true;
+        }
     } else if (hit_kind == 5) {
         select_npc("quest_npc");
         if (!is_near_quest_npc()) {
@@ -4298,7 +4304,7 @@ void GameWorld::update_minions(float delta) {
             if (pg.has_target) {
                 const int cnt = std::max(1, patrol_group_count[g]);
                 const int slot = minion_patrol_slot[i];
-                const float spacing = (g == 0) ? 2.15f : 1.40f;
+                const float spacing = (g == 0) ? 3.10f : 1.40f;
                 const int cols = (cnt <= 2) ? cnt : ((cnt <= 4) ? 2 : 3);
                 const int col = slot % cols;
                 const int row = slot / cols;
@@ -4315,10 +4321,9 @@ void GameWorld::update_minions(float delta) {
                 desired_pos = u.patrol_target;
                 const float d_wp = std::hypot(desired_pos.X - u.pos.X, desired_pos.Z - u.pos.Z);
                 if (d_wp > 0.70f) {
-                    const float base_patrol_spd = (g == 0) ? 3.85f : 2.55f;
-                    // Hysteresis prevents abrupt walk/run flickering around the threshold.
-                    want_run = (u.cur_clip == "run") ? (d_wp > 10.5f) : (d_wp > 16.5f);
-                    desired_move_speed = want_run ? eff_run_speed : (base_patrol_spd * move_speed_mult);
+                    const float base_patrol_spd = (g == 0) ? 3.60f : 2.55f;
+                    want_run = false;
+                    desired_move_speed = base_patrol_spd * move_speed_mult;
                     should_move = true;
                 }
             } else {
@@ -4464,7 +4469,9 @@ void GameWorld::update_minions(float delta) {
             float sx = m_minions[a].pos.X - m_minions[b].pos.X;
             float sz = m_minions[a].pos.Z - m_minions[b].pos.Z;
             float d2 = sx * sx + sz * sz;
-            const float min_sep = 1.12f;
+            const bool a_cav = (m_minions[a].unit_type == "cavalry");
+            const bool b_cav = (m_minions[b].unit_type == "cavalry");
+            const float min_sep = (a_cav && b_cav) ? 2.85f : ((a_cav || b_cav) ? 1.95f : 1.12f);
             if (d2 < min_sep * min_sep) {
                 if (d2 < 0.0001f) {
                     const float ang = static_cast<float>((a * 7 + b * 13) % 12) * (TAU_F / 12.0f);
@@ -4478,12 +4485,20 @@ void GameWorld::update_minions(float delta) {
                 const float az = m_minions[a].pos.Z + (sz / d) * push;
                 const float bx = m_minions[b].pos.X - (sx / d) * push;
                 const float bz = m_minions[b].pos.Z - (sz / d) * push;
-                if (m_minion_command_mode != MinionCommandMode::Patrol ||
-                    (is_dry_position(ax, az) && is_dry_position(bx, bz))) {
+                if (m_minion_command_mode != MinionCommandMode::Patrol) {
                     m_minions[a].pos.X = ax;
                     m_minions[a].pos.Z = az;
                     m_minions[b].pos.X = bx;
                     m_minions[b].pos.Z = bz;
+                } else {
+                    if (is_dry_position(ax, az)) {
+                        m_minions[a].pos.X = ax;
+                        m_minions[a].pos.Z = az;
+                    }
+                    if (is_dry_position(bx, bz)) {
+                        m_minions[b].pos.X = bx;
+                        m_minions[b].pos.Z = bz;
+                    }
                 }
             }
         }
@@ -7532,7 +7547,9 @@ bool GameWorld::pop_angler_open_request() {
 }
 
 bool GameWorld::is_near_angler_npc() const {
-    return m_player_pos.getDistanceFromSQ(m_angler_npc_pos) <= (9.5f * 9.5f);
+    const float dx = m_player_pos.X - m_angler_npc_pos.X;
+    const float dz = m_player_pos.Z - m_angler_npc_pos.Z;
+    return (dx * dx + dz * dz) <= (2.0f * 2.0f);
 }
 
 bool GameWorld::buy_fishing_skill() {
@@ -7588,7 +7605,9 @@ bool GameWorld::pop_stable_open_request() {
 }
 
 bool GameWorld::is_near_stable_npc() const {
-    return m_player_pos.getDistanceFromSQ(m_stable_npc_pos) <= (10.5f * 10.5f);
+    const float dx = m_player_pos.X - m_stable_npc_pos.X;
+    const float dz = m_player_pos.Z - m_stable_npc_pos.Z;
+    return (dx * dx + dz * dz) <= (2.0f * 2.0f);
 }
 
 bool GameWorld::buy_draft_horse_skill() {
@@ -8107,7 +8126,9 @@ const QuestDef* GameWorld::find_quest_def(const std::string& quest_id) {
 }
 
 bool GameWorld::is_near_quest_npc() const {
-    return m_player_pos.getDistanceFromSQ(m_quest_npc_pos) <= (9.5f * 9.5f);
+    const float dx = m_player_pos.X - m_quest_npc_pos.X;
+    const float dz = m_player_pos.Z - m_quest_npc_pos.Z;
+    return (dx * dx + dz * dz) <= (2.0f * 2.0f);
 }
 
 bool GameWorld::is_quest_completed(const std::string& quest_id) const {
