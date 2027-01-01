@@ -1133,13 +1133,13 @@ export function updateWowGryphonWings(
     // На земле крылья плотно прижаты к бокам и отведены назад, без махов суставами.
     tFold = 1.0;
     tShYaw = 1.05;
-    tShFlap = -0.08;
+    tShFlap = -0.62;
     tShPitch = 0.16;
     tElYaw = 0.42;
-    tElFlap = -0.42;
+    tElFlap = -0.50;
     tElPitch = 0.08;
     tWrYaw = 0.30;
-    tWrFlap = -0.28;
+    tWrFlap = -0.36;
     tWrPitch = 0.06;
     flutterAmp = 0.010;
     dampRate = 10.5;
@@ -1147,13 +1147,13 @@ export function updateWowGryphonWings(
     // Та же низкая сложенная поза при шаге; только минимальное движение кончиков перьев.
     tFold = 1.0;
     tShYaw = 1.05;
-    tShFlap = -0.08;
+    tShFlap = -0.62;
     tShPitch = 0.16;
     tElYaw = 0.42;
-    tElFlap = -0.42;
+    tElFlap = -0.50;
     tElPitch = 0.08;
     tWrYaw = 0.30;
-    tWrFlap = -0.28;
+    tWrFlap = -0.36;
     tWrPitch = 0.06;
     flutterAmp = 0.006;
     dampRate = 8.0;
@@ -1181,13 +1181,13 @@ export function updateWowGryphonWings(
 
     tFold = 1.0;
     tShYaw = 1.05 + breath * 0.015;
-    tShFlap = -0.08 + breath * 0.015;
+    tShFlap = -0.62 + breath * 0.015;
     tShPitch = 0.14;
     tElYaw = 0.42;
-    tElFlap = -0.40 + breath * 0.01;
+    tElFlap = -0.50 + breath * 0.01;
     tElPitch = 0.06;
     tWrYaw = 0.30;
-    tWrFlap = -0.28 + breath * 0.01;
+    tWrFlap = -0.36 + breath * 0.01;
     tWrPitch = 0.04;
     flutterAmp = 0.012;
     dampRate = 8.0;
