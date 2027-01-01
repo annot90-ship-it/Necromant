@@ -1775,6 +1775,9 @@ void GameWorld::load_game() {
     if (!(save >> m_known_minions >> m_known_tanks >> m_known_crossbows >> m_known_mages >> m_known_cavalry)) return;
     if (!(save >> m_learned_draft_horse >> m_learned_skeleton_horse >> m_learned_winged_lion
               >> m_learned_fishing >> m_learned_raft >> m_auto_loot_enabled)) return;
+    if (m_learned_draft_horse) m_pending_auto_slots.push_back("mount_draft_horse");
+    if (m_learned_skeleton_horse) m_pending_auto_slots.push_back("mount_skeleton_horse");
+    if (m_learned_winged_lion) m_pending_auto_slots.push_back("mount_winged_lion");
     size_t count = 0;
     if (!(save >> count) || count > 256) return;
     m_talent_ranks.clear();
@@ -5271,8 +5274,10 @@ void GameWorld::trigger_ability(const std::string& ability_id) {
         return;
     }
 
-    // Во время посадки дождаться завершения анимации; после посадки способности не снимают персонажа со скакуна.
-    if (m_mount_phase == MountPhase::Mounting) return;
+    if (m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Mounting) {
+        push_toast("Спешитесь, чтобы использовать способности.");
+        return;
+    }
 
     if (m_fishing_phase != FishingPhase::Idle && ability_id != "auto_attack") {
         m_auto_fishing_enabled = false;
