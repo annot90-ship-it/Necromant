@@ -1869,6 +1869,16 @@ void GameWorld::load_game() {
     if (restore_mount) {
         toggle_mount(saved_mount_id);
         if (m_active_mount_node) {
+            const bool is_saved_lion = saved_mount_id == "lion";
+            const bool is_saved_draft = saved_mount_id == "draft";
+            const std::string saved_model_id = is_saved_lion ? "winged_lion" : (is_saved_draft ? "horse_draft" : "horse_skeleton");
+            const SkinnedModelAsset& saved_asset = is_saved_lion ? m_winged_lion_asset : (is_saved_draft ? m_horse_draft_asset : m_horse_skeleton_asset);
+            const ModelAdjustment saved_adjustment = get_model_adjustment(saved_model_id);
+            m_active_mount_node->setPosition(irr::core::vector3df(0.0f, saved_adjustment.ground_offset, 0.0f));
+            m_active_mount_node->setRotation(compose_model_rotation(
+                0.0f, saved_asset, saved_adjustment,
+                restore_lion_flight ? clampf(saved_lion_pitch, -34.0f, 34.0f) : 0.0f,
+                restore_lion_flight ? clampf(saved_lion_bank, -22.0f, 22.0f) : 0.0f));
             m_mount_phase = MountPhase::Mounted;
             m_mount_phase_timer = 0.0f;
             m_mount_rider_anim_started = true;
