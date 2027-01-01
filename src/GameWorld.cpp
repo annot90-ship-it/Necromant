@@ -364,10 +364,10 @@ void GameWorld::init() {
     create_ancient_ruins();
     populate_nature();
     create_player();
-    load_game();
     setup_paperdoll_preview();
 
     apply_player_stats(true);
+    load_game();
     summon_unit_type("minion", false);
     spawn_all_zone_encounters();
     update_enemies_and_culling(0.0f);
@@ -1753,12 +1753,12 @@ void GameWorld::save_game() const {
              << item.bag_capacity << " " << item.count << " " << item.stats.intellect << " " << item.stats.stamina << " "
              << item.stats.spell_power << " " << item.stats.armor << " " << item.stats.max_minions << " "
              << item.stats.max_tanks << " " << item.stats.max_crossbow << " " << item.stats.max_mages << " "
-             << item.stats.max_cavalry << " " << item.stats.attack_damage << " " << item.valid << "\\n";
+             << item.stats.max_cavalry << " " << item.stats.attack_damage << " " << item.valid << "\n";
     };
-    save << m_equipped_gear.size() << "\\n";
+    save << m_equipped_gear.size() << "\n";
     for (const auto& entry : m_equipped_gear) { save << std::quoted(entry.first) << " "; write_item(entry.second); }
     for (const auto& item : m_bag_slots) write_item(item);
-    save << m_inventory.size() << "\\n";
+    save << m_inventory.size() << "\n";
     for (const auto& item : m_inventory) write_item(item);
 }
 
