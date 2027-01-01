@@ -92,7 +92,7 @@ void splash_thread_main() {
     }
     WNDCLASSEXW wc{};
     wc.cbSize=sizeof(wc); wc.hInstance=GetModuleHandleW(nullptr); wc.lpfnWndProc=splash_wnd_proc;
-    wc.hCursor=LoadCursorW(nullptr,IDC_ARROW); wc.lpszClassName=SPLASH_CLASS_NAME;
+    wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512)); wc.lpszClassName=SPLASH_CLASS_NAME;
     RegisterClassExW(&wc);
     const int x=(GetSystemMetrics(SM_CXSCREEN)-SPLASH_WIDTH)/2;
     const int y=(GetSystemMetrics(SM_CYSCREEN)-SPLASH_HEIGHT)/2;
