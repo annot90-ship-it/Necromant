@@ -63,6 +63,7 @@ endif()
 
 add_executable(Necromancer WIN32
     src/main.cpp
+    src/WindowsSplash.cpp
     src/WorldData.cpp
     src/LootSystem.cpp
     src/AudioSystem.cpp
@@ -83,7 +84,23 @@ target_link_libraries(Necromancer PRIVATE
 )
 
 if(WIN32)
-    target_link_libraries(Necromancer PRIVATE d3d9 dinput8 dxguid winmm comdlg32)
+    enable_language(RC)
+    find_program(POWERSHELL_EXECUTABLE NAMES powershell pwsh REQUIRED)
+    set(NECROMANCER_ICON "${CMAKE_CURRENT_BINARY_DIR}/Necromancer.ico")
+    execute_process(
+        COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile -ExecutionPolicy Bypass
+            -File "${CMAKE_CURRENT_SOURCE_DIR}/tools/GenerateIcon.ps1"
+            -InputPath "${CMAKE_CURRENT_SOURCE_DIR}/Заставка Окна.png"
+            -OutputPath "${NECROMANCER_ICON}"
+        RESULT_VARIABLE ICON_GENERATION_RESULT
+    )
+    if(NOT ICON_GENERATION_RESULT EQUAL 0)
+        message(FATAL_ERROR "Failed to generate Necromancer application icon.")
+    endif()
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/Necromancer.rc"
+        "101 ICON \"${NECROMANCER_ICON}\"\n")
+    target_sources(Necromancer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Necromancer.rc")
+    target_link_libraries(Necromancer PRIVATE d3d9 dinput8 dxguid winmm comdlg32 gdiplus)
 endif()
 
 if(MSVC)

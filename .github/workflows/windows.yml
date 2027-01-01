@@ -7,6 +7,8 @@ on:
       - "src/**"
       - "third_party/**"
       - "assets/**"
+      - "Заставка Окна.png"
+      - "tools/**"
       - "VERSION"
       - ".github/workflows/**"
   workflow_dispatch:
@@ -81,6 +83,7 @@ jobs:
           }
           Copy-Item $dll.FullName out/Necromancer/
           Copy-Item -Recurse assets out/Necromancer/assets
+          Copy-Item "Заставка Окна.png" out/Necromancer/
           Copy-Item README.md out/Necromancer/README.txt
 
       - name: Upload portable package

@@ -2,6 +2,7 @@
 #include "Common.hpp"
 #include "GameHUD.hpp"
 #include "GameWorld.hpp"
+#include "WindowsSplash.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -97,6 +98,19 @@ int main()
     device->setWindowCaption(necro::to_irr_wstr("Некромант: Повелитель Плети — Irrlicht Direct3D 9").c_str());
 
     irr::video::IVideoDriver* driver = device->getVideoDriver();
+#ifdef _WIN32
+    if (driver) {
+        const irr::video::SExposedVideoData& exposed = driver->getExposedVideoData();
+        HWND game_hwnd = exposed.D3D9.HWnd;
+        HICON app_icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
+        if (game_hwnd && app_icon) {
+            SendMessageW(game_hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(app_icon));
+            SendMessageW(game_hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(app_icon));
+            SetClassLongPtrW(game_hwnd, GCLP_HICON, reinterpret_cast<LONG_PTR>(app_icon));
+            SetClassLongPtrW(game_hwnd, GCLP_HICONSM, reinterpret_cast<LONG_PTR>(app_icon));
+        }
+    }
+#endif
     irr::scene::ISceneManager* smgr = device->getSceneManager();
 
     if (driver) {
@@ -107,7 +121,9 @@ int main()
     audio.init();
 
     necro::GameWorld world(device, &audio);
+    necro::start_windows_splash();
     world.init();
+    necro::stop_windows_splash();
 
     necro::GameHUD hud(device, &world, &audio);
     hud.init();

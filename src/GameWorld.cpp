@@ -5464,6 +5464,23 @@ void GameWorld::spawn_floating_damage(const irr::core::vector3df& world_pos, flo
 
 void GameWorld::damage_player(float amount, int attacker_enemy_idx) {
     if (m_dead || m_god_mode) return;
+    // Final melee-hit validation: mounted/flying targets must remain inside the attacker's physical reach.
+    if (attacker_enemy_idx >= 0 && attacker_enemy_idx < static_cast<int>(m_enemies.size())) {
+        const EnemyUnit& attacker = m_enemies[static_cast<size_t>(attacker_enemy_idx)];
+        if (!attacker.is_ranged) {
+            const float dx = m_player_pos.X - attacker.pos.X;
+            const float dz = m_player_pos.Z - attacker.pos.Z;
+            const float dy = m_player_pos.Y - (attacker.pos.Y + attacker.hover_offset);
+            const float body_h = std::max(0.8f, attacker.target_height * attacker.tier_scale);
+            const float body_r = ((attacker.is_boss || attacker.is_miniboss) ? 1.05f : 0.55f) * attacker.tier_scale;
+            const float target_r = (m_mount_phase == MountPhase::Mounted) ? 0.55f : 0.35f;
+            const float melee_reach = std::min(attacker.attack_range, body_r + target_r + 0.25f);
+            if (dx * dx + dz * dz > melee_reach * melee_reach ||
+                dy > body_h * 0.95f || dy < -1.25f) {
+                return;
+            }
+        }
+    }
     if (m_player_pos.X * m_player_pos.X + m_player_pos.Z * m_player_pos.Z <= SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS) return;
     float final_dmg = amount;
     if (m_armor_rating > 0) {
