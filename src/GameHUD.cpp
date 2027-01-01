@@ -1334,6 +1334,16 @@ irr::video::ITexture* GameHUD::get_skin_texture(const std::string& name) {
     return tex;
 }
 
+bool GameHUD::draw_hud_skin(const std::string& id, const irr::core::recti& r) {
+    if (!m_driver || m_theme_files.find(id) == m_theme_files.end()) return false;
+    irr::video::ITexture* tex = get_skin_texture(id);
+    if (!tex) return false;
+    const irr::core::dimension2du size = tex->getOriginalSize();
+    m_driver->draw2DImage(tex, r, irr::core::recti(0, 0, static_cast<int>(size.Width), static_cast<int>(size.Height)),
+                          nullptr, nullptr, true);
+    return true;
+}
+
 irr::video::ITexture* GameHUD::get_theme_preview_texture(const std::string& id) {
     if (id == "world_map") {
         irr::video::ITexture* custom = get_skin_texture(id);
@@ -2219,17 +2229,19 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
     auto R = [](int x, int y, int w, int h) { return make_rect(static_cast<int>(std::lround(x * 0.9f)), static_cast<int>(std::lround(y * 0.9f)), static_cast<int>(std::lround(w * 0.9f)), static_cast<int>(std::lround(h * 0.9f))); };
     // Player Unit Frame (top-left)
     const irr::core::recti pf = R(14, 14, 276, 78);
-    draw_panel(pf, color_f(0.06f, 0.07f, 0.11f, 0.92f), color_f(0.68f, 0.54f, 0.24f), 2);
+    const bool player_skin = m_theme_files.count("hud_player") != 0 && get_skin_texture("hud_player") != nullptr;
+    if (!player_skin) draw_panel(pf, color_f(0.06f, 0.07f, 0.11f, 0.92f), color_f(0.68f, 0.54f, 0.24f), 2);
     m_blocking_rects.push_back(pf);
 
-    draw_panel(R(22, 22, 58, 58), color_f(0.04f, 0.05f, 0.08f), color_f(0.86f, 0.68f, 0.28f), 2);
+    if (!player_skin) draw_panel(R(22, 22, 58, 58), color_f(0.04f, 0.05f, 0.08f), color_f(0.86f, 0.68f, 0.28f), 2);
     irr::video::ITexture* player_portrait = m_world->get_player_portrait_tex();
     if (!player_portrait) player_portrait = get_portrait_texture("necro");
     draw_icon(player_portrait, R(24, 24, 54, 54), irr::video::SColor(255, 255, 255, 255), nullptr, false);
 
-    if (irr::video::ITexture* corner = get_skin_texture("corner")) draw_icon(corner, R(8, 8, 30, 30));
+    if (player_skin) draw_hud_skin("hud_player", pf);
+    else if (irr::video::ITexture* corner = get_skin_texture("corner")) draw_icon(corner, R(8, 8, 30, 30));
     const irr::core::recti lvl_box = R(18, 60, 24, 24);
-    draw_panel(lvl_box, color_f(0.09f, 0.08f, 0.11f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
+    if (!player_skin) draw_panel(lvl_box, color_f(0.09f, 0.08f, 0.11f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
     draw_text(m_font_11, std::to_string(m_world->get_level()), lvl_box, color_f(0.99f, 0.88f, 0.42f), true, true);
 
     char name_buf[96];
@@ -2275,10 +2287,44 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
 
     const TargetKind tkind = m_world->get_selected_target_kind();
     const irr::core::recti tf = R(304, 14, 272, 78);
+    const bool target_skin = m_theme_files.count("hud_target") != 0 && get_skin_texture("hud_target") != nullptr;
+    if (target_skin) {
+        irr::video::ITexture* face = nullptr;
+        bool has_target = false;
+        if (tkind == TargetKind::Enemy) {
+            if (const EnemyUnit* e = m_world->get_selected_target()) {
+                const bool boss = e->is_boss || e->is_miniboss;
+                face = m_world->get_monster_portrait_tex(e->variant_id, boss);
+                if (!face) face = get_portrait_texture(boss ? "boss" : "enemy");
+                has_target = true;
+            }
+        } else if (tkind == TargetKind::Minion) {
+            if (const MinionUnit* mu = m_world->get_selected_minion()) {
+                face = m_world->get_minion_portrait_tex(mu->unit_type);
+                if (!face) face = get_ability_icon("summon_" + mu->unit_type, color_f(0.18f, 0.83f, 0.75f));
+                has_target = true;
+            }
+        } else if (tkind == TargetKind::Npc) {
+            const NpcTargetInfo info = m_world->get_selected_npc_info();
+            if (!info.id.empty()) {
+                face = m_world->get_npc_portrait_tex(info.id);
+                if (!face) face = get_portrait_texture("lich");
+                has_target = true;
+            }
+        } else if (tkind == TargetKind::Self) {
+            face = m_world->get_player_portrait_tex();
+            if (!face) face = get_portrait_texture("necro");
+            has_target = true;
+        }
+        if (has_target) {
+            if (face) draw_icon(face, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
+            draw_hud_skin("hud_target", tf);
+        }
+    }
     if (tkind == TargetKind::Enemy) {
         if (const EnemyUnit* tgt = m_world->get_selected_target()) {
             const bool is_b = (tgt->is_boss || tgt->is_miniboss);
-            draw_panel(tf, color_f(0.08f, 0.06f, 0.08f, 0.92f),
+            if (!target_skin) draw_panel(tf, color_f(0.08f, 0.06f, 0.08f, 0.92f),
                        is_b ? color_f(0.96f, 0.72f, 0.22f) : color_f(0.76f, 0.34f, 0.24f), 2);
             m_blocking_rects.push_back(tf);
 
@@ -2302,14 +2348,14 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
             draw_bar(R(314, 46, 190, 22), std::max(0.0f, tgt->hp) / std::max(1.0f, tgt->max_hp),
                      color_f(0.80f, 0.16f, 0.18f), color_f(0.06f, 0.04f, 0.06f, 0.92f), color_f(0.50f, 0.24f, 0.24f), thp_buf, m_font_11);
 
-            draw_panel(R(512, 22, 56, 56), color_f(0.05f, 0.04f, 0.06f),
+            if (!target_skin) draw_panel(R(512, 22, 56, 56), color_f(0.05f, 0.04f, 0.06f),
                        is_b ? color_f(0.96f, 0.72f, 0.22f) : color_f(0.82f, 0.34f, 0.28f), 2);
             irr::video::ITexture* target_portrait = m_world->get_monster_portrait_tex(tgt->variant_id, is_b);
             if (!target_portrait) target_portrait = get_portrait_texture(is_b ? "boss" : "enemy");
-            draw_icon(target_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
+            if (!target_skin) draw_icon(target_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
 
             const irr::core::recti t_lvl = R(546, 60, 24, 24);
-            draw_panel(t_lvl, color_f(0.10f, 0.06f, 0.07f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
+            if (!target_skin) draw_panel(t_lvl, color_f(0.10f, 0.06f, 0.07f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
             draw_text(m_font_11, std::to_string(tgt->mob_level), t_lvl, color_f(0.99f, 0.86f, 0.42f), true, true);
         }
     } else if (tkind == TargetKind::Minion) {
@@ -2324,7 +2370,7 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
             const int pg = GameWorld::patrol_group_for_type(mu->unit_type) + 1;
             const std::string grp_tag = "Отр. " + std::to_string(pg);
 
-            draw_panel(tf, color_f(0.05f, 0.08f, 0.11f, 0.92f), accent, 2);
+            if (!target_skin) draw_panel(tf, color_f(0.05f, 0.08f, 0.11f, 0.92f), accent, 2);
             m_blocking_rects.push_back(tf);
 
             const irr::core::recti name_r = R(314, 21, 128, 18);
@@ -2338,22 +2384,22 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
             draw_bar(R(314, 46, 190, 22), std::max(0.0f, mu->hp) / std::max(1.0f, mu->max_hp),
                      color_f(0.14f, 0.72f, 0.26f), color_f(0.05f, 0.07f, 0.10f, 0.92f), darken_col(accent, 0.25f), mhp_buf, m_font_11);
 
-            draw_panel(R(512, 22, 56, 56), color_f(0.04f, 0.06f, 0.09f), accent, 2);
+            if (!target_skin) draw_panel(R(512, 22, 56, 56), color_f(0.04f, 0.06f, 0.09f), accent, 2);
             irr::video::ITexture* m_portrait = m_world->get_minion_portrait_tex(mu->unit_type);
             if (m_portrait) {
-                draw_icon(m_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
+                if (!target_skin) draw_icon(m_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
             } else {
-                draw_icon(get_ability_icon(ab_id, accent), R(514, 24, 52, 52));
+                if (!target_skin) draw_icon(get_ability_icon(ab_id, accent), R(514, 24, 52, 52));
             }
             const irr::core::recti t_lvl = R(546, 60, 24, 24);
-            draw_panel(t_lvl, color_f(0.07f, 0.09f, 0.12f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
+            if (!target_skin) draw_panel(t_lvl, color_f(0.07f, 0.09f, 0.12f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
             draw_text(m_font_11, std::to_string(m_world->get_level()), t_lvl, color_f(0.99f, 0.86f, 0.42f), true, true);
         }
     } else if (tkind == TargetKind::Npc) {
         const NpcTargetInfo info = m_world->get_selected_npc_info();
         if (!info.id.empty()) {
             const irr::video::SColor gold = color_f(0.92f, 0.74f, 0.30f);
-            draw_panel(tf, color_f(0.06f, 0.07f, 0.11f, 0.92f), gold, 2);
+            if (!target_skin) draw_panel(tf, color_f(0.06f, 0.07f, 0.11f, 0.92f), gold, 2);
             m_blocking_rects.push_back(tf);
 
             const irr::core::recti name_r = R(314, 21, 132, 18);
@@ -2364,14 +2410,14 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
             draw_bar(R(314, 46, 190, 22), 1.0f,
                      color_f(0.18f, 0.68f, 0.32f), color_f(0.05f, 0.07f, 0.10f, 0.92f), color_f(0.32f, 0.56f, 0.36f), info.role, m_font_11);
 
-            draw_panel(R(512, 22, 56, 56), color_f(0.04f, 0.05f, 0.08f), gold, 2);
+            if (!target_skin) draw_panel(R(512, 22, 56, 56), color_f(0.04f, 0.05f, 0.08f), gold, 2);
             irr::video::ITexture* n_portrait = m_world->get_npc_portrait_tex(info.id);
             if (!n_portrait) n_portrait = get_portrait_texture("lich");
-            draw_icon(n_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
+            if (!target_skin) draw_icon(n_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
         }
     } else if (tkind == TargetKind::Self) {
         const irr::video::SColor self_col = color_f(0.76f, 0.56f, 0.96f);
-        draw_panel(tf, color_f(0.06f, 0.07f, 0.11f, 0.92f), self_col, 2);
+        if (!target_skin) draw_panel(tf, color_f(0.06f, 0.07f, 0.11f, 0.92f), self_col, 2);
         m_blocking_rects.push_back(tf);
 
         const irr::core::recti name_r = R(314, 20, 130, 18);
@@ -2384,11 +2430,11 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
         draw_bar(R(314, 63, 190, 16), m_world->get_mana() / std::max(1.0f, m_world->get_max_mana()),
                  color_f(0.12f, 0.45f, 0.90f), color_f(0.05f, 0.07f, 0.11f, 0.92f), color_f(0.26f, 0.38f, 0.56f), mp_buf, m_font_11);
 
-        draw_panel(R(512, 22, 56, 56), color_f(0.04f, 0.05f, 0.08f), color_f(0.86f, 0.68f, 0.28f), 2);
-        draw_icon(player_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
+        if (!target_skin) draw_panel(R(512, 22, 56, 56), color_f(0.04f, 0.05f, 0.08f), color_f(0.86f, 0.68f, 0.28f), 2);
+        if (!target_skin) draw_icon(player_portrait, R(514, 24, 52, 52), irr::video::SColor(255, 255, 255, 255), nullptr, false);
 
         const irr::core::recti t_lvl = R(546, 60, 24, 24);
-        draw_panel(t_lvl, color_f(0.09f, 0.08f, 0.11f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
+        if (!target_skin) draw_panel(t_lvl, color_f(0.09f, 0.08f, 0.11f, 0.98f), color_f(0.92f, 0.72f, 0.26f), 2);
         draw_text(m_font_11, std::to_string(m_world->get_level()), t_lvl, color_f(0.99f, 0.88f, 0.42f), true, true);
     }
 
@@ -2451,7 +2497,8 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
 
             const irr::video::SColor border_c = is_sel ? color_f(0.99f, 0.86f, 0.30f) : darken_col(accent, 0.25f);
             const irr::video::SColor bg_c = is_sel ? color_f(0.10f, 0.14f, 0.20f, 0.94f) : color_f(0.05f, 0.07f, 0.11f, 0.88f);
-            draw_panel(cr, bg_c, border_c, is_sel ? 2 : 1);
+            if (!draw_hud_skin("hud_army", cr)) draw_panel(cr, bg_c, border_c, is_sel ? 2 : 1);
+            else if (is_sel) m_driver->draw2DRectangleOutline(cr, border_c);
             m_blocking_rects.push_back(cr);
 
             draw_icon(get_ability_icon(ab_id, accent), make_rect(cx + 4, cy + 4, 28, 28));
@@ -3258,7 +3305,7 @@ void GameHUD::render_chat_log(int, int sh) {
                 [this]() { m_chat_filter = "combat"; });
 
     const irr::core::recti box(x0, y0 + 18, x0 + 260, sh - 14);
-    draw_panel(box, color_f(0.03f, 0.04f, 0.07f, 0.66f), color_f(0.45f, 0.38f, 0.24f, 0.65f), 1);
+    if (!draw_hud_skin("hud_chat", box)) draw_panel(box, color_f(0.03f, 0.04f, 0.07f, 0.66f), color_f(0.45f, 0.38f, 0.24f, 0.65f), 1);
 
     std::vector<const ChatLogEntry*> vis;
     for (const auto& entry : m_world->get_chat_log()) {
@@ -3308,7 +3355,7 @@ void GameHUD::render_action_bar(int sw, int sh) {
     const int bar_x = cx - total_w / 2;
 
     const irr::core::recti bar_panel(bar_x, sh - 127, bar_x + total_w, sh - 25);
-    draw_panel(bar_panel, color_f(0.055f, 0.068f, 0.105f, 0.96f), color_f(0.68f, 0.56f, 0.30f), 2);
+    if (!draw_hud_skin("hud_hotbar", bar_panel)) draw_panel(bar_panel, color_f(0.055f, 0.068f, 0.105f, 0.96f), color_f(0.68f, 0.56f, 0.30f), 2);
     m_blocking_rects.push_back(bar_panel);
 
     render_minion_command_panel(sw, sh);
@@ -3424,7 +3471,7 @@ void GameHUD::render_micro_menu(int sw, int sh) {
     char gbuf[48];
     snprintf(gbuf, sizeof(gbuf), "%d зол.", m_world->get_gold());
     const irr::core::recti gpill(sw - 122, sh - 73, sw - 14, sh - 54);
-    draw_panel(gpill, color_f(0.05f, 0.06f, 0.09f, 0.92f), color_f(0.76f, 0.60f, 0.24f), 1);
+    if (!draw_hud_skin("hud_gold", gpill)) draw_panel(gpill, color_f(0.05f, 0.06f, 0.09f, 0.92f), color_f(0.76f, 0.60f, 0.24f), 1);
     draw_text(m_font_11, gbuf, gpill, color_f(0.99f, 0.86f, 0.34f), true, true);
 
     const int bw = 34, bh = 36, gap = 2;
@@ -3432,7 +3479,7 @@ void GameHUD::render_micro_menu(int sw, int sh) {
     const int x0 = sw - 12 - bar_w;
     const int y0 = sh - 52;
     const irr::core::recti mp(x0, y0, sw - 12, sh - 10);
-    draw_panel(mp, color_f(0.055f, 0.065f, 0.095f, 0.95f), color_f(0.56f, 0.46f, 0.28f), 2);
+    if (!draw_hud_skin("hud_menu", mp)) draw_panel(mp, color_f(0.055f, 0.065f, 0.095f, 0.95f), color_f(0.56f, 0.46f, 0.28f), 2);
     m_blocking_rects.push_back(mp);
 
     bool any_quest_ready = false;
@@ -3537,8 +3584,13 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = (sh - h) / 2;
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    draw_window(win, 232);
-    draw_title_banner(win, "Персонаж и инвентарь");
+    // Own picture is drawn a little larger than the window, so ornaments can stick out.
+    if (draw_hud_skin("hud_inventory", irr::core::recti(x0 - 16, y0 - 40, x0 + w + 16, y0 + h + 16))) {
+        draw_text(m_font_18, "Персонаж и инвентарь", make_rect(x0, y0 - 8, w, 48), color_f(0.94f, 0.89f, 0.77f), true, true);
+    } else {
+        draw_window(win, 232);
+        draw_title_banner(win, "Персонаж и инвентарь");
+    }
     m_blocking_rects.push_back(win);
 
     // Header
@@ -5921,6 +5973,10 @@ void GameHUD::render_modal_settings(int sw, int sh) {
     } else if (m_settings_tab == 7) {
         struct ThemeEntry { std::string id; std::string label; };
         const std::vector<ThemeEntry> entries = {
+            {"hud_player", "Фон: панель игрока"}, {"hud_target", "Фон: панель цели"},
+            {"hud_inventory", "Фон: окно инвентаря"}, {"hud_army", "Фон: карточка миньона"},
+            {"hud_hotbar", "Фон: панель умений"}, {"hud_chat", "Фон: чат"},
+            {"hud_menu", "Фон: панель меню"}, {"hud_gold", "Фон: золото"},
             {"world_map", "Основная карта мира"}, {"bezel", "Рамка мини-карты"},
             {"window", "Рамки окон"}, {"panel", "Панели"}, {"slot", "Ячейки"},
             {"banner", "Ленты заголовков"}, {"corner", "Угловые элементы"},

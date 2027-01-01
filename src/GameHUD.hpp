@@ -102,6 +102,8 @@ private:
 
     // 2D drawing primitives (Cartoon Fantasy Style)
     irr::video::ITexture* get_skin_texture(const std::string& name);
+    // Draws the player's own background picture for a HUD panel; false if none was imported.
+    bool draw_hud_skin(const std::string& id, const irr::core::recti& r);
     irr::video::ITexture* get_theme_preview_texture(const std::string& id);
     void load_theme_settings();
     void save_theme_settings() const;
