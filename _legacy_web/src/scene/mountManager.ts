@@ -854,6 +854,9 @@ export class MountManager {
       let liveSeatLift = seatLift;
       let hasAnimatedSeatTransform = false;
       let flightRollZ = 0;
+      this.riderPitchX = 0;
+      this.riderYawY = 0;
+      this.riderRollZ = 0;
       if (inst.lion) {
         this.flightTurnRate = THREE.MathUtils.lerp(
           this.flightTurnRate,
@@ -890,8 +893,8 @@ export class MountManager {
       }
 
       this.riderLocalOffsetX = hasAnimatedSeatTransform ? _riderSeatOffset.x : 0;
-      this.riderLocalOffsetY =
-        (hasAnimatedSeatTransform ? _riderSeatOffset.y : liveSeatLift) + this.flightAltitude;
+      // player.root уже поднимается на flightAltitude в GameEngine; здесь только локальная высота седла.
+      this.riderLocalOffsetY = hasAnimatedSeatTransform ? _riderSeatOffset.y : liveSeatLift;
       this.riderLocalOffsetZ = hasAnimatedSeatTransform ? _riderSeatOffset.z : 0;
       this.currentRiderClipOverride = riderClip;
     }
