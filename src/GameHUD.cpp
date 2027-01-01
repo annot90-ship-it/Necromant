@@ -1653,6 +1653,7 @@ bool GameHUD::make_button(const irr::core::recti& r, const std::string& text, ir
 void GameHUD::update(float delta) {
     m_frame_delta = delta;
     m_ui_time += delta;
+    m_autosave_timer = std::max(0.0f, m_autosave_timer - delta);
     if (m_toast_timer > 0.0f) {
         m_toast_timer -= delta;
         if (m_toast_timer <= 0.0f) m_toast_text.clear();
@@ -2204,6 +2205,11 @@ void GameHUD::render_minimap(int sw, int) {
     draw_text(m_font_11, truncate_utf8_px(m_font_11, zinfo.name, plaque_text_r.getWidth()),
               plaque_text_r, color_f(0.99f, 0.88f, 0.46f), true, true, true, &plaque_text_r);
     m_blocking_rects.push_back(plaque);
+    if (m_autosave_timer > 0.0f) {
+        draw_text(m_font_11, "Автосохранение",
+                  make_rect((sw - 150) / 2, 8, 150, 20),
+                  color_f(0.66f, 0.70f, 0.76f, 0.72f), true, true);
+    }
 
     // Enlarged circular radar (+21%) centered in minimap column with decorative dark bezel
     const int radar_sz = 160;
