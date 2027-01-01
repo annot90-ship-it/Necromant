@@ -51,6 +51,9 @@ let cachedTemplatePromise: Promise<WingedLionGlbTemplate> | null = null;
 const _tmpSeatWorld = new THREE.Vector3();
 const _tmpRootWorld = new THREE.Vector3();
 const _tmpQuat = new THREE.Quaternion();
+const _tmpSeatRootQuat = new THREE.Quaternion();
+const _tmpSeatQuat = new THREE.Quaternion();
+const _tmpPelvisOffset = new THREE.Vector3();
 
 /**
  * Убирает треки старых толстых крыльев и перьев (`LionWing*`, `Feather_*`),
@@ -263,6 +266,30 @@ export function computeWingedLionSeatOffsetY(
   const relY = _tmpSeatWorld.y - _tmpRootWorld.y;
   if (!Number.isFinite(relY) || relY < 0.2) return fallbackLift;
   return relY - NECRO_MOUNTED_PELVIS_Y;
+}
+
+/**
+ * Возвращает положение и ориентацию точки таза всадника относительно корня льва.
+ * Учитывает полную анимацию RiderSeat (Torso -> WingedLionBodyPivot), а не только высоту седла.
+ */
+export function computeWingedLionSeatTransform(
+  inst: WingedLionGlbInstance,
+  position: THREE.Vector3,
+  rotation: THREE.Euler
+): boolean {
+  if (!inst.seatNode) return false;
+  inst.root.updateMatrixWorld(true);
+  inst.seatNode.getWorldPosition(_tmpSeatWorld);
+  inst.root.worldToLocal(_tmpSeatWorld);
+  inst.root.getWorldQuaternion(_tmpSeatRootQuat).invert();
+  inst.seatNode.getWorldQuaternion(_tmpSeatQuat);
+  _tmpSeatQuat.premultiply(_tmpSeatRootQuat);
+
+  position.copy(_tmpSeatWorld).multiplyScalar(WINGED_LION_SCALE);
+  _tmpPelvisOffset.set(0, -NECRO_MOUNTED_PELVIS_Y, 0).applyQuaternion(_tmpSeatQuat);
+  position.add(_tmpPelvisOffset);
+  rotation.setFromQuaternion(_tmpSeatQuat, 'XYZ');
+  return true;
 }
 
 /**
