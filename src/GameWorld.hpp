@@ -911,13 +911,17 @@ private:
     irr::video::ITexture* m_rtt_tex = nullptr;
     irr::scene::ISceneManager* m_rtt_smgr = nullptr;
     irr::scene::IAnimatedMeshSceneNode* m_rtt_necro = nullptr;
+    irr::scene::IMeshSceneNode* m_rtt_pedestal = nullptr;
     irr::scene::ICameraSceneNode* m_rtt_cam = nullptr;
+    irr::scene::ICameraSceneNode* m_rtt_portrait_cam = nullptr;
     float m_rtt_approve_timer = 0.0f;
 
     irr::scene::ISceneManager* m_portrait_smgr = nullptr;
     irr::scene::ICameraSceneNode* m_portrait_cam = nullptr;
     irr::video::ITexture* m_player_portrait_tex = nullptr;
     bool m_player_portrait_dirty = true;
+    int m_player_portrait_warmup_frames = 6;
+    irr::u32 m_player_portrait_last_ms = 0;
     std::unordered_map<std::string, irr::video::ITexture*> m_monster_portrait_cache;
     std::unordered_map<std::string, bool> m_monster_portrait_dirty;
     std::unordered_map<std::string, irr::video::ITexture*> m_minion_portrait_cache;

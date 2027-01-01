@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <new>
 #include <sstream>
 #include <utility>
 #ifdef _WIN32
@@ -560,10 +561,14 @@ void GameHUD::build_static_textures() {
     get_minimap_bezel_texture();
     get_talent_backdrop_texture();
     ensure_shape_textures();
-    // Pre-bake a single crisp North-Up 1024x1024 island atlas once at startup so the world map
-    // opens instantly and zooms/pans like a static photo with zero CPU stalls.
+    // Pre-bake a crisp North-Up atlas up to 1024px at startup so boot never stalls;
+    // higher resolutions (2048/4096) finish progressively in GameHUD::update().
     if (!m_world_atlas_hi.tex) {
-        bake_world_atlas_sync(m_world_atlas_hi, "world_atlas_hi", 6200.0f, m_world_map_resolution, true);
+        const int boot_res = std::min(std::max(512, m_world_map_resolution), 1024);
+        bake_world_atlas_sync(m_world_atlas_hi, "world_atlas_hi", 6200.0f, boot_res, true);
+        if (m_world_map_resolution > boot_res) {
+            rebuild_world_map_atlas(m_world_map_resolution);
+        }
     }
 }
 
@@ -1406,10 +1411,27 @@ void GameHUD::invalidate_theme_texture(const std::string& id) {
 
 void GameHUD::rebuild_world_map_atlas(int resolution) {
     if (!m_driver) return;
-    if (m_world_atlas_hi.tex) m_driver->removeTexture(m_world_atlas_hi.tex);
-    m_world_atlas_hi = MapPatch{};
+    if (resolution != 512 && resolution != 1024 && resolution != 2048 && resolution != 4096) {
+        resolution = 1024;
+    }
     m_world_map_resolution = resolution;
-    bake_world_atlas_sync(m_world_atlas_hi, "world_atlas_hi", 6200.0f, resolution, true);
+    // Keep existing m_world_atlas_hi.tex visible while baking the new resolution progressively.
+    const size_t total = static_cast<size_t>(resolution) * static_cast<size_t>(resolution);
+    try {
+        m_world_atlas_hi.pending_pixels.assign(total, 0xFF0A2438u);
+    } catch (const std::bad_alloc&) {
+        m_world_atlas_hi.pending_pixels.clear();
+        m_world_atlas_hi.pending_pixels.shrink_to_fit();
+        m_world_map_resolution = m_world_atlas_hi.size > 0 ? m_world_atlas_hi.size : 1024;
+        m_toast_text = "Недостаточно памяти для карты " + std::to_string(resolution) + " px";
+        m_toast_timer = 3.2f;
+        return;
+    }
+    m_world_atlas_hi.next_cx = 0.0f;
+    m_world_atlas_hi.next_cz = 0.0f;
+    m_world_atlas_hi.next_half = 6200.0f;
+    m_world_atlas_hi.next_size = resolution;
+    m_world_atlas_hi.row = 0;
 }
 
 void GameHUD::import_theme_file(const std::string& id) {
@@ -1896,6 +1918,18 @@ void GameHUD::update(float delta) {
         }
         if (m_world->pop_char_equip_anim_trigger()) {
             // Handled automatically by GameWorld::m_rtt_approve_timer
+        }
+    }
+
+    // Progressively build high-resolution world map atlases without freezing the UI thread.
+    if (m_driver && !m_world_atlas_hi.pending_pixels.empty() && m_world_atlas_hi.next_size > 0) {
+        const int target_res = m_world_atlas_hi.next_size;
+        update_map_patch(m_world_atlas_hi, "world_atlas_hi", 0.0f, 0.0f, 6200.0f, target_res, true, 6.0);
+        if (m_world_atlas_hi.pending_pixels.empty()) {
+            if (m_world_atlas_hi.size == target_res && m_world_atlas_hi.tex) {
+                m_toast_text = "Карта " + std::to_string(target_res) + "×" + std::to_string(target_res) + " готова";
+                m_toast_timer = 2.4f;
+            }
         }
     }
 }
@@ -2750,6 +2784,8 @@ void GameHUD::update_map_patch(MapPatch& p, const char* name, float cx, float cz
         const double elapsed_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
         if (elapsed_ms >= budget_ms) return;
     }
+    bool uploaded = false;
+    irr::video::ITexture* new_tex = nullptr;
     if (irr::video::IImage* img = m_driver->createImage(irr::video::ECF_A8R8G8B8, irr::core::dimension2du(n, n))) {
         if (auto* base = static_cast<irr::u8*>(img->lock())) {
             const irr::u32 pitch = img->getPitch();
@@ -2761,20 +2797,39 @@ void GameHUD::update_map_patch(MapPatch& p, const char* name, float cx, float cz
             }
             img->unlock();
         }
-        if (p.tex) m_driver->removeTexture(p.tex);
         const std::string tex_name = std::string(name) + std::to_string(++p.serial);
         const bool mips = m_driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
         m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, false);
-        p.tex = m_driver->addTexture(tex_name.c_str(), img);
+        new_tex = m_driver->addTexture(tex_name.c_str(), img);
         m_driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, mips);
         img->drop();
+        if (new_tex) {
+            if (p.tex) m_driver->removeTexture(p.tex);
+            p.tex = new_tex;
+            uploaded = true;
+        }
     }
-    p.pixels.swap(p.pending_pixels);
-    p.pending_pixels.clear();
-    p.cx = p.next_cx;
-    p.cz = p.next_cz;
-    p.half = p.next_half;
-    p.size = n;
+    if (uploaded) {
+        if (n >= 2048) {
+            // Large atlases (2048/4096) are not needed in CPU RAM for the tiny rotated minimap;
+            // releasing the duplicate buffer saves up to 64 MB of RAM.
+            std::vector<irr::u32>().swap(p.pixels);
+        } else {
+            p.pixels.swap(p.pending_pixels);
+        }
+        std::vector<irr::u32>().swap(p.pending_pixels);
+        p.cx = p.next_cx;
+        p.cz = p.next_cz;
+        p.half = p.next_half;
+        p.size = n;
+    } else {
+        std::vector<irr::u32>().swap(p.pending_pixels);
+        if (std::string(name) == "world_atlas_hi") {
+            m_world_map_resolution = p.size > 0 ? p.size : 1024;
+            m_toast_text = "Не удалось создать карту " + std::to_string(n) + "×" + std::to_string(n) + " (видеопамять)";
+            m_toast_timer = 3.2f;
+        }
+    }
 }
 
 // Software-rotates the cached North-Up map pixels into a single circular-masked 128x128 texture.
@@ -2926,9 +2981,13 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
     m_driver->getMaterial2D().TextureLayer[0].TextureWrapV = irr::video::ETC_CLAMP_TO_EDGE;
     if (is_world_map) {
         constexpr float EXT = 6200.0f;
-        // Single pre-baked 1024x1024 texture scaled/panned like a photo viewer: zero CPU cost during zoom/pan.
-        if (!m_world_atlas_hi.tex) {
-            bake_world_atlas_sync(m_world_atlas_hi, "world_atlas_hi", EXT, 1024, true);
+        // Pre-baked texture scaled/panned like a photo viewer; high resolutions finish progressively.
+        if (!m_world_atlas_hi.tex && m_world_atlas_hi.pending_pixels.empty()) {
+            const int boot_res = std::min(std::max(512, m_world_map_resolution), 1024);
+            bake_world_atlas_sync(m_world_atlas_hi, "world_atlas_hi", EXT, boot_res, true);
+            if (m_world_map_resolution > boot_res) {
+                rebuild_world_map_atlas(m_world_map_resolution);
+            }
         }
         irr::video::ITexture* base_atlas = get_skin_texture("world_map");
         if (!base_atlas) base_atlas = m_world_atlas_hi.tex ? m_world_atlas_hi.tex : m_world_atlas_lo.tex;
@@ -4700,7 +4759,12 @@ void GameHUD::render_modal_world_map(int sw, int sh) {
     m_world_map_rect = map_box;
     render_radar_contents(map_box, true, 1.0f);
     // Keep zoom/pan hint cleanly below the map box so it never covers rivers or borders.
-    draw_text(m_font_11, "Колесо: масштаб  ·  ЛКМ: перемещение  ·  Разрешение " + std::to_string(m_world_map_resolution) + "×" + std::to_string(m_world_map_resolution),
+    std::string map_hint = "Колесо: масштаб  ·  ЛКМ: перемещение  ·  Разрешение " + std::to_string(m_world_map_resolution) + "×" + std::to_string(m_world_map_resolution);
+    if (!m_world_atlas_hi.pending_pixels.empty() && m_world_atlas_hi.next_size > 0) {
+        const int pct = clampi((m_world_atlas_hi.row * 100) / m_world_atlas_hi.next_size, 0, 99);
+        map_hint += " (генерация " + std::to_string(pct) + "%)";
+    }
+    draw_text(m_font_11, map_hint,
               make_rect(map_box.UpperLeftCorner.X, map_box.LowerRightCorner.Y + 8, map_box.getWidth(), 18),
               color_f(0.76f, 0.86f, 0.94f), true, true);
 
@@ -5906,10 +5970,10 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                 make_button(make_rect(control_x + i * 96, by + 326, 90, 26), std::to_string(value) + " px",
                     m_world_map_resolution == value ? color_f(0.22f, 0.74f, 0.97f) : color_f(0.36f, 0.42f, 0.50f),
                     [this, value]() {
-                        if (m_world_map_resolution != value) {
+                        if (m_world_map_resolution != value || !m_world_atlas_hi.pending_pixels.empty()) {
                             rebuild_world_map_atlas(value);
                             save_theme_settings();
-                            m_toast_text = "Разрешение карты обновлено";
+                            m_toast_text = "Генерация карты " + std::to_string(value) + "×" + std::to_string(value) + "...";
                             m_toast_timer = 2.4f;
                         }
                     }, m_font_11);
@@ -5926,8 +5990,15 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                         save_theme_settings();
                     }, m_font_11);
             }
-            draw_text(m_font_11, "4096 px требует больше видеопамяти; 512 px снижает затраты на построение карты.",
-                      make_rect(control_x, by + 408, control_w, 18), color_f(0.70f, 0.78f, 0.88f));
+            if (!m_world_atlas_hi.pending_pixels.empty() && m_world_atlas_hi.next_size > 0) {
+                const int pct = clampi((m_world_atlas_hi.row * 100) / m_world_atlas_hi.next_size, 0, 99);
+                draw_text(m_font_11,
+                          "Генерация карты " + std::to_string(m_world_atlas_hi.next_size) + "×" + std::to_string(m_world_atlas_hi.next_size) + ": " + std::to_string(pct) + "% (игра остаётся отзывчивой)",
+                          make_rect(control_x, by + 408, control_w, 18), color_f(0.36f, 0.90f, 0.72f));
+            } else {
+                draw_text(m_font_11, "4096 px строится постепенно без зависания; 512 px экономит память.",
+                          make_rect(control_x, by + 408, control_w, 18), color_f(0.70f, 0.78f, 0.88f));
+            }
         } else {
             draw_text(m_font_11, "PNG, JPG и BMP. После импорта изображение сразу применяется и сохраняется в user_theme.",
                       make_rect(control_x, by + 310, control_w, 34), color_f(0.70f, 0.78f, 0.88f));

@@ -1993,6 +1993,7 @@ void GameWorld::setup_paperdoll_preview() {
     if (auto* pn = m_rtt_smgr->addMeshSceneNode(ped)) {
         pn->setPosition(irr::core::vector3df(0, -0.07f, 0));
         pn->setMaterialFlag(irr::video::EMF_FOG_ENABLE, false);
+        m_rtt_pedestal = pn;
     }
     ped->drop();
 
@@ -2024,6 +2025,19 @@ void GameWorld::setup_paperdoll_preview() {
         m_rtt_cam->setFarValue(40.0f);
         m_rtt_smgr->setActiveCamera(m_rtt_cam);
     }
+    m_rtt_portrait_cam = m_rtt_smgr->addCameraSceneNode(nullptr, irr::core::vector3df(0.0f, 1.32f, 1.35f), irr::core::vector3df(0.0f, 1.28f, 0.0f));
+    if (m_rtt_portrait_cam) {
+        m_rtt_portrait_cam->setAspectRatio(1.0f);
+        m_rtt_portrait_cam->setFOV(38.0f * (PI_F / 180.0f));
+        m_rtt_portrait_cam->setNearValue(0.05f);
+        m_rtt_portrait_cam->setFarValue(40.0f);
+    }
+    if (!m_player_portrait_tex) {
+        m_player_portrait_tex = m_driver->addRenderTargetTexture(irr::core::dimension2du(128, 128), "portrait_photo_player", irr::video::ECF_A8R8G8B8);
+    }
+    m_player_portrait_dirty = true;
+    m_player_portrait_warmup_frames = 6;
+    m_player_portrait_last_ms = 0;
 }
 
 irr::video::ITexture* GameWorld::render_character_preview(float spin_yaw_deg, float delta) {
@@ -2144,33 +2158,112 @@ irr::video::ITexture* GameWorld::capture_static_portrait(const SkinnedModelAsset
         m_portrait_cam->updateAbsolutePosition();
     }
 
-    const irr::core::dimension2du tsz = tex->getSize();
+    // Match render_character_preview's proven D3D9 RTT call sequence without overriding
+    // viewport/material/world transform before drawAll().
     m_driver->setRenderTarget(tex, true, true, bg_col);
-    m_driver->setViewPort(irr::core::recti(0, 0, static_cast<irr::s32>(tsz.Width), static_cast<irr::s32>(tsz.Height)));
-    m_driver->setMaterial(irr::video::SMaterial());
-    m_driver->setTransform(irr::video::ETS_WORLD, irr::core::matrix4());
     m_portrait_smgr->drawAll();
     m_driver->setRenderTarget(nullptr, false, false);
     const irr::core::dimension2du ssz = m_driver->getScreenSize();
     m_driver->setViewPort(irr::core::recti(0, 0, static_cast<irr::s32>(ssz.Width), static_cast<irr::s32>(ssz.Height)));
-    m_driver->setMaterial(irr::video::SMaterial());
 
     node->remove();
     return tex;
 }
 
 irr::video::ITexture* GameWorld::get_player_portrait_tex() {
-    if (m_player_portrait_dirty && m_necro_asset.valid && m_necro_asset.mesh &&
-        m_necro_asset.mesh->getMeshBufferCount() > 0) {
-        m_player_portrait_tex = capture_static_portrait(
-            m_necro_asset,
-            get_model_adjustment("necromancer"),
-            "portrait_photo_player",
-            irr::video::SColor(255, 14, 16, 26),
-            m_player_portrait_tex,
-            true
-        );
-        m_player_portrait_dirty = (m_player_portrait_tex == nullptr);
+    if (!m_driver || !m_necro_asset.valid || !m_necro_asset.mesh ||
+        m_necro_asset.mesh->getMeshBufferCount() == 0) {
+        return m_player_portrait_tex;
+    }
+
+    const irr::u32 now_ms = m_device ? m_device->getTimer()->getRealTime() : 0u;
+    const bool interval_due = (m_player_portrait_last_ms == 0u) || (now_ms >= m_player_portrait_last_ms + 1500u);
+    const bool need_render = m_player_portrait_dirty || (m_player_portrait_warmup_frames > 0) || interval_due || !m_player_portrait_tex;
+    if (!need_render) return m_player_portrait_tex;
+
+    // Preferred path: reuse the persistent m_rtt_smgr + m_rtt_necro node (proven working in
+    // Inventory paperdoll on D3D9) with a dedicated waist-to-hood bust camera and hidden pedestal.
+    if (m_rtt_smgr && m_rtt_necro && m_rtt_portrait_cam) {
+        if (!m_player_portrait_tex) {
+            m_player_portrait_tex = m_driver->addRenderTargetTexture(irr::core::dimension2du(128, 128), "portrait_photo_player", irr::video::ECF_A8R8G8B8);
+        }
+        if (m_player_portrait_tex) {
+            const ModelAdjustment adj = get_model_adjustment("necromancer");
+            const irr::core::vector3df prev_rot = m_rtt_necro->getRotation();
+            const bool prev_ped_vis = m_rtt_pedestal ? m_rtt_pedestal->isVisible() : false;
+            const bool prev_necro_vis = m_rtt_necro->isVisible();
+            const irr::core::vector3df front_rot = compose_model_rotation(180.0f, m_necro_asset, adj);
+
+            if (m_rtt_pedestal) m_rtt_pedestal->setVisible(false);
+            m_rtt_necro->setVisible(true);
+            m_rtt_necro->setRotation(front_rot);
+
+            float idle_f = 0.0f;
+            const auto clip_it = m_necro_asset.clips.find("idle");
+            if (clip_it != m_necro_asset.clips.end() && clip_it->second.valid) {
+                idle_f = clip_it->second.start_frame;
+            }
+            m_necro_asset.mesh->animateMesh(idle_f, 1.0f);
+            m_necro_asset.mesh->skinMesh();
+
+            const float sc = std::max(0.05f, m_rtt_necro->getScale().Y);
+            const float ground_y = m_rtt_necro->getPosition().Y;
+            irr::core::matrix4 rm;
+            rm.setRotationDegrees(front_rot);
+            irr::core::aabbox3df rb = m_necro_asset.bounds;
+            rm.transformBoxEx(rb);
+            const float min_y = rb.MinEdge.Y * sc + ground_y;
+            const float max_y = rb.MaxEdge.Y * sc + ground_y;
+            const float h = std::max(0.4f, max_y - min_y);
+            const float w = std::max(0.3f, (rb.MaxEdge.X - rb.MinEdge.X) * sc);
+            const float cx = (rb.MinEdge.X + rb.MaxEdge.X) * 0.5f * sc;
+            const float cz = (rb.MinEdge.Z + rb.MaxEdge.Z) * 0.5f * sc;
+
+            // Frame waist/chest, shoulders, neck, face, and hood clearly inside the 128x128 square.
+            const float focus_y = min_y + h * 0.76f;
+            const float dist = clampf(std::max(h * 0.80f, w * 0.72f), 1.05f, 2.30f);
+            const float cam_z = std::max(cz + dist, rb.MaxEdge.Z * sc + dist * 0.55f);
+
+            m_rtt_portrait_cam->setAspectRatio(1.0f);
+            m_rtt_portrait_cam->setFOV(38.0f * (PI_F / 180.0f));
+            m_rtt_portrait_cam->setNearValue(0.05f);
+            m_rtt_portrait_cam->setFarValue(40.0f);
+            m_rtt_portrait_cam->setPosition(irr::core::vector3df(cx, focus_y + h * 0.02f, cam_z));
+            m_rtt_portrait_cam->setTarget(irr::core::vector3df(cx, focus_y, cz));
+            m_rtt_portrait_cam->updateAbsolutePosition();
+
+            m_rtt_smgr->setActiveCamera(m_rtt_portrait_cam);
+            m_driver->setRenderTarget(m_player_portrait_tex, true, true, irr::video::SColor(255, 16, 18, 28));
+            m_rtt_smgr->drawAll();
+            m_driver->setRenderTarget(nullptr, false, false);
+            const irr::core::dimension2du ssz = m_driver->getScreenSize();
+            m_driver->setViewPort(irr::core::recti(0, 0, static_cast<irr::s32>(ssz.Width), static_cast<irr::s32>(ssz.Height)));
+
+            if (m_rtt_cam) m_rtt_smgr->setActiveCamera(m_rtt_cam);
+            m_rtt_necro->setRotation(prev_rot);
+            m_rtt_necro->setVisible(prev_necro_vis);
+            if (m_rtt_pedestal) m_rtt_pedestal->setVisible(prev_ped_vis);
+
+            m_player_portrait_dirty = false;
+            if (m_player_portrait_warmup_frames > 0) --m_player_portrait_warmup_frames;
+            m_player_portrait_last_ms = now_ms;
+            return m_player_portrait_tex;
+        }
+    }
+
+    // Fallback if persistent paperdoll scene manager is unavailable.
+    m_player_portrait_tex = capture_static_portrait(
+        m_necro_asset,
+        get_model_adjustment("necromancer"),
+        "portrait_photo_player",
+        irr::video::SColor(255, 16, 18, 28),
+        m_player_portrait_tex,
+        true
+    );
+    m_player_portrait_dirty = (m_player_portrait_tex == nullptr);
+    if (m_player_portrait_tex) {
+        if (m_player_portrait_warmup_frames > 0) --m_player_portrait_warmup_frames;
+        m_player_portrait_last_ms = now_ms;
     }
     return m_player_portrait_tex;
 }
@@ -8478,21 +8571,21 @@ void GameWorld::sync_mount_minion_visibility() {
         } else {
             const bool was_hidden = (u.root && !u.root->isVisible());
             if (!was_hidden) continue;
-            const float dist_to_player = std::hypot(u.pos.X - m_player_pos.X, u.pos.Z - m_player_pos.Z);
-            if (dist_to_player > 14.0f) {
-                const float sx = m_player_pos.X + std::sin(p_yaw) * u.form_local_z + std::cos(p_yaw) * u.form_local_x;
-                const float sz = m_player_pos.Z + std::cos(p_yaw) * u.form_local_z - std::sin(p_yaw) * u.form_local_x;
-                u.pos.set(sx, effective_ground_y(sx, sz), sz);
-                u.vel.set(0.0f, 0.0f, 0.0f);
-                u.model_yaw = p_yaw;
-                u.patrol_has_target = false;
-                u.patrol_wait_timer = 0.0f;
-                if (u.root) u.root->setPosition(u.pos);
-            }
+            const float sx = m_player_pos.X + std::sin(p_yaw) * u.form_local_z + std::cos(p_yaw) * u.form_local_x;
+            const float sz = m_player_pos.Z + std::cos(p_yaw) * u.form_local_z - std::sin(p_yaw) * u.form_local_x;
+            u.pos.set(sx, effective_ground_y(sx, sz), sz);
+            u.vel.set(0.0f, 0.0f, 0.0f);
+            u.model_yaw = p_yaw;
+            u.patrol_has_target = false;
+            u.patrol_wait_timer = 0.0f;
             u.cached_target_idx = -1;
             u.pending_target_idx = -1;
             u.windup_timer = 0.0f;
-            if (u.root) u.root->setVisible(true);
+            if (u.root) {
+                u.root->setPosition(u.pos);
+                u.root->setRotation(irr::core::vector3df(0.0f, p_yaw * (180.0f / PI_F), 0.0f));
+                u.root->setVisible(true);
+            }
             play_minion_clip(u, "idle", 1.0f, true);
         }
     }
