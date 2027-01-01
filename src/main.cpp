@@ -116,6 +116,7 @@ int main()
     auto prev_clock = std::chrono::steady_clock::now();
     irr::s32 last_fps_title = -1;
     double title_timer = 0.0;
+    double save_timer = 0.0;
 
     const irr::video::SColor sky_bg(255, 118, 134, 152);
 
@@ -129,6 +130,8 @@ int main()
             audio.update(delta);
             world.update(delta, hud.get_keybinds(), hud.get_key_down_state(), hud.is_ui_blocking_world());
             hud.update(delta);
+            save_timer += delta;
+            if (save_timer >= 10.0) { world.save_game(); save_timer = 0.0; }
 
             if (driver && smgr) {
                 driver->beginScene(true, true, sky_bg);
@@ -167,6 +170,7 @@ int main()
         }
     }
 
+    world.save_game();
     device->setEventReceiver(nullptr);
     audio.shutdown();
     device->drop();
