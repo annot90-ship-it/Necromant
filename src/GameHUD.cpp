@@ -1731,12 +1731,13 @@ void GameHUD::draw_window(const irr::core::recti& r, irr::u32 alpha) {
 }
 
 // Синяя лента с названием окна.
-void GameHUD::draw_title_banner(const irr::core::recti& win, const std::string& title) {
+void GameHUD::draw_title_banner(const irr::core::recti& win, const std::string& title, bool split) {
     int text_w = 260;
     if (m_font_18) text_w = static_cast<int>(m_font_18->getDimension(to_irr_wstr(title).c_str()).Width);
     const int bw = text_w + 100;
     const int cx = (win.UpperLeftCorner.X + win.LowerRightCorner.X) / 2;
     const irr::core::recti r(cx - bw / 2, win.UpperLeftCorner.Y - 8, cx - bw / 2 + bw, win.UpperLeftCorner.Y + 40);
+    if (split) begin_block("inv.ribbon");
     if (irr::video::ITexture* tex = get_skin_texture("banner")) {
         const irr::video::SColor c(255, 255, 255, 255);
         const irr::video::SColor cols[4] = {c, c, c, c};
@@ -1749,6 +1750,7 @@ void GameHUD::draw_title_banner(const irr::core::recti& win, const std::string& 
     } else {
         draw_panel(r, color_f(0.12f, 0.18f, 0.36f), color_f(0.72f, 0.74f, 0.80f), 2);
     }
+    if (split) begin_block("inv.title");
     draw_text(m_font_18, title, r, color_f(0.94f, 0.89f, 0.77f), true, true);
 }
 
@@ -1906,6 +1908,11 @@ void GameHUD::draw_text(irr::gui::IGUIFont* font, const std::string& utf8, const
     const irr::core::stringw w = to_irr_wstr(utf8);
     m_canvas.note(r);
     if (m_canvas.hidden) return;
+    const float own_alpha = m_canvas.active ? m_canvas.layer : 1.0f;
+    if (own_alpha < 0.999f) {
+        col.setAlpha(static_cast<irr::u32>(col.getAlpha() * own_alpha));
+        if (own_alpha < 0.5f) shadow = false; // an opaque shadow would stay visible
+    }
     const irr::core::recti at = m_canvas.R(r);
     irr::core::recti moved_clip;
     if (clip) { moved_clip = m_canvas.R(*clip); clip = &moved_clip; }
@@ -2223,8 +2230,11 @@ void GameHUD::begin_block(const std::string& id) {
     m_canvas.dy = t.ty;
     m_canvas.sx = t.sx;
     m_canvas.sy = t.sy;
-    // In the editor hidden elements stay visible, so they can be brought back.
-    m_canvas.hidden = !m_layout_edit && m_hidden.count(id) != 0;
+    // Deleted elements are gone; hidden ones stay visible in the editor.
+    m_canvas.hidden = is_off(id);
+    const auto alpha = m_alpha.find(id);
+    m_canvas.layer = alpha == m_alpha.end() ? 1.0f : alpha->second;
+    m_block_tooltip = m_tooltip.visible;
     m_canvas.has_seen = false;
     m_canvas.active = true;
     m_block_clicks = m_click_zones.size();
@@ -2239,6 +2249,7 @@ void GameHUD::begin_block(const std::string& id) {
 void GameHUD::end_block() {
     if (!m_canvas.active) return;
     if (m_canvas.hidden) {
+        m_tooltip.visible = m_block_tooltip;
         m_click_zones.erase(m_click_zones.begin() + m_block_clicks, m_click_zones.end());
         m_blocking_rects.erase(m_blocking_rects.begin() + m_block_blockers, m_blocking_rects.end());
     }
@@ -2248,6 +2259,7 @@ void GameHUD::end_block() {
     if (m_canvas.has_seen) m_block_bounds[m_block_id] = m_canvas.seen;
     m_canvas.active = false;
     m_canvas.hidden = false;
+    m_canvas.layer = 1.0f;
     m_mouse_x = m_saved_mouse_x;
     m_mouse_y = m_saved_mouse_y;
 }
@@ -2260,7 +2272,13 @@ irr::core::recti GameHUD::placed_block(const std::string& id) const {
     return irr::core::recti(x(n.UpperLeftCorner.X), y(n.UpperLeftCorner.Y), x(n.LowerRightCorner.X), y(n.LowerRightCorner.Y));
 }
 
+bool GameHUD::is_off(const std::string& id) const {
+    return m_deleted.count(id) != 0 || (!m_layout_edit && m_hidden.count(id) != 0);
+}
+
 irr::core::position2di GameHUD::block_point(const std::string& id, int x, int y) const {
+    // Nothing can be hit inside a switched off block.
+    if (is_off(id)) return irr::core::position2di(-100000, -100000);
     const Xform t = block_transform(id);
     return irr::core::position2di(static_cast<int>(std::lround((x - t.tx) / t.sx)),
                                   static_cast<int>(std::lround((y - t.ty) / t.sy)));
@@ -2276,6 +2294,8 @@ void GameHUD::render_layout_editor(int sw, int sh) {
         for (const auto& n : names) if (id == n.first) return std::string(n.second);
         if (id == "inv.window") return std::string("Всё окно");
         if (id == "inv.close") return std::string("Закрыть");
+        if (id == "inv.ribbon") return std::string("Флажок");
+        if (id == "inv.title") return std::string("Заголовок");
         if (id == "inv.portrait") return std::string("Портрет");
         if (id == "inv.name") return std::string("Уровень");
         if (id == "inv.model") return std::string("Персонаж");
@@ -2291,7 +2311,7 @@ void GameHUD::render_layout_editor(int sw, int sh) {
         return std::string("Надпись");
     };
     for (const auto& entry : m_block_bounds) {
-        if (!editable_now(entry.first)) continue;
+        if (!editable_now(entry.first) || m_deleted.count(entry.first)) continue;
         const irr::core::recti r = placed_block(entry.first);
         const bool selected = m_selected_block == entry.first;
         const bool off = m_hidden.count(entry.first) != 0;
@@ -2307,8 +2327,8 @@ void GameHUD::render_layout_editor(int sw, int sh) {
         }
     }
 
-    const int w = 760, x = (sw - w) / 2, y = m_editor_bar_bottom ? sh - 116 : 4;
-    const irr::core::recti bar(x, y, x + w, y + 112);
+    const int w = 760, x = (sw - w) / 2, y = m_editor_bar_bottom ? sh - 145 : 4;
+    const irr::core::recti bar(x, y, x + w, y + 141);
     draw_panel(bar, color_f(0.05f, 0.07f, 0.12f, 0.98f), color_f(0.76f, 0.60f, 0.24f), 2);
     m_blocking_rects.push_back(bar);
     const std::string hint = m_selected_block.empty()
@@ -2337,10 +2357,11 @@ void GameHUD::render_layout_editor(int sw, int sh) {
         if (is_off) m_hidden.erase(m_selected_block);
         else m_hidden[m_selected_block] = true;
         save_layout_settings();
-    }, m_font_11, !has || !m_edit_inventory || protected_block);
+    }, m_font_11, !has || protected_block);
     make_button(make_rect(x + 196, y + 53, 180, 24), "Сбросить выбранное", color_f(0.68f, 0.76f, 0.88f), [this]() {
         m_layout.erase(m_selected_block);
         m_hidden.erase(m_selected_block);
+        m_alpha.erase(m_selected_block);
         save_layout_settings();
     }, m_font_11, !has);
     make_button(make_rect(x + 386, y + 53, 170, 24), "Сбросить всё", color_f(0.90f, 0.35f, 0.30f), [this]() {
@@ -2350,6 +2371,14 @@ void GameHUD::render_layout_editor(int sw, int sh) {
         }
         for (auto it = m_hidden.begin(); it != m_hidden.end();) {
             if (editable_now(it->first)) it = m_hidden.erase(it);
+            else ++it;
+        }
+        for (auto it = m_deleted.begin(); it != m_deleted.end();) {
+            if (editable_now(it->first)) it = m_deleted.erase(it);
+            else ++it;
+        }
+        for (auto it = m_alpha.begin(); it != m_alpha.end();) {
+            if (editable_now(it->first)) it = m_alpha.erase(it);
             else ++it;
         }
         m_bg_opacity = m_button_opacity = 1.0f;
@@ -2366,7 +2395,30 @@ void GameHUD::render_layout_editor(int sw, int sh) {
     }
     make_button(make_rect(x + 420, y + 82, 150, 24), "Шаг: " + std::to_string(m_nudge_step) + " пикс.", blue,
                 [this]() { m_nudge_step = m_nudge_step == 1 ? 10 : 1; }, m_font_11);
-    make_button(make_rect(x + 580, y + 26, 164, 80), "Готово", color_f(0.24f, 0.80f, 0.50f), [this]() {
+    make_button(make_rect(x + 16, y + 111, 170, 24), "Удалить", color_f(0.90f, 0.35f, 0.30f), [this]() {
+        m_deleted[m_selected_block] = true;
+        m_selected_block.clear();
+        save_layout_settings();
+    }, m_font_11, !has || protected_block);
+    int removed = 0;
+    for (const auto& e : m_deleted) if (editable_now(e.first)) ++removed;
+    make_button(make_rect(x + 196, y + 111, 180, 24), "Вернуть удалённые: " + std::to_string(removed), color_f(0.24f, 0.80f, 0.50f), [this]() {
+        for (auto it = m_deleted.begin(); it != m_deleted.end();) {
+            if (editable_now(it->first)) it = m_deleted.erase(it);
+            else ++it;
+        }
+        save_layout_settings();
+    }, m_font_11, removed == 0);
+    const float element_alpha = m_alpha.count(m_selected_block) ? m_alpha.at(m_selected_block) : 1.0f;
+    draw_text(m_font_11, "Элемент: " + percent(element_alpha), make_rect(x + 386, y + 111, 100, 24), color_f(0.92f, 0.94f, 0.98f), false, true);
+    const auto fade_element = [this](float delta) {
+        const float now = m_alpha.count(m_selected_block) ? m_alpha.at(m_selected_block) : 1.0f;
+        m_alpha[m_selected_block] = clampf(now + delta, 0.1f, 1.0f);
+        save_layout_settings();
+    };
+    make_button(make_rect(x + 490, y + 111, 30, 24), "-", blue, [fade_element]() { fade_element(-0.1f); }, m_font_14, !has);
+    make_button(make_rect(x + 524, y + 111, 30, 24), "+", blue, [fade_element]() { fade_element(0.1f); }, m_font_14, !has);
+    make_button(make_rect(x + 580, y + 26, 164, 109), "Готово", color_f(0.24f, 0.80f, 0.50f), [this]() {
         m_layout_edit = false;
         save_layout_settings();
     }, m_font_14);
@@ -2388,7 +2440,7 @@ void GameHUD::press_layout_editor(int x, int y) {
     bool resize = false;
     int best_area = 0;
     for (const auto& entry : m_block_bounds) {
-        if (!editable_now(entry.first)) continue;
+        if (!editable_now(entry.first) || m_deleted.count(entry.first)) continue;
         const irr::core::recti r = placed_block(entry.first);
         if (!pt_in_rect(x, y, r)) continue;
         const bool corner = x >= r.LowerRightCorner.X - 12 && y >= r.LowerRightCorner.Y - 12;
@@ -2486,6 +2538,8 @@ void GameHUD::import_ui_setup() {
     for (const auto& e : m_theme_files) ids.push_back(e.first);
     m_layout.clear();
     m_hidden.clear();
+    m_deleted.clear();
+    m_alpha.clear();
     m_theme_files.clear();
     m_bg_opacity = m_button_opacity = 1.0f;
     load_theme_settings(); // also reads the layout
@@ -2506,6 +2560,13 @@ void GameHUD::load_layout_settings() {
         } else if (key == "hidden") {
             std::string id;
             if (in >> id && id != "inv.window" && id != "inv.close") m_hidden[id] = true;
+        } else if (key == "deleted") {
+            std::string id;
+            if (in >> id && id != "inv.window" && id != "inv.close") m_deleted[id] = true;
+        } else if (key == "alpha") {
+            std::string id;
+            float a = 1.0f;
+            if (in >> id >> a) m_alpha[id] = clampf(a, 0.1f, 1.0f);
         } else if (key == "block") {
             std::string id;
             BlockLayout l;
@@ -2523,6 +2584,8 @@ void GameHUD::save_layout_settings() const {
     if (!out) return;
     out << "opacity " << m_bg_opacity << " " << m_button_opacity << "\n";
     for (const auto& e : m_hidden) out << "hidden " << e.first << "\n";
+    for (const auto& e : m_deleted) out << "deleted " << e.first << "\n";
+    for (const auto& e : m_alpha) out << "alpha " << e.first << " " << e.second << "\n";
     for (const auto& e : m_layout) out << "block " << e.first << " " << e.second.dx << " " << e.second.dy << " " << e.second.sx << " " << e.second.sy << "\n";
 }
 
@@ -4098,10 +4161,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     // With an own picture the section backgrounds are not drawn: only cells, buttons and text.
     const bool own_skin = draw_hud_skin("hud_inventory", win);
     if (own_skin) m_own_window = true;
-    else {
-        draw_window(win, 232);
-        draw_title_banner(win, "Персонаж и инвентарь");
-    }
+    else draw_window(win, 232);
     m_blocking_rects.push_back(win);
 
     const int lp_x = x0 + 12, lp_y = y0 + 64, lp_w = 416, lp_h = h - 76;
@@ -4109,6 +4169,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     if (!own_skin) {
         draw_panel(make_rect(lp_x, lp_y, lp_w, lp_h), color_f(0.04f, 0.05f, 0.09f, 0.62f), color_f(0.45f, 0.38f, 0.24f), 2);
         draw_panel(make_rect(rp_x, rp_y, rp_w, rp_h), color_f(0.04f, 0.05f, 0.09f, 0.62f), color_f(0.45f, 0.38f, 0.24f), 2);
+        draw_title_banner(win, "Персонаж и инвентарь", true);
     }
 
     begin_block("inv.portrait");

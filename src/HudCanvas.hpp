@@ -12,6 +12,8 @@ struct HudCanvas {
     float ax = 0, ay = 0;                // anchor: natural top-left of the block
     float dx = 0, dy = 0, sx = 1, sy = 1;
     float opacity = 1.0f;                // of the layer being drawn
+    float layer = 1.0f;                  // own transparency of the block
+    float alpha_now() const { return active ? opacity * layer : opacity; }
     bool hidden = false;                 // the block is switched off: measure, do not draw
     irr::core::recti seen;               // natural bounds of what the block drew
     bool has_seen = false;
@@ -25,7 +27,8 @@ struct HudCanvas {
     }
     irr::core::position2di P(const irr::core::position2di& p) const { return irr::core::position2di(X(p.X), Y(p.Y)); }
     irr::video::SColor C(irr::video::SColor c) const {
-        if (opacity < 0.999f) c.setAlpha(static_cast<irr::u32>(c.getAlpha() * opacity));
+        const float a = alpha_now();
+        if (a < 0.999f) c.setAlpha(static_cast<irr::u32>(c.getAlpha() * a));
         return c;
     }
     void note(const irr::core::recti& r) {
@@ -43,7 +46,7 @@ struct HudCanvas {
         for (int i = 0; i < 4; ++i) faded[i] = C(colors ? colors[i] : irr::video::SColor(255, 255, 255, 255));
         irr::core::recti moved_clip;
         if (clip) moved_clip = R(*clip);
-        const bool fade = opacity < 0.999f;
+        const bool fade = alpha_now() < 0.999f;
         driver->draw2DImage(tex, R(dest), src, clip ? &moved_clip : nullptr, (colors || fade) ? faded : nullptr, alpha || fade);
     }
     void draw2DImage(const irr::video::ITexture* tex, const irr::core::position2di& pos, const irr::core::recti& src,

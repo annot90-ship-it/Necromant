@@ -141,6 +141,10 @@ private:
     bool m_edit_inventory = false;
     bool m_editor_bar_bottom = false;
     bool m_shift_down = false;
+    std::unordered_map<std::string, bool> m_deleted;
+    std::unordered_map<std::string, float> m_alpha;
+    bool m_block_tooltip = false;
+    bool is_off(const std::string& id) const;
     int m_nudge_step = 1;
     void nudge_selected(int dx, int dy);
     void export_ui_setup();
@@ -159,7 +163,7 @@ private:
     void export_theme_file(const std::string& id);
     void draw_nine_slice(irr::video::ITexture* tex, const irr::core::recti& r, int slice, irr::u32 alpha);
     void draw_window(const irr::core::recti& r, irr::u32 alpha);
-    void draw_title_banner(const irr::core::recti& win, const std::string& title);
+    void draw_title_banner(const irr::core::recti& win, const std::string& title, bool split = false);
     void draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::video::SColor border, int border_w = 2, bool keep_colors = false);
     void draw_bar(const irr::core::recti& r, float frac, irr::video::SColor fill, irr::video::SColor bg, irr::video::SColor border,
                   const std::string& label, irr::gui::IGUIFont* font);
