@@ -154,9 +154,17 @@ private:
     void edit_next_window();
     void edit_open(HudModal window);
     bool in_reset_scope(const std::string& id) const;
-    struct WindowButton { std::string block; irr::core::recti rect; HudModal window; };
+    struct WindowButton { std::string block; irr::core::recti rect; std::function<void()> action; };
     std::vector<WindowButton> m_window_buttons;
-    HudModal m_click_window = HudModal::None;
+    std::function<void()> m_click_action;
+    std::unordered_map<std::string, std::pair<int, int>> m_notes;
+    std::unordered_map<std::string, int> m_text_size, m_text_style;
+    irr::gui::IGUIFont* m_font_24 = nullptr;
+    irr::gui::IGUIFont* m_font_32 = nullptr;
+    void draw_notes(const std::string& scope);
+    void add_note();
+    void draw_styled_text(irr::gui::IGUIFont* font, const irr::core::stringw& text, const irr::core::recti& at,
+                          irr::video::SColor col, bool hcenter, bool vcenter, const irr::core::recti* clip, int style);
     bool m_key_repeat = false;
     static bool can_rename(const std::string& id);
     std::string label_text(const std::string& original);
