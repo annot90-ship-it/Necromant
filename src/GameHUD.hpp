@@ -417,6 +417,13 @@ private:
     bool m_dragging_dist_slider = false;
     bool m_dragging_music_slider = false;
     bool m_dragging_sfx_slider = false;
+    bool m_dragging_sfx_item_slider = false;
+    int m_sfx_category = -1; // -1=все, 0=бой, 1=окружение, 2=движение, 3=рыбалка, 4=интерфейс
+    int m_sfx_selected_index = 0; // индекс в AudioSystem (0..68)
+    int m_sfx_scroll_row = 0;
+    int m_sfx_filtered_count = 0;
+    irr::core::recti m_sfx_list_rect;
+    irr::core::recti m_sfx_item_slider_rect;
     irr::core::recti m_dist_slider_rect;
     irr::core::recti m_music_slider_rect;
     irr::core::recti m_sfx_slider_rect;

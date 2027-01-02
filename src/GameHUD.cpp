@@ -535,6 +535,11 @@ void GameHUD::reset_default_keybinds() {
 
 void GameHUD::init() {
     load_theme_settings();
+    if (m_audio) {
+        m_music_vol = m_audio->get_music_volume();
+        m_sfx_vol = m_audio->get_sfx_volume();
+        m_muted = m_audio->is_muted();
+    }
     load_fonts();
     build_static_textures();
 }
@@ -2259,7 +2264,8 @@ void GameHUD::render() {
     else if (m_modal == HudModal::Spellbook) follow(m_spellbook_scroll_rect, "book.list");
     else if (m_modal == HudModal::QuestLog) follow(m_quest_list_rect, "qlog.list");
     else if (m_modal == HudModal::Settings) {
-        for (irr::core::recti* r : {&m_dist_slider_rect, &m_music_slider_rect, &m_sfx_slider_rect, &m_xp_slider_rect,
+        for (irr::core::recti* r : {&m_dist_slider_rect, &m_music_slider_rect, &m_sfx_slider_rect, &m_sfx_item_slider_rect,
+                                    &m_sfx_list_rect, &m_xp_slider_rect,
                                     &m_theme_list_rect, &m_model_list_rect, &m_model_animation_dropdown_rect,
                                     &m_model_animation_actions_rect, &m_admin_sound_list_rect})
             follow(*r, "set.window");
@@ -6508,32 +6514,286 @@ void GameHUD::render_modal_settings(int sw, int sh) {
         make_button(make_rect(body.UpperLeftCorner.X+12,body.LowerRightCorner.Y-42,176,30),"Выйти из игры",
             color_f(0.88f,0.22f,0.22f),[this](){if(m_world)m_world->save_game();save_display_settings();if(m_device)m_device->closeDevice();},m_font_11);
     } else if (m_settings_tab == 1) {
-        const std::string m_txt = std::string(m_muted ? "[V] " : "[ ] ") + "Отключить весь звук (Mute)";
-        make_button(make_rect(body.UpperLeftCorner.X + 16, body.UpperLeftCorner.Y + 20, 320, 32), m_txt,
+        const int bx = body.UpperLeftCorner.X;
+        const int by = body.UpperLeftCorner.Y;
+        const int bw = body.getWidth();
+        const int bh = body.getHeight();
+
+        // Верхняя панель: музыка, общая громкость эффектов, отключение всего звука и мягкий фильтр частот.
+        draw_panel(make_rect(bx + 8, by + 6, bw - 16, 102),
+                   color_f(0.03f, 0.045f, 0.08f, 0.96f), color_f(0.28f, 0.34f, 0.44f), 1);
+
+        // Строка 1: Музыка
+        draw_text(m_font_14, "Музыка:", make_rect(bx + 18, by + 13, 126, 22), color_f(0.88f, 0.92f, 0.96f));
+        m_music_slider_rect = make_rect(bx + 148, by + 18, 220, 14);
+        draw_slider(m_music_slider_rect, m_music_vol, color_f(0.18f, 0.83f, 0.75f));
+        char mb[24];
+        snprintf(mb, sizeof(mb), "%d%%", static_cast<int>(std::lround(m_music_vol * 100.0f)));
+        draw_text(m_font_14, mb, make_rect(bx + 374, by + 13, 46, 22), color_f(0.95f, 0.90f, 0.72f));
+        const std::string music_name = m_audio ? m_audio->get_music_file_name() : "Файл не выбран";
+        draw_text(m_font_11, truncate_utf8_px(m_font_11, music_name, 154),
+                  make_rect(bx + 424, by + 15, 156, 20), color_f(0.72f, 0.82f, 0.92f));
+        make_button(make_rect(bx + 584, by + 11, 144, 26), "Мой файл…", color_f(0.22f, 0.74f, 0.97f),
+                    [this]() {
+                        if (m_audio && m_audio->choose_music_file()) {
+                            m_toast_text = "Ваша музыка включена по кругу";
+                            m_toast_timer = 2.8f;
+                        }
+                    }, m_font_11);
+
+        // Строка 2: Эффекты (общая) + Mute + Сброс всех
+        draw_text(m_font_14, "Эффекты:", make_rect(bx + 18, by + 46, 126, 22), color_f(0.88f, 0.92f, 0.96f));
+        m_sfx_slider_rect = make_rect(bx + 148, by + 51, 220, 14);
+        draw_slider(m_sfx_slider_rect, m_sfx_vol, color_f(0.96f, 0.72f, 0.24f));
+        char sb[24];
+        snprintf(sb, sizeof(sb), "%d%%", static_cast<int>(std::lround(m_sfx_vol * 100.0f)));
+        draw_text(m_font_14, sb, make_rect(bx + 374, by + 46, 46, 22), color_f(0.95f, 0.90f, 0.72f));
+        const std::string mute_txt = std::string(m_muted ? "[V] " : "[ ] ") + "Выкл. весь звук";
+        make_button(make_rect(bx + 426, by + 43, 174, 26), mute_txt,
                     m_muted ? color_f(0.94f, 0.30f, 0.30f) : color_f(0.28f, 0.84f, 0.50f),
                     [this]() {
                         m_muted = !m_muted;
                         if (m_audio) m_audio->set_muted(m_muted);
-                    }, m_font_14);
+                    }, m_font_11);
+        make_button(make_rect(bx + 606, by + 43, 122, 26), "Все вкл. / 100%", color_f(0.56f, 0.62f, 0.72f),
+                    [this]() {
+                        if (m_audio) {
+                            m_audio->reset_all_sfx_items();
+                            m_toast_text = "Громкость всех эффектов сброшена на 100%";
+                            m_toast_timer = 2.4f;
+                        }
+                    }, m_font_11);
 
-        draw_text(m_font_14, "Громкость музыки:", make_rect(body.UpperLeftCorner.X + 16, body.UpperLeftCorner.Y + 80, 190, 24), color_f(0.88f, 0.92f, 0.96f));
-        m_music_slider_rect = make_rect(body.UpperLeftCorner.X + 216, body.UpperLeftCorner.Y + 85, 380, 14);
-        draw_slider(m_music_slider_rect, m_music_vol, color_f(0.18f, 0.83f, 0.75f));
-        char mb[24];
-        snprintf(mb, sizeof(mb), "%d%%", static_cast<int>(std::lround(m_music_vol * 100.0f)));
-        draw_text(m_font_14, mb, make_rect(body.UpperLeftCorner.X + 608, body.UpperLeftCorner.Y + 80, 60, 24), color_f(0.95f, 0.90f, 0.72f));
+        // Строка 3: Мягкий фильтр частот (от рези и головной боли)
+        const bool soft_on = m_audio ? m_audio->is_soft_filter() : true;
+        const std::string soft_txt = std::string(soft_on ? "[V] " : "[ ] ") +
+                                     "Мягкие частоты (убирает резкий писк и звон у эффектов)";
+        make_button(make_rect(bx + 18, by + 75, 456, 26), soft_txt,
+                    soft_on ? color_f(0.28f, 0.84f, 0.50f) : color_f(0.45f, 0.50f, 0.58f),
+                    [this, soft_on]() {
+                        if (m_audio) {
+                            m_audio->set_soft_filter(!soft_on);
+                            m_toast_text = !soft_on ? "Мягкий фильтр частот включён" : "Мягкий фильтр частот отключён";
+                            m_toast_timer = 2.2f;
+                        }
+                    }, m_font_11);
+        draw_text(m_font_11, "Автосохранение: sound_settings.ini",
+                  make_rect(bx + 486, by + 79, 242, 20), color_f(0.60f, 0.68f, 0.78f));
 
-        draw_text(m_font_14,"Музыка по кругу:",make_rect(body.UpperLeftCorner.X+16,body.UpperLeftCorner.Y+176,190,24),color_f(0.88f,0.92f,0.96f));
-        const std::string music_name=m_audio?m_audio->get_music_file_name():"Файл не выбран";
-        draw_text(m_font_11,music_name,make_rect(body.UpperLeftCorner.X+16,body.UpperLeftCorner.Y+198,380,20),color_f(0.72f,0.82f,0.92f));
-        make_button(make_rect(body.UpperLeftCorner.X+410,body.UpperLeftCorner.Y+194,210,30),"Выбрать мой файл...",color_f(0.22f,0.74f,0.97f),
-            [this](){if(m_audio&&m_audio->choose_music_file()){m_toast_text="Ваша музыка включена по кругу";m_toast_timer=2.8f;}},m_font_11);
-        draw_text(m_font_14, "Громкость эффектов:", make_rect(body.UpperLeftCorner.X + 16, body.UpperLeftCorner.Y + 132, 190, 24), color_f(0.88f, 0.92f, 0.96f));
-        m_sfx_slider_rect = make_rect(body.UpperLeftCorner.X + 216, body.UpperLeftCorner.Y + 137, 380, 14);
-        draw_slider(m_sfx_slider_rect, m_sfx_vol, color_f(0.96f, 0.72f, 0.24f));
-        char sb[24];
-        snprintf(sb, sizeof(sb), "%d%%", static_cast<int>(std::lround(m_sfx_vol * 100.0f)));
-        draw_text(m_font_14, sb, make_rect(body.UpperLeftCorner.X + 608, body.UpperLeftCorner.Y + 132, 60, 24), color_f(0.95f, 0.90f, 0.72f));
+        // Фильтры категорий для удобного поиска среди всех 69 эффектов.
+        static constexpr const char* kCatNames[6] = {"Все", "Бой и магия", "Окружение", "Движение", "Рыбалка", "Интерфейс"};
+        static constexpr int kCatIds[6] = {-1, 0, 1, 2, 3, 4};
+        static constexpr int kCatWidths[6] = {90, 128, 128, 124, 114, 128};
+        int cat_x = bx + 8;
+        for (int ci = 0; ci < 6; ++ci) {
+            const bool active = (m_sfx_category == kCatIds[ci]);
+            const int cw = kCatWidths[ci];
+            const int cat_id = kCatIds[ci];
+            make_button(make_rect(cat_x, by + 114, cw, 26), kCatNames[ci],
+                        active ? color_f(0.86f, 0.68f, 0.26f) : color_f(0.34f, 0.40f, 0.48f),
+                        [this, cat_id]() {
+                            m_sfx_category = cat_id;
+                            m_sfx_scroll_row = 0;
+                        }, m_font_11, false,
+                        active ? color_f(0.18f, 0.14f, 0.08f, 0.98f) : color_f(0.06f, 0.08f, 0.13f, 0.94f));
+            cat_x += cw + 4;
+        }
+
+        // Формируем отфильтрованный список эффектов.
+        const int total_sfx = AudioSystem::get_sfx_count();
+        std::vector<int> filtered;
+        filtered.reserve(static_cast<size_t>(total_sfx));
+        for (int i = 0; i < total_sfx; ++i) {
+            if (m_sfx_category < 0 || AudioSystem::get_sfx_meta(i).category == m_sfx_category) {
+                filtered.push_back(i);
+            }
+        }
+        m_sfx_filtered_count = static_cast<int>(filtered.size());
+        if (filtered.empty()) {
+            filtered.push_back(0);
+            m_sfx_filtered_count = 1;
+        }
+
+        bool sel_found = false;
+        for (int idx_f : filtered) {
+            if (idx_f == m_sfx_selected_index) { sel_found = true; break; }
+        }
+        if (!sel_found) {
+            m_sfx_selected_index = filtered[0];
+        }
+
+        const int list_x = bx + 8;
+        const int list_y = by + 146;
+        const int list_w = 382;
+        const int row_h = 27;
+        const int visible_rows = 10;
+        const int list_h = visible_rows * row_h + 10;
+        m_sfx_list_rect = make_rect(list_x, list_y, list_w, list_h);
+        const int max_scroll = std::max(0, static_cast<int>(filtered.size()) - visible_rows);
+        m_sfx_scroll_row = clamp_i(m_sfx_scroll_row, 0, max_scroll);
+
+        draw_panel(m_sfx_list_rect, color_f(0.025f, 0.04f, 0.07f, 0.98f), color_f(0.38f, 0.46f, 0.58f), 1);
+
+        const bool has_scroll = max_scroll > 0;
+        const int row_w = has_scroll ? (list_w - 18) : (list_w - 8);
+        for (int r = 0; r < visible_rows; ++r) {
+            const int fi = m_sfx_scroll_row + r;
+            if (fi >= static_cast<int>(filtered.size())) break;
+            const int sfx_idx = filtered[static_cast<size_t>(fi)];
+            const auto& meta = AudioSystem::get_sfx_meta(sfx_idx);
+            const bool selected = (sfx_idx == m_sfx_selected_index);
+            const bool item_muted = m_audio ? m_audio->is_sfx_item_muted(sfx_idx) : false;
+            const float item_vol = m_audio ? m_audio->get_sfx_item_volume(sfx_idx) : 1.0f;
+            const bool has_custom = m_audio && !m_audio->get_sfx_replacement_name(sfx_idx).empty();
+
+            const irr::core::recti rr = make_rect(list_x + 4, list_y + 5 + r * row_h, row_w, row_h - 2);
+            if (selected) {
+                draw_panel(rr, color_f(0.16f, 0.30f, 0.44f, 0.98f), color_f(0.22f, 0.74f, 0.97f), 1);
+            } else if ((r % 2) == 1) {
+                m_canvas.draw2DRectangle(color_f(0.05f, 0.07f, 0.11f, 0.55f), rr);
+            }
+
+            // Цветной индикатор состояния эффекта.
+            const irr::video::SColor dot_col = item_muted ? color_f(0.92f, 0.28f, 0.28f)
+                                             : (has_custom ? color_f(0.22f, 0.84f, 0.96f)
+                                                           : color_f(0.32f, 0.84f, 0.52f));
+            m_canvas.draw2DRectangle(dot_col, make_rect(rr.UpperLeftCorner.X + 5, rr.UpperLeftCorner.Y + 8, 7, 9));
+
+            const int badge_w = 56;
+            const int name_max_w = rr.getWidth() - badge_w - 20;
+            const std::string title_txt = truncate_utf8_px(m_font_11, meta.title, name_max_w);
+            const irr::video::SColor name_col = selected ? color_f(0.99f, 0.90f, 0.56f)
+                                              : (item_muted ? color_f(0.55f, 0.58f, 0.64f)
+                                                            : color_f(0.84f, 0.90f, 0.96f));
+            draw_text(m_font_11, title_txt,
+                      make_rect(rr.UpperLeftCorner.X + 16, rr.UpperLeftCorner.Y, name_max_w, rr.getHeight()),
+                      name_col, false, true);
+
+            char badge[24];
+            irr::video::SColor badge_col;
+            if (item_muted) {
+                snprintf(badge, sizeof(badge), "ВЫКЛ");
+                badge_col = color_f(0.96f, 0.38f, 0.36f);
+            } else {
+                snprintf(badge, sizeof(badge), "%d%%", static_cast<int>(std::lround(item_vol * 100.0f)));
+                badge_col = has_custom ? color_f(0.32f, 0.86f, 0.98f)
+                          : (std::fabs(item_vol - 1.0f) > 0.02f ? color_f(0.96f, 0.78f, 0.32f)
+                                                                : color_f(0.62f, 0.70f, 0.80f));
+            }
+            draw_text(m_font_11, badge,
+                      make_rect(rr.LowerRightCorner.X - badge_w - 4, rr.UpperLeftCorner.Y, badge_w, rr.getHeight()),
+                      badge_col, true, true);
+
+            m_click_zones.push_back(ClickZone{rr, [this, sfx_idx]() { m_sfx_selected_index = sfx_idx; }, nullptr, nullptr});
+        }
+
+        // Полоса прокрутки списка эффектов.
+        if (has_scroll) {
+            const int track_x = list_x + list_w - 10;
+            const int track_y = list_y + 6;
+            const int track_h = list_h - 12;
+            m_canvas.draw2DRectangle(color_f(0.08f, 0.11f, 0.16f, 0.95f), make_rect(track_x, track_y, 6, track_h));
+            const float vis_frac = static_cast<float>(visible_rows) / static_cast<float>(filtered.size());
+            const int thumb_h = std::max(20, static_cast<int>(std::lround(track_h * vis_frac)));
+            const float pos_frac = static_cast<float>(m_sfx_scroll_row) / static_cast<float>(max_scroll);
+            const int thumb_y = track_y + static_cast<int>(std::lround((track_h - thumb_h) * pos_frac));
+            m_canvas.draw2DRectangle(color_f(0.46f, 0.62f, 0.78f, 0.95f), make_rect(track_x, thumb_y, 6, thumb_h));
+        }
+
+        // Правая панель: описание, индивидуальная громкость, выключение, прослушивание и замена WAV.
+        const int rx = list_x + list_w + 8;
+        const int ry = list_y;
+        const int rw = bx + bw - 8 - rx;
+        const int rh = list_h;
+        draw_panel(make_rect(rx, ry, rw, rh), color_f(0.03f, 0.045f, 0.08f, 0.96f), color_f(0.38f, 0.46f, 0.58f), 1);
+
+        const int sel_idx = clamp_i(m_sfx_selected_index, 0, total_sfx - 1);
+        const auto& meta = AudioSystem::get_sfx_meta(sel_idx);
+        const float item_vol = m_audio ? m_audio->get_sfx_item_volume(sel_idx) : 1.0f;
+        const bool item_muted = m_audio ? m_audio->is_sfx_item_muted(sel_idx) : false;
+        const std::string rep_name = m_audio ? m_audio->get_sfx_replacement_name(sel_idx) : std::string();
+
+        draw_text(m_font_14, truncate_utf8_px(m_font_14, meta.title, rw - 24),
+                  make_rect(rx + 12, ry + 10, rw - 24, 24), color_f(0.98f, 0.86f, 0.48f));
+        static constexpr const char* kCatLabels[5] = {"Бой и магия", "Окружение", "Движение", "Рыбалка", "Интерфейс"};
+        const char* cat_lbl = (meta.category >= 0 && meta.category < 5) ? kCatLabels[meta.category] : "Другое";
+        char sub_buf[96];
+        snprintf(sub_buf, sizeof(sub_buf), "%s  ·  %s", cat_lbl, meta.id);
+        draw_text(m_font_11, sub_buf, make_rect(rx + 12, ry + 34, rw - 24, 18), color_f(0.56f, 0.78f, 0.94f));
+
+        const int wrap_w = rw - 24;
+        const auto desc_lines = wrap_utf8_lines(m_font_11, meta.desc, {wrap_w, wrap_w, wrap_w, wrap_w});
+        for (size_t li = 0; li < desc_lines.size() && li < 4; ++li) {
+            draw_text(m_font_11, desc_lines[li],
+                      make_rect(rx + 12, ry + 56 + static_cast<int>(li) * 16, wrap_w, 16),
+                      color_f(0.84f, 0.88f, 0.94f));
+        }
+
+        const std::string src_txt = rep_name.empty()
+            ? (std::string("Источник: встроенный (") + meta.id + ".wav)")
+            : (std::string("Свой WAV: ") + rep_name);
+        draw_text(m_font_11, truncate_utf8_px(m_font_11, src_txt, rw - 24),
+                  make_rect(rx + 12, ry + 126, rw - 24, 18),
+                  rep_name.empty() ? color_f(0.68f, 0.76f, 0.86f) : color_f(0.32f, 0.88f, 0.98f));
+
+        // Ползунок индивидуальной громкости (0%..150%).
+        draw_text(m_font_14, "Громкость эффекта:", make_rect(rx + 12, ry + 150, 220, 22), color_f(0.88f, 0.92f, 0.96f));
+        char ivb[24];
+        snprintf(ivb, sizeof(ivb), "%d%%", static_cast<int>(std::lround(item_vol * 100.0f)));
+        draw_text(m_font_14, ivb, make_rect(rx + rw - 68, ry + 150, 56, 22),
+                  item_muted ? color_f(0.92f, 0.36f, 0.36f) : color_f(0.96f, 0.88f, 0.62f), true);
+        m_sfx_item_slider_rect = make_rect(rx + 12, ry + 178, rw - 24, 14);
+        draw_slider(m_sfx_item_slider_rect, clampf(item_vol / 1.5f, 0.0f, 1.0f),
+                    item_muted ? color_f(0.55f, 0.32f, 0.32f) : color_f(0.96f, 0.72f, 0.24f));
+
+        // Ряд кнопок 1: Прослушать / Вкл-Выкл.
+        const int half_w = (rw - 30) / 2;
+        make_button(make_rect(rx + 12, ry + 204, half_w, 30), "Прослушать", color_f(0.22f, 0.74f, 0.97f),
+                    [this, sel_idx]() {
+                        if (!m_audio) return;
+                        if (m_muted) {
+                            m_toast_text = "Весь звук отключён — снимите Mute";
+                            m_toast_timer = 2.2f;
+                        } else if (m_audio->get_sfx_item_volume(sel_idx) <= 0.001f) {
+                            m_toast_text = "Громкость этого эффекта 0%";
+                            m_toast_timer = 2.0f;
+                        } else if (!m_audio->preview_sfx(sel_idx)) {
+                            m_toast_text = "Не удалось воспроизвести эффект";
+                            m_toast_timer = 2.0f;
+                        }
+                    }, m_font_11);
+        const std::string item_mute_lbl = item_muted ? "Выключен (Включить)" : "Включён (Выключить)";
+        make_button(make_rect(rx + 18 + half_w, ry + 204, rw - 30 - half_w, 30), item_mute_lbl,
+                    item_muted ? color_f(0.94f, 0.30f, 0.30f) : color_f(0.28f, 0.84f, 0.50f),
+                    [this, sel_idx, item_muted]() {
+                        if (m_audio) m_audio->set_sfx_item_muted(sel_idx, !item_muted);
+                    }, m_font_11);
+
+        // Ряд кнопок 2: Заменить WAV / Сбросить.
+        const int rep_w = rw - 156;
+        make_button(make_rect(rx + 12, ry + 240, rep_w, 30), "Заменить WAV…", color_f(0.32f, 0.68f, 0.96f),
+                    [this, sel_idx]() {
+                        if (!m_audio) return;
+#ifdef _WIN32
+                        if (m_audio->choose_sfx_replacement(sel_idx)) {
+                            m_toast_text = "Звук эффекта заменён и сохранён";
+                            m_toast_timer = 2.6f;
+                        }
+#else
+                        (void)sel_idx;
+                        m_toast_text = "Выбор файла доступен в Windows-сборке";
+                        m_toast_timer = 2.6f;
+#endif
+                    }, m_font_11);
+        make_button(make_rect(rx + 18 + rep_w, ry + 240, 126, 30), "Сбросить", color_f(0.78f, 0.38f, 0.30f),
+                    [this, sel_idx]() {
+                        if (m_audio) {
+                            m_audio->reset_sfx_item(sel_idx);
+                            m_toast_text = "Эффект возвращён к настройкам по умолчанию";
+                            m_toast_timer = 2.2f;
+                        }
+                    }, m_font_11);
+        (void)bh;
     } else if (m_settings_tab == 2) {
         struct KbRow { std::string act; std::string lbl; irr::EKEY_CODE* ptr; };
         const auto& defs = action_defs();
@@ -7587,6 +7847,9 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
                 const int next_idx = clamp_i(m_model_setting_index + (m.Wheel < 0.0f ? 1 : -1), 0, count - 1);
                 if (next_idx != m_model_setting_index) m_model_animation_actions_scroll_row = 0;
                 m_model_setting_index = next_idx;
+            } else if (m_modal == HudModal::Settings && m_settings_tab == 1 && pt_in_rect(m_mouse_x, m_mouse_y, m_sfx_list_rect)) {
+                const int max_scroll = std::max(0, m_sfx_filtered_count - 10);
+                m_sfx_scroll_row = clamp_i(m_sfx_scroll_row + (m.Wheel < 0.0f ? 2 : -2), 0, max_scroll);
             } else if (m_modal == HudModal::Settings && m_settings_tab == 6 && pt_in_rect(m_mouse_x, m_mouse_y, m_admin_sound_list_rect)) {
                 m_admin_sound_scroll_row = std::max(0, m_admin_sound_scroll_row + (m.Wheel < 0.0f ? 1 : -1));
                 m_admin_sound_index = clamp_i(m_admin_sound_scroll_row, 0, 61);
@@ -7694,6 +7957,10 @@ void GameHUD::handle_mouse_move(int x, int y) {
         } else if (m_dragging_sfx_slider && m_sfx_slider_rect.getWidth() > 0) {
             m_sfx_vol = clampf(static_cast<float>(x - m_sfx_slider_rect.UpperLeftCorner.X) / static_cast<float>(m_sfx_slider_rect.getWidth()), 0.0f, 1.0f);
             if (m_audio) m_audio->set_sfx_volume(m_sfx_vol);
+        } else if (m_dragging_sfx_item_slider && m_sfx_item_slider_rect.getWidth() > 0) {
+            const float f = clampf(static_cast<float>(x - m_sfx_item_slider_rect.UpperLeftCorner.X) / static_cast<float>(m_sfx_item_slider_rect.getWidth()), 0.0f, 1.0f);
+            const float v = std::round((f * 1.5f) * 20.0f) / 20.0f; // шаг 5%
+            if (m_audio) m_audio->set_sfx_item_volume(m_sfx_selected_index, v, false);
         } else if (m_dragging_xp_slider && m_xp_slider_rect.getWidth() > 0) {
             const float f = clampf(static_cast<float>(x - m_xp_slider_rect.UpperLeftCorner.X) /
                                    static_cast<float>(m_xp_slider_rect.getWidth()), 0.0f, 1.0f);
@@ -7763,6 +8030,11 @@ bool GameHUD::handle_mouse_press(int x, int y, bool is_rmb) {
             }
             if (m_settings_tab == 1 && pt_in_rect(x, y, m_sfx_slider_rect)) {
                 m_dragging_sfx_slider = true;
+                handle_mouse_move(x, y);
+                return true;
+            }
+            if (m_settings_tab == 1 && pt_in_rect(x, y, m_sfx_item_slider_rect)) {
+                m_dragging_sfx_item_slider = true;
                 handle_mouse_move(x, y);
                 return true;
             }
@@ -7935,10 +8207,14 @@ bool GameHUD::handle_mouse_release(int x, int y, bool is_rmb) {
         }
         return true;
     }
+    if (m_dragging_music_slider || m_dragging_sfx_slider || m_dragging_sfx_item_slider) {
+        if (m_audio) m_audio->save_sound_settings();
+    }
     m_paperdoll_dragging = false;
     m_dragging_dist_slider = false;
     m_dragging_music_slider = false;
     m_dragging_sfx_slider = false;
+    m_dragging_sfx_item_slider = false;
 
     auto hit_action_slot = [&](int px, int py) -> int {
         if (!m_driver) return -1;

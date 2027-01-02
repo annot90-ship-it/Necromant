@@ -2,6 +2,8 @@
 #include "Common.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdio>
 #include <cstring>
 #include <cwchar>
 #include <fstream>
@@ -55,6 +57,114 @@ float sample_wave(SfxWave w, float p) {
             return std::sin(fp * TAU_F);
     }
 }
+const char* extract_file_name_utf8(const std::string& path) {
+    const size_t p1 = path.find_last_of("/\\");
+    return (p1 == std::string::npos) ? path.c_str() : path.c_str() + p1 + 1;
+}
+
+uint16_t read_u16_le(const uint8_t* p) {
+    return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
+}
+
+uint32_t read_u32_le(const uint8_t* p) {
+    return static_cast<uint32_t>(p[0]) |
+           (static_cast<uint32_t>(p[1]) << 8) |
+           (static_cast<uint32_t>(p[2]) << 16) |
+           (static_cast<uint32_t>(p[3]) << 24);
+}
+
+int32_t read_i24_le(const uint8_t* p) {
+    int32_t v = static_cast<int32_t>(p[0]) |
+                (static_cast<int32_t>(p[1]) << 8) |
+                (static_cast<int32_t>(p[2]) << 16);
+    if (v & 0x800000) v |= ~0xFFFFFF;
+    return v;
+}
+
+// Порядок строго соответствует enum AudioSystem::Sample (69 эффектов).
+// category: 0=бой и магия, 1=окружение, 2=движение, 3=рыбалка, 4=интерфейс и мир
+const AudioSystem::SfxMeta kSfxMeta[] = {
+    // Рыбалка и плот (7)
+    {"fish_cast",     "Заброс удочки",          "Свист лески при забросе поплавка в воду во время рыбалки.", 3},
+    {"fish_plop",     "Всплеск поплавка",       "Звук падения поплавка или брызги воды при соприкосновении с озером.", 3},
+    {"fish_bite",     "Поклёвка",               "Сигнал, когда рыба начинает клевать — пора нажимать подсечку.", 3},
+    {"fish_pull",     "Вытягивание рыбы",       "Звук катушки и натяжения лески при выуживании рыбы (довольно резкий).", 3},
+    {"fish_catch",    "Улов пойман",            "Короткая радостная мелодия, когда рыба успешно поймана.", 3},
+    {"fish_lost",     "Срыв рыбы",              "Звук обрыва или ухода рыбы, если не успели подсечь вовремя.", 3},
+    {"raft_loop",     "Плеск плота (фон)",      "Повторяющийся звук гребли и плеска воды, пока плот плывёт.", 3},
+
+    // Передвижение и маунты (11)
+    {"step_grass",    "Шаги по траве",          "Мягкий шорох шагов некроманта при ходьбе и беге по траве.", 2},
+    {"step_stone",    "Шаги по камню",          "Цокот шагов по каменной мостовой безопасной зоны и постройкам.", 2},
+    {"swim",          "Плавание",               "Гребки и всплески воды, когда персонаж плывёт в водоёме.", 2},
+    {"hoof",          "Шаг коня (копыта)",      "Удар копыт о землю при шаге верхом на лошади.", 2},
+    {"gallop",        "Галоп коня",             "Быстрый топот копыт при ускоренном беге (галопе) на маунте.", 2},
+    {"paw",           "Шаг льва (лапы)",        "Глухой звук мягких шагов крылатого льва по земле.", 2},
+    {"wing",          "Взмах крыльев",          "Шум перьев при взмахе крыльев верхового крылатого льва.", 2},
+    {"bone_wings",    "Костяные крылья",        "Шелест и щелчок при взмахе костяных крыльев нежити.", 2},
+    {"jump",          "Прыжок",                 "Короткий рывок воздуха, когда персонаж или маунт прыгает.", 2},
+    {"land",          "Приземление",            "Удар о землю после прыжка или падения с высоты.", 2},
+    {"lion_roar",     "Рёв крылатого льва",     "Громкий рык маунта при призыве или прыжке на льве.", 2},
+
+    // Окружение и портал (8)
+    {"amb_wind",      "Ветер (фон)",            "Непрерывный фоновый шум ветра на открытых локациях мира.", 1},
+    {"amb_shore",     "Шум берега (фон)",       "Мягкий фоновый прибой и плеск воды рядом с рекой и озером.", 1},
+    {"amb_birds",     "Птицы (фон)",            "Фоновое пение птиц днём. Содержит высокие частоты — можно приглушить.", 1},
+    {"amb_drone",     "Гул тёмных земель (фон)","Низкий мрачный фоновый гул за пределами безопасной зоны.", 1},
+    {"amb_sanctuary", "Атмосфера святилища",    "Спокойный фоновый звук внутри защищённой зоны поселения.", 1},
+    {"amb_portal",    "Гул портала (фон)",      "Мистическое вибрирующее звучание рядом с порталами.", 1},
+    {"amb_heartbeat", "Сердцебиение (фон)",     "Глухие удары сердца при критически низком здоровье героя.", 1},
+    {"portal_out",    "Выход из портала",       "Магический хлопок и эхо при телепортации в святилище или зону.", 1},
+
+    // Интерфейс и персонаж (19)
+    {"ui_click",      "Клик по кнопке",         "Короткий щелчок при нажатии кнопок и вкладок интерфейса.", 4},
+    {"ui_open",       "Открытие окна",          "Звук открытия инвентаря, карты, талантов или книги умений.", 4},
+    {"ui_close",      "Закрытие окна",          "Тихий звук закрытия любого игрового окна.", 4},
+    {"coins",         "Звон монет",             "Звон золота при продаже, покупке и получении награды (высокие частоты!).", 4},
+    {"loot",          "Подбор добычи",          "Сигнал при сборе трофеев и предметов с поверженных врагов.", 4},
+    {"equip",         "Надеть предмет",         "Звук надевания брони, оружия или аксессуара в слот персонажа.", 4},
+    {"unequip",       "Снять предмет",          "Звук снятия экипировки обратно в сумку.", 4},
+    {"drink",         "Зелье (питьё)",          "Звук использования лечебного или защитного эликсира.", 4},
+    {"scroll",        "Свиток",                 "Шорох пергамента и лёгкий звон при применении свитка.", 4},
+    {"discard",       "Выбросить предмет",      "Глухой звук при выбрасывании или удалении предмета из сумки.", 4},
+    {"anvil",         "Наковальня (улучшение)", "Удар молота по металлу при улучшении снаряжения у кузнеца.", 4},
+    {"level_up",      "Новый уровень",          "Торжественный аккорд при повышении уровня некроманта.", 4},
+    {"talent",        "Изучение таланта",       "Короткий мистический перезвон при прокачке таланта.", 4},
+    {"quest_accept",  "Принятие квеста",        "Сигнал, когда вы берёте новое задание у хранителя квестов.", 4},
+    {"quest_ready",   "Квест выполнен",         "Оповещение, когда все цели задания достигнуты и можно сдать.", 4},
+    {"quest_done",    "Награда за квест",       "Финальный аккорд после сдачи выполненного задания.", 4},
+    {"hurt",          "Получение урона",        "Короткий звук боли, когда враг попадает по некроманту.", 4},
+    {"death",         "Гибель персонажа",       "Мрачный звук смерти некроманта при падении здоровья до нуля.", 4},
+    {"mount_call",    "Призыв маунта",          "Свист и магический сигнал при посадке на коня или льва.", 4},
+
+    // Бой, заклинания и голоса врагов (24)
+    {"staff_hit",     "Удар посохом",           "Звук ближней атаки посохом некроманта по цели.", 0},
+    {"bolt_shot",     "Выстрел сгустком",       "Резкий запуск магического снаряда в бою.", 0},
+    {"minion_hit",    "Удар миньона",           "Звук атаки скелета-воина, танка или всадника в ближнем бою.", 0},
+    {"minion_magic",  "Магия миньона",          "Магический выстрел скелета-мага (довольно высокий тон).", 0},
+    {"enemy_hit",     "Попадание по врагу",     "Глухой удар при нанесении урона любому противнику.", 0},
+    {"swing",         "Замах врага",            "Короткий свист оружия или лапы врага во время атаки.", 0},
+    {"crit",          "Критическое попадание",  "Усиленный яркий звон при нанесении критического урона.", 0},
+    {"skull_cast",    "Запуск черепа",          "Заклинание выстрела синего черепа некроманта.", 0},
+    {"skull_impact",  "Удар черепа",            "Взрыв синего черепа при столкновении с противником.", 0},
+    {"bone_blast",    "Костяной взрыв",         "Основное ударное заклинание костяной волны некроманта.", 0},
+    {"curse",         "Проклятие слабости",     "Тёмный нисходящий звук наложения дебаффа на врагов.", 0},
+    {"corpse_boom",   "Взрыв трупа",            "Мощный хлопок при подрыве павшего врага заклинанием.", 0},
+    {"death_grip",    "Хватка смерти",          "Тяжёлый лязг и рывок при притягивании врага к себе.", 0},
+    {"blood_frenzy",  "Кровавое неистовство",   "Рёв ярости при усилении армии миньонов.", 0},
+    {"dark_heal",     "Тёмное исцеление",       "Мягкий восстанавливающий перелив при лечении себя и армии.", 0},
+    {"bone_shield",   "Костяной щит",           "Треск костяных пластин при активации защитного барьера.", 0},
+    {"summon",        "Призыв скелета",         "Мрачный звук появления миньона-скелета из-под земли.", 0},
+    {"voice_small",   "Голос: мелкий враг",     "Писк или вскрик мелких существ (кролик, лягушка, птица).", 0},
+    {"voice_wet",     "Голос: слизь/рыба",      "Влажное бульканье водных и болотных противников.", 0},
+    {"voice_grunt",   "Голос: воин/орк",        "Грубое рычание и клич гуманоидов, орков и гоблинов.", 0},
+    {"voice_beast",   "Голос: зверь/динозавр",  "Тяжёлый звериный рык крупных монстров и ящеров.", 0},
+    {"voice_demon",   "Голос: демон",           "Глубокий искажённый голос демонов и нежити-боссов.", 0},
+    {"body_fall",     "Падение тела",           "Глухой звук падения обычного поверженного противника.", 0},
+    {"boss_death",    "Гибель босса",           "Длинный мощный грохот при победе над боссом.", 0}
+};
+
+constexpr int kSfxMetaCount = static_cast<int>(sizeof(kSfxMeta) / sizeof(kSfxMeta[0]));
 } // namespace
 
 struct AudioSystem::PlatformState {
@@ -68,10 +178,130 @@ struct AudioSystem::PlatformState {
 #endif
 };
 
-AudioSystem::AudioSystem() = default;
+AudioSystem::AudioSystem() {
+    for (int i = 0; i < SampleCount; ++i) {
+        m_sfx_item_vol[i].store(1.0f);
+        m_sfx_item_muted[i].store(false);
+    }
+}
 
 AudioSystem::~AudioSystem() {
     shutdown();
+}
+
+int AudioSystem::get_sfx_count() {
+    static_assert(kSfxMetaCount == SampleCount, "kSfxMeta must match SampleCount");
+    return SampleCount;
+}
+
+const AudioSystem::SfxMeta& AudioSystem::get_sfx_meta(int index) {
+    const int safe = clampi(index, 0, SampleCount - 1);
+    return kSfxMeta[safe];
+}
+
+bool AudioSystem::load_wav_mono_pcm(const std::string& path, std::vector<int16_t>& out_pcm, int target_rate) {
+    out_pcm.clear();
+    if (path.empty() || target_rate <= 0) return false;
+#ifdef _WIN32
+    const std::wstring wpath = custom_sound_path_to_wide(path);
+    FILE* fp = _wfopen(wpath.c_str(), L"rb");
+#else
+    FILE* fp = std::fopen(path.c_str(), "rb");
+#endif
+    if (!fp) return false;
+    if (std::fseek(fp, 0, SEEK_END) != 0) {
+        std::fclose(fp);
+        return false;
+    }
+    const long fsize_long = std::ftell(fp);
+    if (fsize_long < 16 || fsize_long > 64L * 1024L * 1024L) {
+        std::fclose(fp);
+        return false;
+    }
+    std::fseek(fp, 0, SEEK_SET);
+    std::vector<uint8_t> data(static_cast<size_t>(fsize_long));
+    const size_t read_bytes = std::fread(data.data(), 1, data.size(), fp);
+    std::fclose(fp);
+    if (read_bytes != data.size()) return false;
+    if (std::memcmp(data.data(), "RIFF", 4) != 0 || std::memcmp(data.data() + 8, "WAVE", 4) != 0) return false;
+
+    uint16_t audio_fmt = 0;
+    uint16_t channels = 0;
+    uint32_t sample_rate = 0;
+    uint16_t bits_per_sample = 0;
+    const uint8_t* pcm_ptr = nullptr;
+    uint32_t pcm_size = 0;
+
+    size_t pos = 12;
+    while (pos + 8 <= data.size()) {
+        const uint8_t* ch = data.data() + pos;
+        const uint32_t ch_size = read_u32_le(ch + 4);
+        pos += 8;
+        if (pos + ch_size > data.size()) break;
+        if (std::memcmp(ch, "fmt ", 4) == 0 && ch_size >= 16) {
+            audio_fmt = read_u16_le(data.data() + pos);
+            channels = read_u16_le(data.data() + pos + 2);
+            sample_rate = read_u32_le(data.data() + pos + 4);
+            bits_per_sample = read_u16_le(data.data() + pos + 14);
+        } else if (std::memcmp(ch, "data", 4) == 0) {
+            pcm_ptr = data.data() + pos;
+            pcm_size = ch_size;
+        }
+        pos += ch_size + (ch_size & 1u);
+    }
+
+    if (!pcm_ptr || pcm_size == 0 || channels == 0 || sample_rate < 4000 || sample_rate > 192000) return false;
+    const bool is_pcm = (audio_fmt == 1);
+    const bool is_float = (audio_fmt == 3 && bits_per_sample == 32);
+    if (!is_pcm && !is_float) return false;
+    const int bytes_per_sample = static_cast<int>(bits_per_sample / 8);
+    if (bytes_per_sample != 1 && bytes_per_sample != 2 && bytes_per_sample != 3 && bytes_per_sample != 4) return false;
+
+    const size_t frame_bytes = static_cast<size_t>(channels) * static_cast<size_t>(bytes_per_sample);
+    if (frame_bytes == 0) return false;
+    const size_t src_frames = pcm_size / frame_bytes;
+    if (src_frames == 0) return false;
+
+    const size_t max_src_frames = static_cast<size_t>(sample_rate) * 60u; // не длиннее 60 сек
+    const size_t used_frames = std::min(src_frames, max_src_frames);
+    std::vector<float> mono(used_frames, 0.0f);
+    for (size_t f = 0; f < used_frames; ++f) {
+        float sum = 0.0f;
+        const uint8_t* frame = pcm_ptr + f * frame_bytes;
+        for (uint16_t c = 0; c < channels; ++c) {
+            const uint8_t* sp = frame + static_cast<size_t>(c) * static_cast<size_t>(bytes_per_sample);
+            float val = 0.0f;
+            if (is_float) {
+                std::memcpy(&val, sp, 4);
+                if (!std::isfinite(val)) val = 0.0f;
+            } else if (bytes_per_sample == 1) {
+                val = (static_cast<float>(sp[0]) - 128.0f) / 128.0f;
+            } else if (bytes_per_sample == 2) {
+                const int16_t s = static_cast<int16_t>(read_u16_le(sp));
+                val = static_cast<float>(s) / 32768.0f;
+            } else if (bytes_per_sample == 3) {
+                val = static_cast<float>(read_i24_le(sp)) / 8388608.0f;
+            } else {
+                const int32_t s = static_cast<int32_t>(read_u32_le(sp));
+                val = static_cast<float>(s) / 2147483648.0f;
+            }
+            sum += val;
+        }
+        mono[f] = clampf(sum / static_cast<float>(channels), -1.0f, 1.0f);
+    }
+
+    const double ratio = static_cast<double>(sample_rate) / static_cast<double>(target_rate);
+    const size_t dst_frames = std::max<size_t>(1, static_cast<size_t>(std::llround(static_cast<double>(used_frames) / ratio)));
+    out_pcm.resize(dst_frames);
+    for (size_t i = 0; i < dst_frames; ++i) {
+        const double src_pos = static_cast<double>(i) * ratio;
+        const size_t i0 = std::min(static_cast<size_t>(src_pos), used_frames - 1);
+        const size_t i1 = std::min(i0 + 1, used_frames - 1);
+        const float frac = static_cast<float>(src_pos - static_cast<double>(i0));
+        const float s = lerpf(mono[i0], mono[i1], frac);
+        out_pcm[i] = static_cast<int16_t>(clampf(s, -0.99f, 0.99f) * 32760.0f);
+    }
+    return true;
 }
 
 void AudioSystem::init() {
@@ -99,14 +329,8 @@ void AudioSystem::init() {
             }
         }
     }
-    const char* sample_names[SampleCount] = {"fish_cast", "fish_plop", "fish_bite", "fish_pull", "fish_catch", "fish_lost", "raft_loop",
-        "step_grass", "step_stone", "swim", "hoof", "gallop", "paw", "wing", "bone_wings", "jump", "land", "lion_roar",
-        "amb_wind", "amb_shore", "amb_birds", "amb_drone", "amb_sanctuary", "amb_portal", "amb_heartbeat", "portal_out",
-        "ui_click", "ui_open", "ui_close", "coins", "loot", "equip", "unequip", "drink", "scroll", "discard", "anvil",
-        "level_up", "talent", "quest_accept", "quest_ready", "quest_done", "hurt", "death", "mount_call",
-        "staff_hit", "bolt_shot", "minion_hit", "minion_magic", "enemy_hit", "swing", "crit", "skull_cast", "skull_impact", "bone_blast", "curse", "corpse_boom", "death_grip", "blood_frenzy", "dark_heal", "bone_shield", "summon", "voice_small", "voice_wet", "voice_grunt", "voice_beast", "voice_demon", "body_fall", "boss_death"};
     for (int i = 0; i < SampleCount; ++i) {
-        std::ifstream wav("assets/audio/sfx/" + std::string(sample_names[i]) + ".wav", std::ios::binary);
+        std::ifstream wav("assets/audio/sfx/" + std::string(kSfxMeta[i].id) + ".wav", std::ios::binary);
         char header[44] = {};
         if (!wav.read(header, sizeof(header)) || std::memcmp(header, "RIFF", 4) != 0) continue;
         uint32_t bytes = 0;
@@ -115,6 +339,7 @@ void AudioSystem::init() {
         m_samples[i].resize(bytes / 2);
         if (!wav.read(reinterpret_cast<char*>(m_samples[i].data()), static_cast<std::streamsize>(bytes / 2 * 2))) m_samples[i].clear();
     }
+    load_sound_settings();
     m_platform = new PlatformState();
 #ifdef _WIN32
     WAVEFORMATEX wfx{};
@@ -144,6 +369,7 @@ void AudioSystem::init() {
 }
 
 void AudioSystem::shutdown() {
+    save_sound_settings();
 #ifdef _WIN32
     mciSendStringW(L"stop necro_user_music", nullptr, 0, nullptr);
     mciSendStringW(L"close necro_user_music", nullptr, 0, nullptr);
@@ -256,6 +482,196 @@ void AudioSystem::set_sfx_volume(float v) {
 void AudioSystem::set_muted(bool muted) {
     m_muted.store(muted);
     apply_music_volume();
+    save_sound_settings();
+}
+
+void AudioSystem::set_soft_filter(bool enabled) {
+    m_soft_filter.store(enabled);
+    save_sound_settings();
+}
+
+float AudioSystem::get_sfx_item_volume(int index) const {
+    if (index < 0 || index >= SampleCount) return 1.0f;
+    return m_sfx_item_vol[index].load();
+}
+
+void AudioSystem::set_sfx_item_volume(int index, float v, bool save_now) {
+    if (index < 0 || index >= SampleCount) return;
+    m_sfx_item_vol[index].store(clampf(v, 0.0f, 1.5f));
+    if (save_now) save_sound_settings();
+}
+
+bool AudioSystem::is_sfx_item_muted(int index) const {
+    if (index < 0 || index >= SampleCount) return false;
+    return m_sfx_item_muted[index].load();
+}
+
+void AudioSystem::set_sfx_item_muted(int index, bool muted) {
+    if (index < 0 || index >= SampleCount) return;
+    m_sfx_item_muted[index].store(muted);
+    save_sound_settings();
+}
+
+std::string AudioSystem::get_sfx_replacement_path(int index) const {
+    if (index < 0 || index >= SampleCount) return {};
+    std::lock_guard<std::mutex> lock(m_sfx_mutex);
+    return m_sfx_custom_path[index];
+}
+
+std::string AudioSystem::get_sfx_replacement_name(int index) const {
+    const std::string p = get_sfx_replacement_path(index);
+    if (p.empty()) return {};
+    return extract_file_name_utf8(p);
+}
+
+bool AudioSystem::set_sfx_replacement(int index, const std::string& path) {
+    if (index < 0 || index >= SampleCount) return false;
+    if (path.empty()) {
+        {
+            std::lock_guard<std::mutex> lock(m_sfx_mutex);
+            m_custom_pcm[index].clear();
+            m_sfx_custom_path[index].clear();
+        }
+        save_sound_settings();
+        return true;
+    }
+    std::vector<int16_t> loaded;
+    if (!load_wav_mono_pcm(path, loaded, AUDIO_SAMPLE_RATE)) return false;
+    {
+        std::lock_guard<std::mutex> lock(m_sfx_mutex);
+        m_custom_pcm[index].swap(loaded);
+        m_sfx_custom_path[index] = path;
+        if (index == RaftLoop) m_raft_pos = 0;
+        if (index >= AmbWind && index < AmbWind + static_cast<int>(Ambient::Count)) {
+            m_amb_pos[index - AmbWind] = 0;
+        }
+    }
+    save_sound_settings();
+    return true;
+}
+
+bool AudioSystem::choose_sfx_replacement(int index) {
+    if (index < 0 || index >= SampleCount) return false;
+#ifdef _WIN32
+    wchar_t file_name[MAX_PATH * 2] = {};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = GetForegroundWindow();
+    ofn.lpstrFilter = L"Звуковые файлы WAV (*.wav)\0*.wav\0Все файлы (*.*)\0*.*\0";
+    ofn.lpstrFile = file_name;
+    ofn.nMaxFile = static_cast<DWORD>(sizeof(file_name) / sizeof(file_name[0]));
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn)) return false;
+    char path_buf[MAX_PATH * 6] = {};
+    WideCharToMultiByte(CP_UTF8, 0, file_name, -1, path_buf, static_cast<int>(sizeof(path_buf)), nullptr, nullptr);
+    return set_sfx_replacement(index, path_buf);
+#else
+    return false;
+#endif
+}
+
+void AudioSystem::reset_sfx_item(int index) {
+    if (index < 0 || index >= SampleCount) return;
+    {
+        std::lock_guard<std::mutex> lock(m_sfx_mutex);
+        m_custom_pcm[index].clear();
+        m_sfx_custom_path[index].clear();
+        m_sfx_item_vol[index].store(1.0f);
+        m_sfx_item_muted[index].store(false);
+        if (index == RaftLoop) m_raft_pos = 0;
+        if (index >= AmbWind && index < AmbWind + static_cast<int>(Ambient::Count)) {
+            m_amb_pos[index - AmbWind] = 0;
+        }
+    }
+    save_sound_settings();
+}
+
+void AudioSystem::reset_all_sfx_items() {
+    {
+        std::lock_guard<std::mutex> lock(m_sfx_mutex);
+        for (int i = 0; i < SampleCount; ++i) {
+            m_sfx_item_vol[i].store(1.0f);
+            m_sfx_item_muted[i].store(false);
+        }
+    }
+    save_sound_settings();
+}
+
+bool AudioSystem::preview_sfx(int index) {
+    if (index < 0 || index >= SampleCount) return false;
+    if (m_muted.load()) return false;
+    const float vol = m_sfx_item_vol[index].load();
+    if (vol <= 0.001f) return false;
+    play_sample(static_cast<Sample>(index), 1.0f, 1.0f, true);
+    return true;
+}
+
+void AudioSystem::load_sound_settings(const std::string& filename) {
+    std::ifstream in(filename);
+    if (!in) return;
+    std::string key;
+    while (in >> key) {
+        if (key == "music_vol") {
+            float v = 0.45f;
+            if (in >> v) m_music_volume.store(clampf(v, 0.0f, 1.0f));
+        } else if (key == "sfx_vol") {
+            float v = 0.70f;
+            if (in >> v) m_sfx_volume.store(clampf(v, 0.0f, 1.0f));
+        } else if (key == "muted") {
+            int m = 0;
+            if (in >> m) m_muted.store(m != 0);
+        } else if (key == "soft_filter") {
+            int sf = 1;
+            if (in >> sf) m_soft_filter.store(sf != 0);
+        } else if (key == "sfx") {
+            std::string id, path;
+            float vol = 1.0f;
+            int muted = 0;
+            if (in >> std::quoted(id) >> vol >> muted >> std::quoted(path)) {
+                int found = -1;
+                for (int i = 0; i < SampleCount; ++i) {
+                    if (id == kSfxMeta[i].id) { found = i; break; }
+                }
+                if (found >= 0) {
+                    m_sfx_item_vol[found].store(clampf(vol, 0.0f, 1.5f));
+                    m_sfx_item_muted[found].store(muted != 0);
+                    if (!path.empty()) {
+                        std::vector<int16_t> loaded;
+                        if (load_wav_mono_pcm(path, loaded, AUDIO_SAMPLE_RATE)) {
+                            std::lock_guard<std::mutex> lock(m_sfx_mutex);
+                            m_custom_pcm[found].swap(loaded);
+                            m_sfx_custom_path[found] = path;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    apply_music_volume();
+}
+
+void AudioSystem::save_sound_settings(const std::string& filename) const {
+    std::ofstream out(filename, std::ios::trunc);
+    if (!out) return;
+    out << "music_vol " << m_music_volume.load() << '\n';
+    out << "sfx_vol " << m_sfx_volume.load() << '\n';
+    out << "muted " << (m_muted.load() ? 1 : 0) << '\n';
+    out << "soft_filter " << (m_soft_filter.load() ? 1 : 0) << '\n';
+    std::lock_guard<std::mutex> lock(m_sfx_mutex);
+    for (int i = 0; i < SampleCount; ++i) {
+        const float vol = m_sfx_item_vol[i].load();
+        const bool muted = m_sfx_item_muted[i].load();
+        const std::string& path = m_sfx_custom_path[i];
+        if (std::fabs(vol - 1.0f) > 0.001f || muted || !path.empty()) {
+            out << "sfx " << std::quoted(kSfxMeta[i].id) << ' ' << vol << ' '
+                << (muted ? 1 : 0) << ' ' << std::quoted(path) << '\n';
+        }
+    }
+}
+
+const std::vector<int16_t>& AudioSystem::active_pcm(int id) const {
+    if (!m_custom_pcm[id].empty()) return m_custom_pcm[id];
+    return m_samples[id];
 }
 
 void AudioSystem::apply_music_volume() {
@@ -444,16 +860,27 @@ void AudioSystem::play_loot() { play_sample(Loot); }
 
 void AudioSystem::play_level_up() { play_sample(LevelUp); }
 
-void AudioSystem::play_sample(Sample id, float gain, float rate) {
+void AudioSystem::play_sample(Sample id, float gain, float rate, bool is_preview) {
+    if (id < 0 || id >= SampleCount) return;
+    if (!is_preview && m_sfx_item_muted[id].load()) return;
+    const float item_vol = m_sfx_item_vol[id].load();
+    if (item_vol <= 0.001f) return;
     std::lock_guard<std::mutex> lock(m_sfx_mutex);
-    if (m_samples[id].empty()) return;
-    int same = 0;
-    for (const SampleVoice& v : m_sample_voices) {
-        if (v.id != id) continue;
-        if (v.pos < 1100.0f || ++same >= 3) return;   // тот же звук только что начался или их уже три
+    if (active_pcm(id).empty()) return;
+    if (is_preview) {
+        // При прослушивании заменяем предыдущее превью этого же эффекта.
+        for (size_t i = m_sample_voices.size(); i-- > 0;) {
+            if (m_sample_voices[i].is_preview) m_sample_voices.erase(m_sample_voices.begin() + static_cast<ptrdiff_t>(i));
+        }
+    } else {
+        int same = 0;
+        for (const SampleVoice& v : m_sample_voices) {
+            if (v.id != id) continue;
+            if (v.pos < 1100.0f || ++same >= 3) return;   // тот же звук только что начался или их уже три
+        }
     }
     if (m_sample_voices.size() >= 24) m_sample_voices.erase(m_sample_voices.begin());
-    m_sample_voices.push_back({id, 0.0f, gain, rate});
+    m_sample_voices.push_back({id, 0.0f, gain, rate, is_preview});
 }
 
 float AudioSystem::random01() {
@@ -555,35 +982,59 @@ void AudioSystem::synthesize_frames(int16_t* stereo_pcm, int num_frames) {
         out_r = std::tanh(out_r * 1.15f) * 0.85f * s_vol;
         for (size_t j = m_sample_voices.size(); j-- > 0;) {
             SampleVoice& voice = m_sample_voices[j];
-            const std::vector<int16_t>& pcm = m_samples[voice.id];
+            const std::vector<int16_t>& pcm = active_pcm(voice.id);
             const size_t at = static_cast<size_t>(voice.pos);
-            if (at >= pcm.size()) {
-                m_sample_voices.erase(m_sample_voices.begin() + j);
+            // Для очень длинных фоновых слоёв ограничиваем предпрослушивание ~4 секундами.
+            const size_t max_pos = voice.is_preview ? std::min<size_t>(pcm.size(), AUDIO_SAMPLE_RATE * 4) : pcm.size();
+            if (at >= max_pos) {
+                m_sample_voices.erase(m_sample_voices.begin() + static_cast<ptrdiff_t>(j));
                 continue;
             }
-            const float val = static_cast<float>(pcm[at]) * s_vol * voice.gain / 32768.0f;
+            const float item_vol = (!voice.is_preview && m_sfx_item_muted[voice.id].load()) ? 0.0f : m_sfx_item_vol[voice.id].load();
+            float env = 1.0f;
+            if (voice.is_preview && max_pos > AUDIO_SAMPLE_RATE && at > max_pos - AUDIO_SAMPLE_RATE / 2) {
+                env = clampf(static_cast<float>(max_pos - at) / static_cast<float>(AUDIO_SAMPLE_RATE / 2), 0.0f, 1.0f);
+            }
+            const float val = static_cast<float>(pcm[at]) * s_vol * voice.gain * item_vol * env / 32768.0f;
             voice.pos += voice.rate;
             out_l += val;
             out_r += val;
         }
         const bool raft = m_raft_moving.load() && m_custom_sounds.count("raft.move") == 0;
         m_raft_fade = clampf(m_raft_fade + (raft ? f_step / 0.6f : -f_step / 0.9f), 0.0f, 1.0f);
-        if (m_raft_fade > 0.0f && !m_samples[RaftLoop].empty()) {
-            const float val = static_cast<float>(m_samples[RaftLoop][m_raft_pos]) * s_vol * m_raft_fade / 32768.0f;
+        const std::vector<int16_t>& raft_pcm = active_pcm(RaftLoop);
+        if (m_raft_fade > 0.0f && !raft_pcm.empty()) {
+            const float raft_vol = m_sfx_item_muted[RaftLoop].load() ? 0.0f : m_sfx_item_vol[RaftLoop].load();
+            const size_t rpos = m_raft_pos % raft_pcm.size();
+            const float val = static_cast<float>(raft_pcm[rpos]) * s_vol * m_raft_fade * raft_vol / 32768.0f;
             out_l += val;
             out_r += val;
-            m_raft_pos = (m_raft_pos + 1) % m_samples[RaftLoop].size();
+            m_raft_pos = (rpos + 1) % raft_pcm.size();
         }
         for (int a = 0; a < static_cast<int>(Ambient::Count); ++a) {
-            const std::vector<int16_t>& pcm = m_samples[AmbWind + a];
+            const int sid = AmbWind + a;
+            const std::vector<int16_t>& pcm = active_pcm(sid);
             const float goal = m_amb_target[a].load();
             const float step = f_step / (a == static_cast<int>(Ambient::Portal) ? 0.4f : 2.5f);  // плавные переходы
             m_amb_level[a] += clampf(goal - m_amb_level[a], -step, step);
             if (m_amb_level[a] <= 0.0f || pcm.empty()) continue;
-            const float val = static_cast<float>(pcm[m_amb_pos[a]]) * s_vol * m_amb_level[a] / 32768.0f;
+            const float amb_vol = m_sfx_item_muted[sid].load() ? 0.0f : m_sfx_item_vol[sid].load();
+            const size_t apos = m_amb_pos[a] % pcm.size();
+            const float val = static_cast<float>(pcm[apos]) * s_vol * m_amb_level[a] * amb_vol / 32768.0f;
             out_l += val;
             out_r += val;
-            m_amb_pos[a] = (m_amb_pos[a] + 1) % pcm.size();
+            m_amb_pos[a] = (apos + 1) % pcm.size();
+        }
+        // Мягкий двухступенчатый фильтр нижних частот (~3.4 кГц при 22050 Гц) только для эффектов и фона:
+        // убирает резкий писк и головную боль от высоких частот, не затрагивая музыку.
+        if (m_soft_filter.load()) {
+            constexpr float kAlpha = 0.620f;
+            m_sfx_lp1_l += kAlpha * (out_l - m_sfx_lp1_l);
+            m_sfx_lp2_l += kAlpha * (m_sfx_lp1_l - m_sfx_lp2_l);
+            m_sfx_lp1_r += kAlpha * (out_r - m_sfx_lp1_r);
+            m_sfx_lp2_r += kAlpha * (m_sfx_lp1_r - m_sfx_lp2_r);
+            out_l = m_sfx_lp2_l;
+            out_r = m_sfx_lp2_r;
         }
         if (m_music_started.load() && !m_user_music.load() && m_music_pcm.size() >= 2) {
             m_music_fade = std::min(1.0f, m_music_fade + f_step / 4.0f);  // плавное начало 4 с
