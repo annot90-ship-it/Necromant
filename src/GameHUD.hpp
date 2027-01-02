@@ -144,6 +144,14 @@ private:
     std::unordered_map<std::string, bool> m_deleted;
     std::unordered_map<std::string, float> m_alpha;
     bool m_block_tooltip = false;
+    std::unordered_map<std::string, irr::u32> m_text_color;
+    std::unordered_map<std::string, std::string> m_text_name, m_default_label;
+    std::string m_text_block, m_text_buffer;
+    bool m_text_editing = false;
+    static bool can_rename(const std::string& id);
+    std::string label_text(const std::string& original);
+    void commit_caption();
+    void type_caption(const irr::SEvent& event);
     bool is_off(const std::string& id) const;
     int m_nudge_step = 1;
     void nudge_selected(int dx, int dy);

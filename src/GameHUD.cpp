@@ -1751,7 +1751,7 @@ void GameHUD::draw_title_banner(const irr::core::recti& win, const std::string& 
         draw_panel(r, color_f(0.12f, 0.18f, 0.36f), color_f(0.72f, 0.74f, 0.80f), 2);
     }
     if (split) begin_block("inv.title");
-    draw_text(m_font_18, title, r, color_f(0.94f, 0.89f, 0.77f), true, true);
+    draw_text(m_font_18, split ? label_text(title) : title, r, color_f(0.94f, 0.89f, 0.77f), true, true);
 }
 
 void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::video::SColor border, int border_w, bool keep_colors) {
@@ -1908,6 +1908,14 @@ void GameHUD::draw_text(irr::gui::IGUIFont* font, const std::string& utf8, const
     const irr::core::stringw w = to_irr_wstr(utf8);
     m_canvas.note(r);
     if (m_canvas.hidden) return;
+    if (m_canvas.active) {
+        const auto own_color = m_text_color.find(m_block_id);
+        if (own_color != m_text_color.end()) {
+            const irr::u32 a = col.getAlpha();
+            col = irr::video::SColor(own_color->second);
+            col.setAlpha(a);
+        }
+    }
     const float own_alpha = m_canvas.active ? m_canvas.layer : 1.0f;
     if (own_alpha < 0.999f) {
         col.setAlpha(static_cast<irr::u32>(col.getAlpha() * own_alpha));
@@ -2333,11 +2341,13 @@ void GameHUD::render_layout_editor(int sw, int sh) {
         }
     }
 
-    const int w = 760, x = (sw - w) / 2, y = m_editor_bar_bottom ? sh - 145 : 4;
-    const irr::core::recti bar(x, y, x + w, y + 141);
+    const int w = 760, x = (sw - w) / 2, y = m_editor_bar_bottom ? sh - 174 : 4;
+    const irr::core::recti bar(x, y, x + w, y + 170);
     draw_panel(bar, color_f(0.05f, 0.07f, 0.12f, 0.98f), color_f(0.76f, 0.60f, 0.24f), 2);
     m_blocking_rects.push_back(bar);
-    const std::string hint = m_selected_block.empty()
+    const std::string hint = m_text_editing
+        ? "Печатайте новую надпись: " + m_text_buffer + "_   (Enter - готово, Esc - отмена)"
+        : m_selected_block.empty()
         ? std::string("Тяните рамку мышью, за квадрат в углу меняйте размер. Esc - выход.")
         : "Выбрано: " + label_of(m_selected_block);
     draw_text(m_font_11, hint, make_rect(x, y + 5, w, 18), color_f(0.92f, 0.94f, 0.98f), true, true);
@@ -2368,6 +2378,8 @@ void GameHUD::render_layout_editor(int sw, int sh) {
         m_layout.erase(m_selected_block);
         m_hidden.erase(m_selected_block);
         m_alpha.erase(m_selected_block);
+        m_text_color.erase(m_selected_block);
+        m_text_name.erase(m_selected_block);
         save_layout_settings();
     }, m_font_11, !has);
     make_button(make_rect(x + 386, y + 53, 170, 24), "Сбросить всё", color_f(0.90f, 0.35f, 0.30f), [this]() {
@@ -2385,6 +2397,14 @@ void GameHUD::render_layout_editor(int sw, int sh) {
         }
         for (auto it = m_alpha.begin(); it != m_alpha.end();) {
             if (editable_now(it->first)) it = m_alpha.erase(it);
+            else ++it;
+        }
+        for (auto it = m_text_color.begin(); it != m_text_color.end();) {
+            if (editable_now(it->first)) it = m_text_color.erase(it);
+            else ++it;
+        }
+        for (auto it = m_text_name.begin(); it != m_text_name.end();) {
+            if (editable_now(it->first)) it = m_text_name.erase(it);
             else ++it;
         }
         m_bg_opacity = m_button_opacity = 1.0f;
@@ -2424,6 +2444,35 @@ void GameHUD::render_layout_editor(int sw, int sh) {
     };
     make_button(make_rect(x + 490, y + 111, 30, 24), "-", blue, [fade_element]() { fade_element(-0.1f); }, m_font_14, !has);
     make_button(make_rect(x + 524, y + 111, 30, 24), "+", blue, [fade_element]() { fade_element(0.1f); }, m_font_14, !has);
+    draw_text(m_font_11, "Цвет:", make_rect(x + 16, y + 140, 44, 24), color_f(0.92f, 0.94f, 0.98f), false, true);
+    static const irr::u32 palette[10] = {0xFFFFFFFF, 0xFFF4E3B0, 0xFFFCD34D, 0xFF4ADE80, 0xFF2DD4BF,
+                                         0xFF60A5FA, 0xFFC084FC, 0xFFF87171, 0xFF9CA3AF, 0xFF101014};
+    for (int i = 0; i < 10; ++i) {
+        const irr::core::recti swatch = make_rect(x + 60 + i * 28, y + 140, 24, 24);
+        const irr::u32 value = palette[i];
+        const bool current = has && m_text_color.count(m_selected_block) && m_text_color.at(m_selected_block) == value;
+        draw_panel(swatch, irr::video::SColor(value), current ? color_f(0.99f, 0.86f, 0.30f) : color_f(0.40f, 0.48f, 0.60f),
+                   current ? 3 : 1, true);
+        m_click_zones.push_back(ClickZone{swatch, [this, value]() {
+            if (m_selected_block.empty()) return;
+            m_text_color[m_selected_block] = value;
+            save_layout_settings();
+        }, nullptr, nullptr});
+    }
+    make_button(make_rect(x + 344, y + 140, 70, 24), "Обычный", blue, [this]() {
+        m_text_color.erase(m_selected_block);
+        save_layout_settings();
+    }, m_font_11, !has || !m_text_color.count(m_selected_block));
+    make_button(make_rect(x + 420, y + 140, 150, 24), "Изменить надпись", blue, [this]() {
+        m_text_block = m_selected_block;
+        const auto own = m_text_name.find(m_text_block);
+        m_text_buffer = own != m_text_name.end() ? own->second : m_default_label[m_text_block];
+        m_text_editing = true;
+    }, m_font_11, !has || !can_rename(m_selected_block));
+    make_button(make_rect(x + 580, y + 140, 164, 24), "Вернуть надпись", blue, [this]() {
+        m_text_name.erase(m_selected_block);
+        save_layout_settings();
+    }, m_font_11, !has || !m_text_name.count(m_selected_block));
     make_button(make_rect(x + 580, y + 26, 164, 109), "Готово", color_f(0.24f, 0.80f, 0.50f), [this]() {
         m_layout_edit = false;
         save_layout_settings();
@@ -2431,6 +2480,7 @@ void GameHUD::render_layout_editor(int sw, int sh) {
 }
 
 void GameHUD::press_layout_editor(int x, int y) {
+    commit_caption(); // a click finishes typing
     // The toolbar is on top of everything.
     for (auto it = m_click_zones.rbegin(); it != m_click_zones.rend(); ++it) {
         if (pt_in_rect(x, y, it->rect)) {
@@ -2546,6 +2596,8 @@ void GameHUD::import_ui_setup() {
     m_hidden.clear();
     m_deleted.clear();
     m_alpha.clear();
+    m_text_color.clear();
+    m_text_name.clear();
     m_theme_files.clear();
     m_bg_opacity = m_button_opacity = 1.0f;
     load_theme_settings(); // also reads the layout
@@ -2553,6 +2605,58 @@ void GameHUD::import_ui_setup() {
     for (const auto& id : ids) invalidate_theme_texture(id);
     m_toast_text = ok ? "Расстановка загружена из ui_export" : "Расстановка загружена не полностью";
     m_toast_timer = 3.2f;
+}
+
+bool GameHUD::can_rename(const std::string& id) {
+    return id == "inv.title" || id == "inv.bag_title" || id == "inv.hint" || id == "inv.autoloot" ||
+           id == "inv.collect" || id == "inv.shop" || id.rfind("inv.eq.", 0) == 0;
+}
+
+std::string GameHUD::label_text(const std::string& original) {
+    m_default_label[m_block_id] = original;
+    if (m_layout_edit && m_text_editing && m_text_block == m_block_id) return m_text_buffer + "_";
+    const auto own = m_text_name.find(m_block_id);
+    return own == m_text_name.end() ? original : own->second;
+}
+
+void GameHUD::commit_caption() {
+    if (!m_text_editing) return;
+    m_text_editing = false;
+    const auto def = m_default_label.find(m_text_block);
+    if (m_text_buffer.empty() || (def != m_default_label.end() && def->second == m_text_buffer)) m_text_name.erase(m_text_block);
+    else m_text_name[m_text_block] = m_text_buffer;
+    save_layout_settings();
+}
+
+void GameHUD::type_caption(const irr::SEvent& event) {
+    const irr::EKEY_CODE kc = event.KeyInput.Key;
+    if (kc == irr::KEY_ESCAPE) { m_text_editing = false; return; }
+    if (kc == irr::KEY_RETURN) { commit_caption(); return; }
+    if (kc == irr::KEY_BACK) {
+        // Remove one whole UTF-8 character.
+        while (!m_text_buffer.empty()) {
+            const unsigned char last = static_cast<unsigned char>(m_text_buffer.back());
+            m_text_buffer.pop_back();
+            if ((last & 0xC0) != 0x80) break;
+        }
+        return;
+    }
+    if (m_text_buffer.size() > 80) return;
+#ifdef _WIN32
+    // Ask Windows for the character, so the Russian layout works.
+    BYTE state[256] = {};
+    if (!GetKeyboardState(state)) return;
+    wchar_t typed[8] = {};
+    const int count = ToUnicodeEx(static_cast<UINT>(kc), MapVirtualKeyW(static_cast<UINT>(kc), 0), state, typed, 8, 0,
+                                  GetKeyboardLayout(0));
+    if (count != 1 || typed[0] < 32 || typed[0] == 127) return;
+    char utf8[8] = {};
+    const int bytes = WideCharToMultiByte(CP_UTF8, 0, typed, 1, utf8, 8, nullptr, nullptr);
+    m_text_buffer.append(utf8, static_cast<size_t>(std::max(0, bytes)));
+#else
+    const wchar_t ch = event.KeyInput.Char;
+    if (ch >= 32 && ch < 127) m_text_buffer.push_back(static_cast<char>(ch));
+#endif
 }
 
 void GameHUD::load_layout_settings() {
@@ -2569,6 +2673,13 @@ void GameHUD::load_layout_settings() {
         } else if (key == "deleted") {
             std::string id;
             if (in >> id && id != "inv.window" && id != "inv.close") m_deleted[id] = true;
+        } else if (key == "color") {
+            std::string id;
+            irr::u32 value = 0;
+            if (in >> id >> value) m_text_color[id] = value;
+        } else if (key == "text") {
+            std::string id, value;
+            if (in >> id >> std::quoted(value) && can_rename(id)) m_text_name[id] = value;
         } else if (key == "alpha") {
             std::string id;
             float a = 1.0f;
@@ -2591,6 +2702,8 @@ void GameHUD::save_layout_settings() const {
     out << "opacity " << m_bg_opacity << " " << m_button_opacity << "\n";
     for (const auto& e : m_hidden) out << "hidden " << e.first << "\n";
     for (const auto& e : m_deleted) out << "deleted " << e.first << "\n";
+    for (const auto& e : m_text_color) out << "color " << e.first << " " << e.second << "\n";
+    for (const auto& e : m_text_name) out << "text " << e.first << " " << std::quoted(e.second) << "\n";
     for (const auto& e : m_alpha) out << "alpha " << e.first << " " << e.second << "\n";
     for (const auto& e : m_layout) out << "block " << e.first << " " << e.second.dx << " " << e.second.dy << " " << e.second.sx << " " << e.second.sy << "\n";
 }
@@ -4237,7 +4350,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
             draw_icon(get_item_icon(slot_id, color_f(0.32f, 0.36f, 0.44f)), make_rect(sx + 6, sy + 6, 40, 40),
                       irr::video::SColor(95, 130, 140, 160));
         }
-        draw_text(m_font_11, LootSystem::get_slot_label(slot_id), make_rect(sx - 6, sy + 53, 64, 14),
+        draw_text(m_font_11, label_text(LootSystem::get_slot_label(slot_id)), make_rect(sx - 6, sy + 53, 64, 14),
                   (it != eq.end() && it->second.valid) ? color_f(0.84f, 0.80f, 0.66f) : color_f(0.55f, 0.60f, 0.68f), true, true);
     };
 
@@ -4300,7 +4413,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     for (const auto& it : inv) if (it.valid) ++used_count;
 
     begin_block("inv.bag_title");
-    draw_text(m_font_14, "Рюкзак · Дополнительные сумки (8 яч.)", make_rect(rp_x + 12, rp_y + 8, 360, 20), color_f(0.95f, 0.80f, 0.42f));
+    draw_text(m_font_14, label_text("Рюкзак · Дополнительные сумки (8 яч.)"), make_rect(rp_x + 12, rp_y + 8, 360, 20), color_f(0.95f, 0.80f, 0.42f));
     begin_block("inv.capacity");
     char cap_b[48];
     snprintf(cap_b, sizeof(cap_b), "Занято: %d / %zu яч.", used_count, inv.size());
@@ -4335,17 +4448,17 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     begin_block("inv.hint");
     // Bags toolbar
     const int tb_y = rp_y + 100;
-    draw_text(m_font_11, "Сумки (ПКМ — надеть / использовать)", make_rect(rp_x + 12, tb_y + 4, 290, 20), color_f(0.90f, 0.84f, 0.64f));
+    draw_text(m_font_11, label_text("Сумки (ПКМ — надеть / использовать)"), make_rect(rp_x + 12, tb_y + 4, 290, 20), color_f(0.90f, 0.84f, 0.64f));
     begin_block("inv.autoloot");
-    const std::string al_txt = std::string(m_world->is_auto_loot() ? "[V] " : "[ ] ") + "Автолут";
+    const std::string al_txt = std::string(m_world->is_auto_loot() ? "[V] " : "[ ] ") + label_text("Автолут");
     make_button(make_rect(rp_x + 310, tb_y, 92, 26), al_txt,
                 m_world->is_auto_loot() ? color_f(0.28f, 0.88f, 0.56f) : color_f(0.45f, 0.50f, 0.58f),
                 [this]() { m_world->set_auto_loot(!m_world->is_auto_loot()); });
     begin_block("inv.collect");
-    make_button(make_rect(rp_x + 408, tb_y, 88, 26), "Сбор [" + key_short(m_keybinds.loot_key) + "]", color_f(0.28f, 0.84f, 0.50f),
+    make_button(make_rect(rp_x + 408, tb_y, 88, 26), label_text("Сбор") + " [" + key_short(m_keybinds.loot_key) + "]", color_f(0.28f, 0.84f, 0.50f),
                 [this]() { m_world->collect_nearby_loot(); });
     begin_block("inv.shop");
-    make_button(make_rect(rp_x + 502, tb_y, 86, 26), "Лавка [" + key_short(m_keybinds.shop_win) + "]", color_f(0.98f, 0.78f, 0.24f),
+    make_button(make_rect(rp_x + 502, tb_y, 86, 26), label_text("Лавка") + " [" + key_short(m_keybinds.shop_win) + "]", color_f(0.98f, 0.78f, 0.24f),
                 [this]() { m_modal = HudModal::Shop; });
 
     begin_block("inv.grid");
@@ -7087,6 +7200,12 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
     if (event.EventType == irr::EET_KEY_INPUT_EVENT) {
         const irr::EKEY_CODE kc = event.KeyInput.Key;
         const bool down = event.KeyInput.PressedDown;
+        if (m_layout_edit && m_text_editing) {
+            // The keys are typed into the caption and must not move the hero.
+            if (kc < irr::KEY_KEY_CODES_COUNT) m_key_down[kc] = false;
+            if (down) type_caption(event);
+            return true;
+        }
         const bool was_down = (kc < irr::KEY_KEY_CODES_COUNT) ? m_key_down[kc] : false;
         if (kc < irr::KEY_KEY_CODES_COUNT) {
             m_key_down[kc] = down;
