@@ -3,6 +3,7 @@
 #include "AudioSystem.hpp"
 #include "Common.hpp"
 #include "GameWorld.hpp"
+#include "HudCanvas.hpp"
 
 #include <array>
 #include <functional>
@@ -65,7 +66,7 @@ public:
 
     const KeyBindings& get_keybinds() const { return m_keybinds; }
     const bool* get_key_down_state() const { return m_key_down.data(); }
-    bool is_ui_blocking_world() const { return !m_rebinding_action.empty(); }
+    bool is_ui_blocking_world() const { return !m_rebinding_action.empty() || m_layout_edit; }
     int get_fps_limit() const { return m_fps_limit; }
     void apply_display_mode(int width, int height, bool fullscreen, bool pick_resolution = false);
     // Оконный режим и разрешение (display_settings.ini).
@@ -110,6 +111,31 @@ private:
     std::unordered_map<std::string, irr::core::recti> m_skin_frames;
     // The window being drawn has its own picture: large section backgrounds are left out.
     bool m_own_window = false;
+
+    // Layout editor: every HUD block can be moved, stretched and faded.
+    struct BlockLayout { float dx = 0.0f, dy = 0.0f, sx = 1.0f, sy = 1.0f; };
+    HudCanvas m_canvas;
+    std::unordered_map<std::string, BlockLayout> m_layout;
+    std::unordered_map<std::string, irr::core::recti> m_block_bounds; // natural, from the last frame
+    std::string m_block_id;
+    size_t m_block_clicks = 0, m_block_blockers = 0;
+    int m_saved_mouse_x = 0, m_saved_mouse_y = 0;
+    bool m_layout_edit = false;
+    bool m_in_button = false;
+    float m_bg_opacity = 1.0f, m_button_opacity = 1.0f;
+    std::string m_edit_block;
+    bool m_edit_resize = false;
+    int m_edit_mouse_x = 0, m_edit_mouse_y = 0;
+    BlockLayout m_edit_start;
+    void begin_block(const std::string& id);
+    void end_block();
+    irr::core::recti placed_block(const std::string& id) const;
+    irr::core::position2di block_point(const std::string& id, int x, int y) const; // screen -> natural
+    void render_layout_editor(int sw, int sh);
+    void press_layout_editor(int x, int y);
+    void drag_layout_editor(int x, int y);
+    void load_layout_settings();
+    void save_layout_settings() const;
     irr::video::ITexture* get_theme_preview_texture(const std::string& id);
     void load_theme_settings();
     void save_theme_settings() const;

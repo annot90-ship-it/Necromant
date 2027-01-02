@@ -1432,6 +1432,11 @@ bool GameHUD::draw_hud_skin(const std::string& id, const irr::core::recti& r) {
     const irr::core::dimension2du size = tex->getOriginalSize();
     // Stretch so that the frame corners land exactly on the panel corners;
     // whatever sticks out of the frame is drawn outside the panel.
+    struct Fade {
+        float& opacity; float old;
+        ~Fade() { opacity = old; }
+    } fade{m_canvas.opacity, m_canvas.opacity};
+    if (m_canvas.active) m_canvas.opacity = m_bg_opacity;
     irr::core::recti area = r;
     const auto pad = [&area](int left, int top, int right, int bottom) {
         area.UpperLeftCorner.X -= left;
@@ -1454,7 +1459,7 @@ bool GameHUD::draw_hud_skin(const std::string& id, const irr::core::recti& r) {
         dest = irr::core::recti(left, top, left + static_cast<int>(std::lround(size.Width * sx)),
                                 top + static_cast<int>(std::lround(size.Height * sy)));
     }
-    m_driver->draw2DImage(tex, dest, irr::core::recti(0, 0, static_cast<int>(size.Width), static_cast<int>(size.Height)),
+    m_canvas.draw2DImage(tex, dest, irr::core::recti(0, 0, static_cast<int>(size.Width), static_cast<int>(size.Height)),
                           nullptr, nullptr, true);
     return true;
 }
@@ -1515,6 +1520,7 @@ void GameHUD::restore_display_settings() {
 }
 
 void GameHUD::load_theme_settings() {
+    load_layout_settings();
     std::ifstream in("theme_settings.ini");
     std::string key;
     while (in >> key) {
@@ -1696,7 +1702,7 @@ void GameHUD::draw_nine_slice(irr::video::ITexture* tex, const irr::core::recti&
     for (int iy = 0; iy < 3; ++iy) {
         for (int ix = 0; ix < 3; ++ix) {
             if (px[ix + 1] <= px[ix] || py[iy + 1] <= py[iy]) continue;
-            m_driver->draw2DImage(tex, irr::core::recti(px[ix], py[iy], px[ix + 1], py[iy + 1]),
+            m_canvas.draw2DImage(tex, irr::core::recti(px[ix], py[iy], px[ix + 1], py[iy + 1]),
                                   irr::core::recti(sx[ix], sy[iy], sx[ix + 1], sy[iy + 1]), nullptr, cols, true);
         }
     }
@@ -1737,9 +1743,9 @@ void GameHUD::draw_title_banner(const irr::core::recti& win, const std::string& 
         const int cap = 30, src_cap = 40;
         const int y0 = r.UpperLeftCorner.Y, y1 = r.LowerRightCorner.Y;
         const int x0 = r.UpperLeftCorner.X, x1 = r.LowerRightCorner.X;
-        m_driver->draw2DImage(tex, irr::core::recti(x0, y0, x0 + cap, y1), irr::core::recti(0, 0, src_cap, 64), nullptr, cols, true);
-        m_driver->draw2DImage(tex, irr::core::recti(x0 + cap, y0, x1 - cap, y1), irr::core::recti(src_cap, 0, 256 - src_cap, 64), nullptr, cols, true);
-        m_driver->draw2DImage(tex, irr::core::recti(x1 - cap, y0, x1, y1), irr::core::recti(256 - src_cap, 0, 256, 64), nullptr, cols, true);
+        m_canvas.draw2DImage(tex, irr::core::recti(x0, y0, x0 + cap, y1), irr::core::recti(0, 0, src_cap, 64), nullptr, cols, true);
+        m_canvas.draw2DImage(tex, irr::core::recti(x0 + cap, y0, x1 - cap, y1), irr::core::recti(src_cap, 0, 256 - src_cap, 64), nullptr, cols, true);
+        m_canvas.draw2DImage(tex, irr::core::recti(x1 - cap, y0, x1, y1), irr::core::recti(256 - src_cap, 0, 256, 64), nullptr, cols, true);
     } else {
         draw_panel(r, color_f(0.12f, 0.18f, 0.36f), color_f(0.72f, 0.74f, 0.80f), 2);
     }
@@ -1755,6 +1761,13 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
     const int x1 = r.LowerRightCorner.X;
     const int y1 = r.LowerRightCorner.Y;
 
+    struct Fade {
+        float& opacity; float old;
+        ~Fade() { opacity = old; }
+    } fade{m_canvas.opacity, m_canvas.opacity};
+    const bool slot_shape = w >= 28 && w <= 66 && h >= 28 && h <= 66 && std::abs(w - h) <= 6;
+    if (m_canvas.active) m_canvas.opacity = (m_in_button || slot_shape) ? m_button_opacity : m_bg_opacity;
+
     // Own window picture: do not cover it with big section blocks (the bag grid stays).
     if (m_own_window && !keep_colors && w >= 300 && h >= 150 && r != m_inv_scroll_rect) return;
 
@@ -1767,7 +1780,7 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
             if (is_slot || (border_w >= 2 && h <= 80)) {
                 irr::video::SColor state = border;
                 state.setAlpha(std::min<irr::u32>(150, border.getAlpha()));
-                m_driver->draw2DRectangleOutline(irr::core::recti(x0 + 3, y0 + 3, x1 - 4, y1 - 4), state);
+                m_canvas.draw2DRectangleOutline(irr::core::recti(x0 + 3, y0 + 3, x1 - 4, y1 - 4), state);
             }
             return;
         }
@@ -1796,35 +1809,35 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
     }
 
     if (w < 14 || h < 14) {
-        if (bg.getAlpha() > 0) m_driver->draw2DRectangle(bg, r);
+        if (bg.getAlpha() > 0) m_canvas.draw2DRectangle(bg, r);
         for (int i = 0; i < border_w; ++i) {
-            m_driver->draw2DRectangleOutline(irr::core::recti(x0 + i, y0 + i, x1 - i, y1 - i),
+            m_canvas.draw2DRectangleOutline(irr::core::recti(x0 + i, y0 + i, x1 - i, y1 - i),
                                              (i == 0) ? border : darken_col(border, 0.35f));
         }
         return;
     }
 
     // Batched layered gothic frame: 5 draw calls instead of 52 rounded-scanline calls per panel.
-    m_driver->draw2DRectangle(irr::video::SColor(125, 6, 8, 14), irr::core::recti(x0 + 2, y0 + 2, x1 + 3, y1 + 3));
+    m_canvas.draw2DRectangle(irr::video::SColor(125, 6, 8, 14), irr::core::recti(x0 + 2, y0 + 2, x1 + 3, y1 + 3));
 
     if (bg.getAlpha() > 0) {
         const irr::video::SColor ink_col(std::min<irr::u32>(255, bg.getAlpha() + 35), 14, 16, 26);
         if (border_w > 0 && border.getAlpha() > 0) {
-            m_driver->draw2DRectangle(ink_col, r);
-            m_driver->draw2DRectangle(irr::core::recti(x0 + 1, y0 + 1, x1 - 1, y1 - 1),
+            m_canvas.draw2DRectangle(ink_col, r);
+            m_canvas.draw2DRectangle(irr::core::recti(x0 + 1, y0 + 1, x1 - 1, y1 - 1),
                                       lighten_col(border, 0.14f), lighten_col(border, 0.14f),
                                       darken_col(border, 0.24f), darken_col(border, 0.24f));
             const int ins = border_w + 1;
-            m_driver->draw2DRectangle(irr::core::recti(x0 + ins, y0 + ins, x1 - ins, y1 - ins),
+            m_canvas.draw2DRectangle(irr::core::recti(x0 + ins, y0 + ins, x1 - ins, y1 - ins),
                                       lighten_col(bg, 0.08f), lighten_col(bg, 0.08f),
                                       darken_col(bg, 0.14f), darken_col(bg, 0.14f));
             if (w > 24 && h > 18) {
-                m_driver->draw2DRectangle(irr::video::SColor(112, 232, 190, 104),
+                m_canvas.draw2DRectangle(irr::video::SColor(112, 232, 190, 104),
                                           irr::core::recti(x0 + ins + 2, y0 + ins, x1 - ins - 2, y0 + ins + 1));
                 // Wide, shallow panels are the title ribbons and buttons in the Claude mockup.
                 if (!keep_colors && w > 120 && h >= 24 && h <= 44) {
                     const irr::core::recti ribbon(x0 + ins + 1, y0 + ins + 1, x1 - ins - 1, y1 - ins - 1);
-                    m_driver->draw2DRectangle(ribbon,
+                    m_canvas.draw2DRectangle(ribbon,
                         irr::video::SColor(255, 35, 70, 122), irr::video::SColor(255, 27, 55, 99),
                         irr::video::SColor(255, 12, 25, 48), irr::video::SColor(255, 17, 34, 62));
                 }
@@ -1832,16 +1845,16 @@ void GameHUD::draw_panel(const irr::core::recti& r, irr::video::SColor bg, irr::
                 for (const irr::core::position2di& p : {
                     irr::core::position2di(x0 + 5, y0 + 5), irr::core::position2di(x1 - 6, y0 + 5),
                     irr::core::position2di(x0 + 5, y1 - 6), irr::core::position2di(x1 - 6, y1 - 6)}) {
-                    m_driver->draw2DRectangle(rivet, irr::core::recti(p.X, p.Y, p.X + 2, p.Y + 2));
+                    m_canvas.draw2DRectangle(rivet, irr::core::recti(p.X, p.Y, p.X + 2, p.Y + 2));
                 }
             }
         } else {
-            m_driver->draw2DRectangle(r, lighten_col(bg, 0.08f), lighten_col(bg, 0.08f),
+            m_canvas.draw2DRectangle(r, lighten_col(bg, 0.08f), lighten_col(bg, 0.08f),
                                       darken_col(bg, 0.14f), darken_col(bg, 0.14f));
         }
     } else if (border_w > 0 && border.getAlpha() > 0) {
         for (int i = 0; i < border_w; ++i) {
-            m_driver->draw2DRectangleOutline(irr::core::recti(x0 + i, y0 + i, x1 - i, y1 - i),
+            m_canvas.draw2DRectangleOutline(irr::core::recti(x0 + i, y0 + i, x1 - i, y1 - i),
                                              (i == 0) ? border : darken_col(border, 0.30f));
         }
     }
@@ -1853,20 +1866,20 @@ void GameHUD::draw_bar(const irr::core::recti& r, float frac, irr::video::SColor
     const int x0 = r.UpperLeftCorner.X, y0 = r.UpperLeftCorner.Y;
     const int x1 = r.LowerRightCorner.X, y1 = r.LowerRightCorner.Y;
     // Outer ink outline + colored rim + recessed track
-    m_driver->draw2DRectangle(irr::video::SColor(245, 14, 16, 26), irr::core::recti(x0 - 1, y0 - 1, x1 + 1, y1 + 1));
-    m_driver->draw2DRectangle(bg, r);
+    m_canvas.draw2DRectangle(irr::video::SColor(245, 14, 16, 26), irr::core::recti(x0 - 1, y0 - 1, x1 + 1, y1 + 1));
+    m_canvas.draw2DRectangle(bg, r);
     const int inner_w = std::max(0, r.getWidth() - 2);
     const int fill_w = static_cast<int>(std::lround(static_cast<float>(inner_w) * clampf(frac, 0.0f, 1.0f)));
     if (fill_w > 0 && r.getHeight() > 2) {
         const irr::core::recti fr(x0 + 1, y0 + 1, x0 + 1 + fill_w, y1 - 1);
-        m_driver->draw2DRectangle(fr, lighten_col(fill, 0.20f), lighten_col(fill, 0.20f),
+        m_canvas.draw2DRectangle(fr, lighten_col(fill, 0.20f), lighten_col(fill, 0.20f),
                                   darken_col(fill, 0.22f), darken_col(fill, 0.22f));
         if (r.getHeight() >= 8 && fill_w >= 4) {
-            m_driver->draw2DRectangle(irr::video::SColor(78, 255, 255, 255),
+            m_canvas.draw2DRectangle(irr::video::SColor(78, 255, 255, 255),
                                       irr::core::recti(x0 + 2, y0 + 2, x0 + fill_w, y0 + 3));
         }
     }
-    m_driver->draw2DRectangleOutline(r, border);
+    m_canvas.draw2DRectangleOutline(r, border);
     if (!label.empty() && font) {
         draw_text(font, label, r, irr::video::SColor(255, 248, 250, 250), true, true, true);
     }
@@ -1891,15 +1904,19 @@ void GameHUD::draw_text(irr::gui::IGUIFont* font, const std::string& utf8, const
                         bool hcenter, bool vcenter, bool shadow, const irr::core::recti* clip) {
     if (!font || utf8.empty()) return;
     const irr::core::stringw w = to_irr_wstr(utf8);
+    m_canvas.note(r);
+    const irr::core::recti at = m_canvas.R(r);
+    irr::core::recti moved_clip;
+    if (clip) { moved_clip = m_canvas.R(*clip); clip = &moved_clip; }
     if (shadow) {
-        irr::core::recti sr = r;
+        irr::core::recti sr = at;
         sr.UpperLeftCorner.X += 1;
         sr.UpperLeftCorner.Y += 1;
         sr.LowerRightCorner.X += 1;
         sr.LowerRightCorner.Y += 1;
         font->draw(w, sr, irr::video::SColor(col.getAlpha(), 6, 8, 12), hcenter, vcenter, clip);
     }
-    font->draw(w, r, col, hcenter, vcenter, clip);
+    font->draw(w, at, col, hcenter, vcenter, clip);
 }
 
 void GameHUD::draw_circle_filled(int cx, int cy, int rad, irr::video::SColor col, const irr::core::recti* clip) {
@@ -1907,7 +1924,7 @@ void GameHUD::draw_circle_filled(int cx, int cy, int rad, irr::video::SColor col
     if (rad <= 2) {
         irr::core::recti box(cx - rad, cy - rad, cx + rad + 1, cy + rad + 1);
         if (clip) box.clipAgainst(*clip);
-        if (box.getWidth() > 0 && box.getHeight() > 0) m_driver->draw2DRectangle(col, box);
+        if (box.getWidth() > 0 && box.getHeight() > 0) m_canvas.draw2DRectangle(col, box);
         return;
     }
     if (!m_circle_tex) ensure_shape_textures();
@@ -1916,7 +1933,7 @@ void GameHUD::draw_circle_filled(int cx, int cy, int rad, irr::video::SColor col
         const irr::core::dimension2du tsz = m_circle_tex->getOriginalSize();
         const irr::core::recti src(0, 0, static_cast<irr::s32>(tsz.Width), static_cast<irr::s32>(tsz.Height));
         const irr::video::SColor cols[4] = {col, col, col, col};
-        m_driver->draw2DImage(m_circle_tex, dest, src, clip, cols, true);
+        m_canvas.draw2DImage(m_circle_tex, dest, src, clip, cols, true);
         return;
     }
     const int r2 = rad * rad;
@@ -1926,7 +1943,7 @@ void GameHUD::draw_circle_filled(int cx, int cy, int rad, irr::video::SColor col
         irr::core::recti span(cx - dx, py, cx + dx + 1, py + 1);
         if (clip) span.clipAgainst(*clip);
         if (span.getWidth() > 0 && span.getHeight() > 0) {
-            m_driver->draw2DRectangle(col, span);
+            m_canvas.draw2DRectangle(col, span);
         }
     }
 }
@@ -1940,14 +1957,14 @@ void GameHUD::draw_circle_outline(int cx, int cy, int rad, irr::video::SColor co
             const irr::core::dimension2du tsz = m_ring_tex->getOriginalSize();
             const irr::core::recti src(0, 0, static_cast<irr::s32>(tsz.Width), static_cast<irr::s32>(tsz.Height));
             const irr::video::SColor cols[4] = {col, col, col, col};
-            m_driver->draw2DImage(m_ring_tex, dest, src, nullptr, cols, true);
+            m_canvas.draw2DImage(m_ring_tex, dest, src, nullptr, cols, true);
             return;
         }
     }
     for (int i = 0; i < segments; ++i) {
         const float a0 = (static_cast<float>(i) / static_cast<float>(segments)) * TAU_F;
         const float a1 = (static_cast<float>(i + 1) / static_cast<float>(segments)) * TAU_F;
-        m_driver->draw2DLine(
+        m_canvas.draw2DLine(
             irr::core::position2di(cx + static_cast<int>(std::lround(std::cos(a0) * rad)),
                                    cy + static_cast<int>(std::lround(std::sin(a0) * rad))),
             irr::core::position2di(cx + static_cast<int>(std::lround(std::cos(a1) * rad)),
@@ -1962,12 +1979,18 @@ void GameHUD::draw_icon(irr::video::ITexture* tex, const irr::core::recti& dest,
     const irr::core::dimension2du tsz = tex->getOriginalSize();
     const irr::core::recti src(0, 0, static_cast<irr::s32>(tsz.Width), static_cast<irr::s32>(tsz.Height));
     const irr::video::SColor cols[4] = {tint, tint, tint, tint};
-    m_driver->draw2DImage(tex, dest, src, clip, cols, use_alpha);
+    m_canvas.draw2DImage(tex, dest, src, clip, cols, use_alpha);
 }
 
 bool GameHUD::make_button(const irr::core::recti& r, const std::string& text, irr::video::SColor accent,
                           std::function<void()> on_click, irr::gui::IGUIFont* font, bool disabled,
                           irr::video::SColor bg_override) {
+    struct Fade {
+        float& opacity; bool& in_button; float old_opacity; bool old_button;
+        ~Fade() { opacity = old_opacity; in_button = old_button; }
+    } fade{m_canvas.opacity, m_in_button, m_canvas.opacity, m_in_button};
+    m_in_button = true;
+    if (m_canvas.active) m_canvas.opacity = m_button_opacity;
     const bool hovered = !disabled && pt_in_rect(m_mouse_x, m_mouse_y, r);
     irr::video::SColor bg = (bg_override.getAlpha() > 0) ? bg_override : color_f(0.10f, 0.14f, 0.22f, 0.96f);
     irr::video::SColor bd = accent;
@@ -1994,11 +2017,11 @@ bool GameHUD::make_button(const irr::core::recti& r, const std::string& text, ir
             const int spread = static_cast<int>(std::max({accent.getRed(), accent.getGreen(), accent.getBlue()})) -
                                static_cast<int>(std::min({accent.getRed(), accent.getGreen(), accent.getBlue()}));
             if (!disabled && !is_close && spread > 90) {
-                m_driver->draw2DRectangle(accent, irr::core::recti(r.UpperLeftCorner.X + 6, r.LowerRightCorner.Y - 4,
+                m_canvas.draw2DRectangle(accent, irr::core::recti(r.UpperLeftCorner.X + 6, r.LowerRightCorner.Y - 4,
                                                                    r.LowerRightCorner.X - 6, r.LowerRightCorner.Y - 2));
             }
         }
-        if (hovered) m_driver->draw2DRectangle(irr::video::SColor(34, 255, 255, 255),
+        if (hovered) m_canvas.draw2DRectangle(irr::video::SColor(34, 255, 255, 255),
             irr::core::recti(r.UpperLeftCorner.X + 4, r.UpperLeftCorner.Y + 4, r.LowerRightCorner.X - 4, r.LowerRightCorner.Y - 4));
     } else {
         draw_panel(r, bg, bd, 2);
@@ -2113,16 +2136,22 @@ void GameHUD::render() {
     m_click_zones.clear();
     m_blocking_rects.clear();
     m_tooltip.visible = false;
+    m_canvas.driver = m_driver;
     m_own_window = false;
 
     render_world_nameplates(sw, sh);
-    render_player_and_target_frames(sw, sh);
-    render_minimap(sw, sh);
-    render_quest_tracker(sw, sh);
-    render_buff_bar(sw);
-    render_chat_log(sw, sh);
-    render_action_bar(sw, sh);
-    render_micro_menu(sw, sh);
+    render_player_and_target_frames(sw, sh); // starts the player, target and army blocks
+    begin_block("minimap"); render_minimap(sw, sh);
+    begin_block("quests");  render_quest_tracker(sw, sh);
+    begin_block("buffs");   render_buff_bar(sw);
+    begin_block("chat");    render_chat_log(sw, sh);
+    begin_block("hotbar");  render_action_bar(sw, sh);
+    begin_block("menu");    render_micro_menu(sw, sh);
+    end_block();
+    if (m_layout_edit) {
+        render_layout_editor(sw, sh);
+        return;
+    }
     m_own_window = false;
     render_toast(sw, sh);
 
@@ -2143,6 +2172,186 @@ void GameHUD::render() {
     m_own_window = false;
     render_tooltip(sw, sh);
     render_drag_preview();
+}
+
+void GameHUD::begin_block(const std::string& id) {
+    end_block();
+    m_block_id = id;
+    const BlockLayout l = m_layout.count(id) ? m_layout.at(id) : BlockLayout{};
+    const auto known = m_block_bounds.find(id);
+    m_canvas.ax = known == m_block_bounds.end() ? 0.0f : static_cast<float>(known->second.UpperLeftCorner.X);
+    m_canvas.ay = known == m_block_bounds.end() ? 0.0f : static_cast<float>(known->second.UpperLeftCorner.Y);
+    // Without known bounds there is no anchor yet: draw in place for one frame.
+    const bool ready = known != m_block_bounds.end();
+    m_canvas.dx = ready ? l.dx : 0.0f;
+    m_canvas.dy = ready ? l.dy : 0.0f;
+    m_canvas.sx = ready ? l.sx : 1.0f;
+    m_canvas.sy = ready ? l.sy : 1.0f;
+    m_canvas.has_seen = false;
+    m_canvas.active = true;
+    m_block_clicks = m_click_zones.size();
+    m_block_blockers = m_blocking_rects.size();
+    // Inside the block the mouse is seen in the block's own coordinates (hover effects).
+    m_saved_mouse_x = m_mouse_x;
+    m_saved_mouse_y = m_mouse_y;
+    m_mouse_x = m_canvas.unX(m_mouse_x);
+    m_mouse_y = m_canvas.unY(m_mouse_y);
+}
+
+void GameHUD::end_block() {
+    if (!m_canvas.active) return;
+    for (size_t i = m_block_clicks; i < m_click_zones.size(); ++i) m_click_zones[i].rect = m_canvas.R(m_click_zones[i].rect);
+    for (size_t i = m_block_blockers; i < m_blocking_rects.size(); ++i) m_blocking_rects[i] = m_canvas.R(m_blocking_rects[i]);
+    // Empty blocks (no target now) keep their last place so they can still be edited.
+    if (m_canvas.has_seen) m_block_bounds[m_block_id] = m_canvas.seen;
+    m_canvas.active = false;
+    m_mouse_x = m_saved_mouse_x;
+    m_mouse_y = m_saved_mouse_y;
+}
+
+irr::core::recti GameHUD::placed_block(const std::string& id) const {
+    const irr::core::recti n = m_block_bounds.at(id);
+    const BlockLayout l = m_layout.count(id) ? m_layout.at(id) : BlockLayout{};
+    const int x = n.UpperLeftCorner.X + static_cast<int>(std::lround(l.dx));
+    const int y = n.UpperLeftCorner.Y + static_cast<int>(std::lround(l.dy));
+    return irr::core::recti(x, y, x + static_cast<int>(std::lround(n.getWidth() * l.sx)),
+                            y + static_cast<int>(std::lround(n.getHeight() * l.sy)));
+}
+
+irr::core::position2di GameHUD::block_point(const std::string& id, int x, int y) const {
+    const auto n = m_block_bounds.find(id);
+    const auto l = m_layout.find(id);
+    if (n == m_block_bounds.end() || l == m_layout.end()) return irr::core::position2di(x, y);
+    const float ax = static_cast<float>(n->second.UpperLeftCorner.X), ay = static_cast<float>(n->second.UpperLeftCorner.Y);
+    return irr::core::position2di(static_cast<int>(std::lround(ax + (x - ax - l->second.dx) / l->second.sx)),
+                                  static_cast<int>(std::lround(ay + (y - ay - l->second.dy) / l->second.sy)));
+}
+
+void GameHUD::render_layout_editor(int sw, int sh) {
+    m_click_zones.clear();
+    m_blocking_rects.clear();
+    static const std::pair<const char*, const char*> names[] = {
+        {"player", "Игрок"}, {"target", "Цель"}, {"army", "Армия"}, {"minimap", "Мини-карта"},
+        {"quests", "Задания"}, {"buffs", "Эффекты"}, {"chat", "Чат"}, {"hotbar", "Умения"}, {"menu", "Меню"}};
+    for (const auto& name : names) {
+        if (!m_block_bounds.count(name.first)) continue;
+        const irr::core::recti r = placed_block(name.first);
+        const irr::video::SColor line = m_edit_block == name.first ? color_f(0.99f, 0.86f, 0.30f) : color_f(0.30f, 0.90f, 0.95f);
+        m_canvas.draw2DRectangleOutline(r, line);
+        const irr::core::recti tag(r.UpperLeftCorner.X, r.UpperLeftCorner.Y, r.UpperLeftCorner.X + 84, r.UpperLeftCorner.Y + 15);
+        m_canvas.draw2DRectangle(irr::video::SColor(220, 10, 20, 35), tag);
+        draw_text(m_font_11, name.second, tag, line, true, true);
+        m_canvas.draw2DRectangle(line, irr::core::recti(r.LowerRightCorner.X - 14, r.LowerRightCorner.Y - 14,
+                                                        r.LowerRightCorner.X, r.LowerRightCorner.Y));
+    }
+
+    const int w = 620, x = (sw - w) / 2, y = sh / 2 - 60;
+    const irr::core::recti bar(x, y, x + w, y + 104);
+    draw_panel(bar, color_f(0.05f, 0.07f, 0.12f, 0.98f), color_f(0.76f, 0.60f, 0.24f), 2);
+    m_blocking_rects.push_back(bar);
+    draw_text(m_font_11, "Тяните рамку мышью, за квадрат в углу меняйте размер. Esc - выход.",
+              make_rect(x, y + 8, w, 18), color_f(0.92f, 0.94f, 0.98f), true, true);
+    const auto step = [this](float& value, float delta) {
+        value = clampf(value + delta, 0.1f, 1.0f);
+        save_layout_settings();
+    };
+    const auto percent = [](float v) { return std::to_string(static_cast<int>(std::lround(v * 100.0f))) + "%"; };
+    const irr::video::SColor blue = color_f(0.22f, 0.74f, 0.97f);
+    draw_text(m_font_11, "Фон панелей: " + percent(m_bg_opacity), make_rect(x + 16, y + 34, 170, 26), color_f(0.92f, 0.94f, 0.98f), false, true);
+    make_button(make_rect(x + 188, y + 34, 36, 26), "-", blue, [this, step]() { step(m_bg_opacity, -0.1f); }, m_font_14);
+    make_button(make_rect(x + 230, y + 34, 36, 26), "+", blue, [this, step]() { step(m_bg_opacity, 0.1f); }, m_font_14);
+    draw_text(m_font_11, "Фон кнопок: " + percent(m_button_opacity), make_rect(x + 320, y + 34, 170, 26), color_f(0.92f, 0.94f, 0.98f), false, true);
+    make_button(make_rect(x + 492, y + 34, 36, 26), "-", blue, [this, step]() { step(m_button_opacity, -0.1f); }, m_font_14);
+    make_button(make_rect(x + 534, y + 34, 36, 26), "+", blue, [this, step]() { step(m_button_opacity, 0.1f); }, m_font_14);
+    make_button(make_rect(x + 140, y + 68, 160, 28), "Сбросить всё", color_f(0.90f, 0.35f, 0.30f), [this]() {
+        m_layout.clear();
+        m_bg_opacity = m_button_opacity = 1.0f;
+        save_layout_settings();
+    }, m_font_11);
+    make_button(make_rect(x + 320, y + 68, 160, 28), "Готово", color_f(0.24f, 0.80f, 0.50f), [this]() {
+        m_layout_edit = false;
+        save_layout_settings();
+    }, m_font_11);
+}
+
+void GameHUD::press_layout_editor(int x, int y) {
+    // The toolbar is on top of everything.
+    for (auto it = m_click_zones.rbegin(); it != m_click_zones.rend(); ++it) {
+        if (pt_in_rect(x, y, it->rect)) {
+            if (it->on_lmb) it->on_lmb();
+            return;
+        }
+    }
+    for (const auto& br : m_blocking_rects) {
+        if (pt_in_rect(x, y, br)) return;
+    }
+    // Resize handles first, then the smallest block under the mouse.
+    std::string best;
+    bool resize = false;
+    int best_area = 0;
+    for (const auto& entry : m_block_bounds) {
+        const irr::core::recti r = placed_block(entry.first);
+        if (!pt_in_rect(x, y, r)) continue;
+        const bool corner = x >= r.LowerRightCorner.X - 16 && y >= r.LowerRightCorner.Y - 16;
+        const int area = r.getWidth() * r.getHeight();
+        if (best.empty() || (corner && !resize) || (corner == resize && area < best_area)) {
+            best = entry.first;
+            resize = corner;
+            best_area = area;
+        }
+    }
+    if (best.empty()) return;
+    m_edit_block = best;
+    m_edit_resize = resize;
+    m_edit_mouse_x = x;
+    m_edit_mouse_y = y;
+    m_edit_start = m_layout[best];
+}
+
+void GameHUD::drag_layout_editor(int x, int y) {
+    if (m_edit_block.empty() || !m_lmb_down || !m_block_bounds.count(m_edit_block)) return;
+    const irr::core::recti n = m_block_bounds.at(m_edit_block);
+    BlockLayout l = m_edit_start;
+    const float mx = static_cast<float>(x - m_edit_mouse_x), my = static_cast<float>(y - m_edit_mouse_y);
+    if (m_edit_resize) {
+        l.sx = clampf(m_edit_start.sx + mx / static_cast<float>(std::max(1, n.getWidth())), 0.5f, 3.0f);
+        l.sy = clampf(m_edit_start.sy + my / static_cast<float>(std::max(1, n.getHeight())), 0.5f, 3.0f);
+    } else {
+        const irr::core::dimension2du screen = m_driver->getScreenSize();
+        // At least a corner of the block always stays on screen.
+        l.dx = clampf(m_edit_start.dx + mx, static_cast<float>(40 - n.UpperLeftCorner.X - n.getWidth()),
+                      static_cast<float>(static_cast<int>(screen.Width) - 40 - n.UpperLeftCorner.X));
+        l.dy = clampf(m_edit_start.dy + my, static_cast<float>(-n.UpperLeftCorner.Y),
+                      static_cast<float>(static_cast<int>(screen.Height) - 30 - n.UpperLeftCorner.Y));
+    }
+    m_layout[m_edit_block] = l;
+}
+
+void GameHUD::load_layout_settings() {
+    std::ifstream in("ui_layout.ini");
+    std::string key;
+    while (in >> key) {
+        if (key == "opacity") {
+            in >> m_bg_opacity >> m_button_opacity;
+            m_bg_opacity = clampf(m_bg_opacity, 0.1f, 1.0f);
+            m_button_opacity = clampf(m_button_opacity, 0.1f, 1.0f);
+        } else if (key == "block") {
+            std::string id;
+            BlockLayout l;
+            if (in >> id >> l.dx >> l.dy >> l.sx >> l.sy) {
+                l.sx = clampf(l.sx, 0.5f, 3.0f);
+                l.sy = clampf(l.sy, 0.5f, 3.0f);
+                m_layout[id] = l;
+            }
+        }
+    }
+}
+
+void GameHUD::save_layout_settings() const {
+    std::ofstream out("ui_layout.ini", std::ios::trunc);
+    if (!out) return;
+    out << "opacity " << m_bg_opacity << " " << m_button_opacity << "\n";
+    for (const auto& e : m_layout) out << "block " << e.first << " " << e.second.dx << " " << e.second.dy << " " << e.second.sx << " " << e.second.sy << "\n";
 }
 
 void GameHUD::render_world_nameplates(int sw, int sh) {
@@ -2353,6 +2562,7 @@ void GameHUD::render_world_nameplates(int sw, int sh) {
 void GameHUD::render_player_and_target_frames(int, int sh) {
     auto R = [](int x, int y, int w, int h) { return make_rect(static_cast<int>(std::lround(x * 0.9f)), static_cast<int>(std::lround(y * 0.9f)), static_cast<int>(std::lround(w * 0.9f)), static_cast<int>(std::lround(h * 0.9f))); };
     // Player Unit Frame (top-left)
+    begin_block("player");
     const irr::core::recti pf = R(14, 14, 276, 78);
     const bool player_skin = m_theme_files.count("hud_player") != 0 && get_skin_texture("hud_player") != nullptr;
     if (!player_skin) draw_panel(pf, color_f(0.06f, 0.07f, 0.11f, 0.92f), color_f(0.68f, 0.54f, 0.24f), 2);
@@ -2392,6 +2602,7 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
         nullptr
     });
 
+    begin_block("target");
     // Unified Target Unit Frame (Enemy, own Minion, friendly NPC, or Self)
     auto truncate_utf8 = [this](std::string s, const irr::core::recti& box) {
         if (!m_font_11 || s.empty()) return s;
@@ -2563,6 +2774,7 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
         draw_text(m_font_11, std::to_string(m_world->get_level()), t_lvl, color_f(0.99f, 0.88f, 0.42f), true, true);
     }
 
+    begin_block("army");
     // Compact Minion Health Table directly below Necromancer portrait frame
     const auto& minions = m_world->get_minions();
     if (!minions.empty()) {
@@ -2623,7 +2835,7 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
             const irr::video::SColor border_c = is_sel ? color_f(0.99f, 0.86f, 0.30f) : darken_col(accent, 0.25f);
             const irr::video::SColor bg_c = is_sel ? color_f(0.10f, 0.14f, 0.20f, 0.94f) : color_f(0.05f, 0.07f, 0.11f, 0.88f);
             if (!draw_hud_skin("hud_army", cr)) draw_panel(cr, bg_c, border_c, is_sel ? 2 : 1);
-            else if (is_sel) m_driver->draw2DRectangleOutline(cr, border_c);
+            else if (is_sel) m_canvas.draw2DRectangleOutline(cr, border_c);
             m_blocking_rects.push_back(cr);
 
             draw_icon(get_ability_icon(ab_id, accent), make_rect(cx + 4, cy + 4, 28, 28));
@@ -2756,8 +2968,8 @@ void GameHUD::render_minimap(int sw, int) {
         const int bx = rcx + static_cast<int>(std::lround(local_r * comp_r));
         const int by = rcy - static_cast<int>(std::lround(local_f * comp_r));
         const irr::core::recti cr(bx - 7, by - 7, bx + 7, by + 7);
-        m_driver->draw2DRectangle(irr::video::SColor(232, 12, 16, 28), cr);
-        m_driver->draw2DRectangleOutline(cr, color_f(0.76f, 0.60f, 0.25f, 0.90f));
+        m_canvas.draw2DRectangle(irr::video::SColor(232, 12, 16, 28), cr);
+        m_canvas.draw2DRectangleOutline(cr, color_f(0.76f, 0.60f, 0.25f, 0.90f));
         draw_text(m_font_11, lbl, cr, col, true, true);
     };
     draw_compass(0.0f,  1.0f, "С", color_f(0.99f, 0.84f, 0.36f));
@@ -3210,7 +3422,7 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
                 static_cast<int>(std::lround(ox - EXT * scale_px)), static_cast<int>(std::lround(oy - EXT * scale_px)),
                 static_cast<int>(std::lround(ox + EXT * scale_px)), static_cast<int>(std::lround(oy + EXT * scale_px)));
             const irr::core::dimension2d<irr::u32> sz = base_atlas->getOriginalSize();
-            m_driver->draw2DImage(base_atlas, dst,
+            m_canvas.draw2DImage(base_atlas, dst,
                 irr::core::recti(0, 0, static_cast<int>(sz.Width), static_cast<int>(sz.Height)), &box);
         }
     } else {
@@ -3221,7 +3433,7 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
         if (m_mini_rot_tex && (!m_mini_patch.pixels.empty() || !m_world_atlas_hi.pixels.empty() || !m_world_atlas_lo.pixels.empty())) {
             const irr::core::dimension2du sz = m_mini_rot_tex->getOriginalSize();
             const irr::core::recti src(0, 0, static_cast<int>(sz.Width), static_cast<int>(sz.Height));
-            m_driver->draw2DImage(m_mini_rot_tex, box, src, nullptr, nullptr, true);
+            m_canvas.draw2DImage(m_mini_rot_tex, box, src, nullptr, nullptr, true);
         }
     }
     m_driver->enableMaterial2D(false);
@@ -3253,7 +3465,7 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
                     prev_y >= box.UpperLeftCorner.Y && prev_y <= box.LowerRightCorner.Y &&
                     px >= box.UpperLeftCorner.X && px <= box.LowerRightCorner.X &&
                     py >= box.UpperLeftCorner.Y && py <= box.LowerRightCorner.Y) {
-                    m_driver->draw2DLine(irr::core::position2di(prev_x, prev_y),
+                    m_canvas.draw2DLine(irr::core::position2di(prev_x, prev_y),
                                          irr::core::position2di(px, py), outline);
                 }
                 prev_x = px;
@@ -3284,7 +3496,7 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
                 const int tw = static_cast<int>(m_font_11->getDimension(to_irr_wstr(lb.txt).c_str()).Width);
                 const int pw = std::min(box.getWidth() - 16, tw + 10);
                 const irr::core::recti pill = make_rect(lx - pw / 2, ly - 8, pw, 16);
-                m_driver->draw2DRectangle(color_f(0.03f, 0.05f, 0.09f, 0.68f), pill);
+                m_canvas.draw2DRectangle(color_f(0.03f, 0.05f, 0.09f, 0.68f), pill);
                 draw_text(m_font_11, lb.txt, pill, lb.col, true, true, true, &box);
             }
         }
@@ -3309,9 +3521,9 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
     if (!is_world_map) {
         draw_circle_outline(cx, cy, static_cast<int>(std::lround(radar_rad * 0.48f)), color_f(0.68f, 0.78f, 0.88f, 0.24f), 32);
         draw_circle_outline(cx, cy, static_cast<int>(std::lround(radar_rad * 0.80f)), color_f(0.68f, 0.78f, 0.88f, 0.18f), 40);
-        m_driver->draw2DLine(irr::core::position2di(cx - radar_rad + 6, cy), irr::core::position2di(cx + radar_rad - 6, cy),
+        m_canvas.draw2DLine(irr::core::position2di(cx - radar_rad + 6, cy), irr::core::position2di(cx + radar_rad - 6, cy),
                              color_f(0.68f, 0.78f, 0.88f, 0.14f));
-        m_driver->draw2DLine(irr::core::position2di(cx, cy - radar_rad + 6), irr::core::position2di(cx, cy + radar_rad - 6),
+        m_canvas.draw2DLine(irr::core::position2di(cx, cy - radar_rad + 6), irr::core::position2di(cx, cy + radar_rad - 6),
                              color_f(0.68f, 0.78f, 0.88f, 0.14f));
     }
 
@@ -3383,9 +3595,9 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
     const irr::video::SColor pcol = color_f(0.99f, 0.94f, 0.46f);
     draw_circle_filled(px_s, py_s, 4, color_f(0.04f, 0.05f, 0.08f, 0.9f), &box);
     draw_circle_filled(px_s, py_s, 3, pcol, &box);
-    m_driver->draw2DLine(tip, lp, pcol);
-    m_driver->draw2DLine(tip, rp, pcol);
-    m_driver->draw2DLine(lp, rp, pcol);
+    m_canvas.draw2DLine(tip, lp, pcol);
+    m_canvas.draw2DLine(tip, rp, pcol);
+    m_canvas.draw2DLine(lp, rp, pcol);
 
     if (!is_world_map) {
         draw_circle_outline(cx, cy, radar_rad, color_f(0.86f, 0.68f, 0.28f), 56);
@@ -3413,12 +3625,12 @@ void GameHUD::render_radar_contents(const irr::core::recti& box, bool is_world_m
             const irr::video::SColor bg_edge = color_f(0.04f, 0.06f, 0.10f);
             const irr::video::SColor arrow_c = color_f(0.20f, 0.96f, 0.88f);
             draw_circle_filled(tail_pt.X, tail_pt.Y, 4, bg_edge);
-            m_driver->draw2DLine(irr::core::position2di(tip_pt.X + 1, tip_pt.Y), irr::core::position2di(lw_pt.X + 1, lw_pt.Y), bg_edge);
-            m_driver->draw2DLine(irr::core::position2di(tip_pt.X + 1, tip_pt.Y), irr::core::position2di(rw_pt.X + 1, rw_pt.Y), bg_edge);
-            m_driver->draw2DLine(tip_pt, lw_pt, arrow_c);
-            m_driver->draw2DLine(tip_pt, rw_pt, arrow_c);
-            m_driver->draw2DLine(lw_pt, tail_pt, arrow_c);
-            m_driver->draw2DLine(rw_pt, tail_pt, arrow_c);
+            m_canvas.draw2DLine(irr::core::position2di(tip_pt.X + 1, tip_pt.Y), irr::core::position2di(lw_pt.X + 1, lw_pt.Y), bg_edge);
+            m_canvas.draw2DLine(irr::core::position2di(tip_pt.X + 1, tip_pt.Y), irr::core::position2di(rw_pt.X + 1, rw_pt.Y), bg_edge);
+            m_canvas.draw2DLine(tip_pt, lw_pt, arrow_c);
+            m_canvas.draw2DLine(tip_pt, rw_pt, arrow_c);
+            m_canvas.draw2DLine(lw_pt, tail_pt, arrow_c);
+            m_canvas.draw2DLine(rw_pt, tail_pt, arrow_c);
             draw_circle_filled(tip_pt.X, tip_pt.Y, 2, color_f(0.99f, 0.88f, 0.36f));
         }
     }
@@ -3545,7 +3757,7 @@ void GameHUD::render_action_bar(int sw, int sh) {
         draw_panel(sr, color_f(0.07f, 0.10f, 0.16f, 0.95f), border_c, 2);
 
         draw_icon(get_ability_icon(ab_id, def.color), make_rect(sx + 3, sy + 3, slot_w - 6, slot_h - 6));
-        m_driver->draw2DRectangle(fishing_bite ? bite_col : (is_active_toggle ? color_f(0.32f, 0.96f, 0.54f) : def.color),
+        m_canvas.draw2DRectangle(fishing_bite ? bite_col : (is_active_toggle ? color_f(0.32f, 0.96f, 0.54f) : def.color),
                                   make_rect(sx + 2, sy + 2, slot_w - 4, 3));
 
         // Keybind top-left & cost top-right
@@ -3562,13 +3774,13 @@ void GameHUD::render_action_bar(int sw, int sh) {
 
         const float cd = def.cd_key.empty() ? 0.0f : m_world->get_ability_cooldown(def.cd_key);
         if (cd > 0.05f) {
-            m_driver->draw2DRectangle(color_f(0.02f, 0.03f, 0.06f, 0.72f), sr);
+            m_canvas.draw2DRectangle(color_f(0.02f, 0.03f, 0.06f, 0.72f), sr);
             char cdb[16];
             if (cd < 1.0f) snprintf(cdb, sizeof(cdb), "%.1f", cd);
             else snprintf(cdb, sizeof(cdb), "%d", static_cast<int>(std::ceil(cd)));
             draw_text(m_font_18, cdb, sr, color_f(0.99f, 0.85f, 0.35f), true, true);
         } else if (locked) {
-            m_driver->draw2DRectangle(color_f(0.02f, 0.03f, 0.06f, 0.72f), sr);
+            m_canvas.draw2DRectangle(color_f(0.02f, 0.03f, 0.06f, 0.72f), sr);
             draw_text(m_font_14, "X", sr, color_f(0.86f, 0.42f, 0.42f), true, true);
         }
 
@@ -3673,7 +3885,7 @@ void GameHUD::render_toast(int sw, int sh) {
         draw_panel(bar, color_f(0.04f, 0.06f, 0.10f, 0.92f), color_f(0.18f, 0.83f, 0.75f), 1);
         const irr::core::recti fill(bar.UpperLeftCorner.X + 2, bar.UpperLeftCorner.Y + 2,
             bar.UpperLeftCorner.X + 2 + static_cast<int>((bw - 4) * portal_progress), bar.LowerRightCorner.Y - 2);
-        if (fill.getWidth() > 0) m_driver->draw2DRectangle(color_f(0.18f, 0.83f, 0.75f), fill);
+        if (fill.getWidth() > 0) m_canvas.draw2DRectangle(color_f(0.18f, 0.83f, 0.75f), fill);
         draw_text(m_font_14, "Создание парных порталов...", make_rect(bar.UpperLeftCorner.X, bar.UpperLeftCorner.Y - 25, bw, 20),
                   color_f(0.88f, 0.96f, 0.98f), true, true);
     }
@@ -3791,7 +4003,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
         const irr::core::recti dst(m_paperdoll_vp_rect.UpperLeftCorner.X + 4, m_paperdoll_vp_rect.UpperLeftCorner.Y + 4,
                                    m_paperdoll_vp_rect.LowerRightCorner.X - 4, m_paperdoll_vp_rect.LowerRightCorner.Y - 4);
         const irr::core::recti src(0, 0, static_cast<irr::s32>(tsz.Width), static_cast<irr::s32>(tsz.Height));
-        m_driver->draw2DImage(rtt, dst, src, nullptr, nullptr, false);
+        m_canvas.draw2DImage(rtt, dst, src, nullptr, nullptr, false);
     }
     make_button(make_rect(m_paperdoll_vp_rect.UpperLeftCorner.X + 6, m_paperdoll_vp_rect.UpperLeftCorner.Y + 6, 24, 24),
                 "0", color_f(0.76f, 0.62f, 0.28f), [this]() { m_paperdoll_spin_deg = 0.0f; });
@@ -4095,10 +4307,10 @@ void GameHUD::render_modal_talents(int sw, int sh) {
 
         auto draw_segment = [&](int ax, int ay, int bx, int by, int half_w, irr::video::SColor col) {
             for (int ox = -half_w; ox <= half_w; ++ox) {
-                m_driver->draw2DLine(irr::core::position2di(ax + ox, ay), irr::core::position2di(bx + ox, by), col);
+                m_canvas.draw2DLine(irr::core::position2di(ax + ox, ay), irr::core::position2di(bx + ox, by), col);
             }
             for (int oy = -half_w; oy <= half_w; ++oy) {
-                m_driver->draw2DLine(irr::core::position2di(ax, ay + oy), irr::core::position2di(bx, by + oy), col);
+                m_canvas.draw2DLine(irr::core::position2di(ax, ay + oy), irr::core::position2di(bx, by + oy), col);
             }
         };
 
@@ -4118,8 +4330,8 @@ void GameHUD::render_modal_talents(int sw, int sh) {
         // Crisp arrowhead
         for (int dy = -6; dy <= 0; ++dy) {
             const int hw = (-dy);
-            m_driver->draw2DLine(irr::core::position2di(x_end - hw - 1, y_end + dy), irr::core::position2di(x_end + hw + 1, y_end + dy), casing);
-            m_driver->draw2DLine(irr::core::position2di(x_end - hw, y_end + dy), irr::core::position2di(x_end + hw, y_end + dy), ecol);
+            m_canvas.draw2DLine(irr::core::position2di(x_end - hw - 1, y_end + dy), irr::core::position2di(x_end + hw + 1, y_end + dy), casing);
+            m_canvas.draw2DLine(irr::core::position2di(x_end - hw, y_end + dy), irr::core::position2di(x_end + hw, y_end + dy), ecol);
         }
     }
 
@@ -4794,7 +5006,7 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
                     const float uy = dz / len;
                     const irr::core::position2di tip(ncx + static_cast<int>(std::lround(ux * 19.0f)),
                                                      ncy + static_cast<int>(std::lround(uy * 19.0f)));
-                    m_driver->draw2DLine(irr::core::position2di(ncx, ncy), tip,
+                    m_canvas.draw2DLine(irr::core::position2di(ncx, ncy), tip,
                                          aq.ready_to_turn_in ? color_f(0.36f, 0.98f, 0.54f) : color_f(0.99f, 0.86f, 0.24f));
                     draw_circle_filled(tip.X, tip.Y, 3, color_f(0.99f, 0.90f, 0.36f));
                 } else {
@@ -6174,6 +6386,8 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                     [this]() { m_theme_selected_index = clamp_i(m_theme_selected_index - 1, 0, m_theme_entry_count - 1); save_theme_settings(); }, m_font_11);
         make_button(make_rect(list_x + 112, list_y + visible_rows * row_h + 6, 104, 26), "Вниз", color_f(0.40f, 0.50f, 0.62f),
                     [this]() { m_theme_selected_index = clamp_i(m_theme_selected_index + 1, 0, m_theme_entry_count - 1); save_theme_settings(); }, m_font_11);
+        make_button(make_rect(list_x, list_y + visible_rows * row_h + 38, 216, 26), "Редактор панелей", color_f(0.96f, 0.72f, 0.22f),
+                    [this]() { m_modal = HudModal::None; m_layout_edit = true; }, m_font_11);
         const ThemeEntry& selected = entries[static_cast<size_t>(m_theme_selected_index)];
         const int control_x = list_x + list_w + 14, control_w = body.LowerRightCorner.X - control_x - 10, by = body.UpperLeftCorner.Y;
         draw_text(m_font_14, selected.label, make_rect(control_x, by + 6, control_w, 24), color_f(0.96f, 0.86f, 0.48f));
@@ -6332,7 +6546,7 @@ void GameHUD::render_tooltip(int sw, int sh) {
         y += 17;
     }
     if (!cmp_lines.empty()) {
-        m_driver->draw2DRectangle(color_f(0.36f, 0.42f, 0.52f, 0.55f), make_rect(tx + 10, y + 3, tw - 20, 1));
+        m_canvas.draw2DRectangle(color_f(0.36f, 0.42f, 0.52f, 0.55f), make_rect(tx + 10, y + 3, tw - 20, 1));
         y += 8;
         for (const auto& cl : cmp_lines) {
             draw_text(m_font_11, cl, make_rect(tx + 10, y, tw - 20, 15), m_tooltip.compare_col);
@@ -6679,6 +6893,12 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
 }
 
 void GameHUD::handle_mouse_move(int x, int y) {
+    if (m_layout_edit) {
+        m_mouse_x = x;
+        m_mouse_y = y;
+        drag_layout_editor(x, y);
+        return;
+    }
     m_mouse_x = x;
     m_mouse_y = y;
 
@@ -6798,6 +7018,10 @@ void GameHUD::handle_mouse_move(int x, int y) {
 }
 
 bool GameHUD::handle_mouse_press(int x, int y, bool is_rmb) {
+    if (m_layout_edit) {
+        if (!is_rmb) press_layout_editor(x, y);
+        return true;
+    }
     m_mouse_x = x;
     m_mouse_y = y;
     m_last_mouse_x = x;
@@ -6854,7 +7078,7 @@ bool GameHUD::handle_mouse_press(int x, int y, bool is_rmb) {
             const int sh = static_cast<int>(ssz.Height);
             for (int i = 0; i < 5; ++i) {
                 const irr::core::recti cell = get_minion_command_rect(i, sw, sh);
-                if (pt_in_rect(x, y, cell)) {
+                if (pt_in_rect(block_point("hotbar", x, y).X, block_point("hotbar", x, y).Y, cell)) {
                     m_drag_minion_command_slot = i;
                     m_minion_command_drag_start_x = x;
                     m_minion_command_drag_start_y = y;
@@ -6871,7 +7095,7 @@ bool GameHUD::handle_mouse_press(int x, int y, bool is_rmb) {
             const int sh = static_cast<int>(ssz.Height);
             for (int i = 0; i < ACTION_BAR_SLOTS; ++i) {
                 const irr::core::recti sr = get_action_slot_rect(i, sw, sh);
-                if (pt_in_rect(x, y, sr)) {
+                if (pt_in_rect(block_point("hotbar", x, y).X, block_point("hotbar", x, y).Y, sr)) {
                     if (!m_slot_abilities[static_cast<size_t>(i)].empty()) {
                         m_drag_slot = i;
                         m_drag_start_x = x;
@@ -6925,6 +7149,13 @@ bool GameHUD::handle_mouse_press(int x, int y, bool is_rmb) {
 }
 
 bool GameHUD::handle_mouse_release(int x, int y, bool is_rmb) {
+    if (m_layout_edit) {
+        if (!is_rmb && !m_edit_block.empty()) {
+            m_edit_block.clear();
+            save_layout_settings();
+        }
+        return true;
+    }
     if (is_rmb) {
         if (m_world && m_world->is_mouse_look()) m_world->set_mouse_look(false);
         if (!m_left_drag_look && m_device) {
@@ -6970,7 +7201,7 @@ bool GameHUD::handle_mouse_release(int x, int y, bool is_rmb) {
             const int sh = static_cast<int>(ssz.Height);
             for (int i = 0; i < 5; ++i) {
                 const irr::core::recti cell = get_minion_command_rect(i, sw, sh);
-                if (pt_in_rect(x, y, cell)) {
+                if (pt_in_rect(block_point("hotbar", x, y).X, block_point("hotbar", x, y).Y, cell)) {
                     hit_slot = i;
                     break;
                 }
@@ -6999,7 +7230,7 @@ bool GameHUD::handle_mouse_release(int x, int y, bool is_rmb) {
         const int sw = static_cast<int>(ssz.Width);
         const int sh = static_cast<int>(ssz.Height);
         for (int i = 0; i < ACTION_BAR_SLOTS; ++i) {
-            if (pt_in_rect(px, py, get_action_slot_rect(i, sw, sh))) return i;
+            if (pt_in_rect(block_point("hotbar", px, py).X, block_point("hotbar", px, py).Y, get_action_slot_rect(i, sw, sh))) return i;
         }
         return -1;
     };
@@ -7043,6 +7274,13 @@ bool GameHUD::handle_mouse_release(int x, int y, bool is_rmb) {
 }
 
 bool GameHUD::handle_key_press(irr::EKEY_CODE kc) {
+    if (m_layout_edit) {
+        if (kc == irr::KEY_ESCAPE) {
+            m_layout_edit = false;
+            save_layout_settings();
+        }
+        return true;
+    }
     if (!m_rebinding_action.empty()) {
         if (kc == irr::KEY_ESCAPE) {
             m_rebinding_action.clear();
