@@ -1905,6 +1905,7 @@ void GameHUD::draw_text(irr::gui::IGUIFont* font, const std::string& utf8, const
     if (!font || utf8.empty()) return;
     const irr::core::stringw w = to_irr_wstr(utf8);
     m_canvas.note(r);
+    if (m_canvas.hidden) return;
     const irr::core::recti at = m_canvas.R(r);
     irr::core::recti moved_clip;
     if (clip) { moved_clip = m_canvas.R(*clip); clip = &moved_clip; }
@@ -2148,7 +2149,7 @@ void GameHUD::render() {
     begin_block("hotbar");  render_action_bar(sw, sh);
     begin_block("menu");    render_micro_menu(sw, sh);
     end_block();
-    if (m_layout_edit) {
+    if (m_layout_edit && !m_edit_inventory) {
         render_layout_editor(sw, sh);
         return;
     }
@@ -2170,23 +2171,53 @@ void GameHUD::render() {
     }
 
     m_own_window = false;
+    if (m_layout_edit) {
+        render_layout_editor(sw, sh);
+        return;
+    }
     render_tooltip(sw, sh);
     render_drag_preview();
+}
+
+std::string GameHUD::parent_block(const std::string& id) {
+    return (id.rfind("inv.", 0) == 0 && id != "inv.window") ? std::string("inv.window") : std::string();
+}
+
+bool GameHUD::editable_now(const std::string& id) const {
+    return (id.rfind("inv.", 0) == 0) == m_edit_inventory;
+}
+
+GameHUD::Xform GameHUD::own_transform(const std::string& id) const {
+    Xform t;
+    const auto n = m_block_bounds.find(id);
+    const auto l = m_layout.find(id);
+    if (n == m_block_bounds.end() || l == m_layout.end()) return t;
+    t.sx = l->second.sx;
+    t.sy = l->second.sy;
+    t.tx = n->second.UpperLeftCorner.X * (1.0f - t.sx) + l->second.dx;
+    t.ty = n->second.UpperLeftCorner.Y * (1.0f - t.sy) + l->second.dy;
+    return t;
+}
+
+GameHUD::Xform GameHUD::block_transform(const std::string& id) const {
+    const Xform own = own_transform(id);
+    const std::string parent = parent_block(id);
+    if (parent.empty()) return own;
+    const Xform up = own_transform(parent);
+    return Xform{up.sx * own.sx, up.sy * own.sy, up.sx * own.tx + up.tx, up.sy * own.ty + up.ty};
 }
 
 void GameHUD::begin_block(const std::string& id) {
     end_block();
     m_block_id = id;
-    const BlockLayout l = m_layout.count(id) ? m_layout.at(id) : BlockLayout{};
-    const auto known = m_block_bounds.find(id);
-    m_canvas.ax = known == m_block_bounds.end() ? 0.0f : static_cast<float>(known->second.UpperLeftCorner.X);
-    m_canvas.ay = known == m_block_bounds.end() ? 0.0f : static_cast<float>(known->second.UpperLeftCorner.Y);
-    // Without known bounds there is no anchor yet: draw in place for one frame.
-    const bool ready = known != m_block_bounds.end();
-    m_canvas.dx = ready ? l.dx : 0.0f;
-    m_canvas.dy = ready ? l.dy : 0.0f;
-    m_canvas.sx = ready ? l.sx : 1.0f;
-    m_canvas.sy = ready ? l.sy : 1.0f;
+    const Xform t = block_transform(id);
+    m_canvas.ax = m_canvas.ay = 0.0f;
+    m_canvas.dx = t.tx;
+    m_canvas.dy = t.ty;
+    m_canvas.sx = t.sx;
+    m_canvas.sy = t.sy;
+    // In the editor hidden elements stay visible, so they can be brought back.
+    m_canvas.hidden = !m_layout_edit && m_hidden.count(id) != 0;
     m_canvas.has_seen = false;
     m_canvas.active = true;
     m_block_clicks = m_click_zones.size();
@@ -2200,31 +2231,32 @@ void GameHUD::begin_block(const std::string& id) {
 
 void GameHUD::end_block() {
     if (!m_canvas.active) return;
+    if (m_canvas.hidden) {
+        m_click_zones.erase(m_click_zones.begin() + m_block_clicks, m_click_zones.end());
+        m_blocking_rects.erase(m_blocking_rects.begin() + m_block_blockers, m_blocking_rects.end());
+    }
     for (size_t i = m_block_clicks; i < m_click_zones.size(); ++i) m_click_zones[i].rect = m_canvas.R(m_click_zones[i].rect);
     for (size_t i = m_block_blockers; i < m_blocking_rects.size(); ++i) m_blocking_rects[i] = m_canvas.R(m_blocking_rects[i]);
     // Empty blocks (no target now) keep their last place so they can still be edited.
     if (m_canvas.has_seen) m_block_bounds[m_block_id] = m_canvas.seen;
     m_canvas.active = false;
+    m_canvas.hidden = false;
     m_mouse_x = m_saved_mouse_x;
     m_mouse_y = m_saved_mouse_y;
 }
 
 irr::core::recti GameHUD::placed_block(const std::string& id) const {
     const irr::core::recti n = m_block_bounds.at(id);
-    const BlockLayout l = m_layout.count(id) ? m_layout.at(id) : BlockLayout{};
-    const int x = n.UpperLeftCorner.X + static_cast<int>(std::lround(l.dx));
-    const int y = n.UpperLeftCorner.Y + static_cast<int>(std::lround(l.dy));
-    return irr::core::recti(x, y, x + static_cast<int>(std::lround(n.getWidth() * l.sx)),
-                            y + static_cast<int>(std::lround(n.getHeight() * l.sy)));
+    const Xform t = block_transform(id);
+    const auto x = [&t](int v) { return static_cast<int>(std::lround(v * t.sx + t.tx)); };
+    const auto y = [&t](int v) { return static_cast<int>(std::lround(v * t.sy + t.ty)); };
+    return irr::core::recti(x(n.UpperLeftCorner.X), y(n.UpperLeftCorner.Y), x(n.LowerRightCorner.X), y(n.LowerRightCorner.Y));
 }
 
 irr::core::position2di GameHUD::block_point(const std::string& id, int x, int y) const {
-    const auto n = m_block_bounds.find(id);
-    const auto l = m_layout.find(id);
-    if (n == m_block_bounds.end() || l == m_layout.end()) return irr::core::position2di(x, y);
-    const float ax = static_cast<float>(n->second.UpperLeftCorner.X), ay = static_cast<float>(n->second.UpperLeftCorner.Y);
-    return irr::core::position2di(static_cast<int>(std::lround(ax + (x - ax - l->second.dx) / l->second.sx)),
-                                  static_cast<int>(std::lround(ay + (y - ay - l->second.dy) / l->second.sy)));
+    const Xform t = block_transform(id);
+    return irr::core::position2di(static_cast<int>(std::lround((x - t.tx) / t.sx)),
+                                  static_cast<int>(std::lround((y - t.ty) / t.sy)));
 }
 
 void GameHUD::render_layout_editor(int sw, int sh) {
@@ -2233,45 +2265,93 @@ void GameHUD::render_layout_editor(int sw, int sh) {
     static const std::pair<const char*, const char*> names[] = {
         {"player", "Игрок"}, {"target", "Цель"}, {"army", "Армия"}, {"minimap", "Мини-карта"},
         {"quests", "Задания"}, {"buffs", "Эффекты"}, {"chat", "Чат"}, {"hotbar", "Умения"}, {"menu", "Меню"}};
-    for (const auto& name : names) {
-        if (!m_block_bounds.count(name.first)) continue;
-        const irr::core::recti r = placed_block(name.first);
-        const irr::video::SColor line = m_edit_block == name.first ? color_f(0.99f, 0.86f, 0.30f) : color_f(0.30f, 0.90f, 0.95f);
+    const auto label_of = [](const std::string& id) {
+        for (const auto& n : names) if (id == n.first) return std::string(n.second);
+        if (id == "inv.window") return std::string("Всё окно");
+        if (id == "inv.close") return std::string("Закрыть");
+        if (id == "inv.portrait") return std::string("Портрет");
+        if (id == "inv.name") return std::string("Уровень");
+        if (id == "inv.model") return std::string("Персонаж");
+        if (id == "inv.stats") return std::string("Параметры");
+        if (id == "inv.bags") return std::string("Сумки");
+        if (id == "inv.grid") return std::string("Рюкзак");
+        if (id == "inv.info") return std::string("Описание");
+        if (id == "inv.gold") return std::string("Золото");
+        if (id == "inv.autoloot") return std::string("Автолут");
+        if (id == "inv.collect") return std::string("Сбор");
+        if (id == "inv.shop") return std::string("Лавка");
+        if (id.rfind("inv.eq.", 0) == 0) return LootSystem::get_slot_label(id.substr(7));
+        return std::string("Надпись");
+    };
+    for (const auto& entry : m_block_bounds) {
+        if (!editable_now(entry.first)) continue;
+        const irr::core::recti r = placed_block(entry.first);
+        const bool selected = m_selected_block == entry.first;
+        const bool off = m_hidden.count(entry.first) != 0;
+        const irr::video::SColor line = selected ? color_f(0.99f, 0.86f, 0.30f)
+                                                 : (off ? color_f(0.95f, 0.30f, 0.30f) : color_f(0.30f, 0.90f, 0.95f));
         m_canvas.draw2DRectangleOutline(r, line);
-        const irr::core::recti tag(r.UpperLeftCorner.X, r.UpperLeftCorner.Y, r.UpperLeftCorner.X + 84, r.UpperLeftCorner.Y + 15);
-        m_canvas.draw2DRectangle(irr::video::SColor(220, 10, 20, 35), tag);
-        draw_text(m_font_11, name.second, tag, line, true, true);
-        m_canvas.draw2DRectangle(line, irr::core::recti(r.LowerRightCorner.X - 14, r.LowerRightCorner.Y - 14,
+        m_canvas.draw2DRectangle(line, irr::core::recti(r.LowerRightCorner.X - 10, r.LowerRightCorner.Y - 10,
                                                         r.LowerRightCorner.X, r.LowerRightCorner.Y));
+        if (selected || off || !m_edit_inventory) {
+            const irr::core::recti tag(r.UpperLeftCorner.X, r.UpperLeftCorner.Y, r.UpperLeftCorner.X + 96, r.UpperLeftCorner.Y + 15);
+            m_canvas.draw2DRectangle(irr::video::SColor(220, 10, 20, 35), tag);
+            draw_text(m_font_11, off ? "скрыт" : label_of(entry.first), tag, line, true, true);
+        }
     }
 
-    const int w = 620, x = (sw - w) / 2, y = sh / 2 - 60;
-    const irr::core::recti bar(x, y, x + w, y + 104);
+    const int w = 760, x = (sw - w) / 2, y = m_editor_bar_bottom ? sh - 86 : 4;
+    const irr::core::recti bar(x, y, x + w, y + 82);
     draw_panel(bar, color_f(0.05f, 0.07f, 0.12f, 0.98f), color_f(0.76f, 0.60f, 0.24f), 2);
     m_blocking_rects.push_back(bar);
-    draw_text(m_font_11, "Тяните рамку мышью, за квадрат в углу меняйте размер. Esc - выход.",
-              make_rect(x, y + 8, w, 18), color_f(0.92f, 0.94f, 0.98f), true, true);
+    const std::string hint = m_selected_block.empty()
+        ? std::string("Тяните рамку мышью, за квадрат в углу меняйте размер. Esc - выход.")
+        : "Выбрано: " + label_of(m_selected_block);
+    draw_text(m_font_11, hint, make_rect(x, y + 5, w, 18), color_f(0.92f, 0.94f, 0.98f), true, true);
     const auto step = [this](float& value, float delta) {
         value = clampf(value + delta, 0.1f, 1.0f);
         save_layout_settings();
     };
     const auto percent = [](float v) { return std::to_string(static_cast<int>(std::lround(v * 100.0f))) + "%"; };
     const irr::video::SColor blue = color_f(0.22f, 0.74f, 0.97f);
-    draw_text(m_font_11, "Фон панелей: " + percent(m_bg_opacity), make_rect(x + 16, y + 34, 170, 26), color_f(0.92f, 0.94f, 0.98f), false, true);
-    make_button(make_rect(x + 188, y + 34, 36, 26), "-", blue, [this, step]() { step(m_bg_opacity, -0.1f); }, m_font_14);
-    make_button(make_rect(x + 230, y + 34, 36, 26), "+", blue, [this, step]() { step(m_bg_opacity, 0.1f); }, m_font_14);
-    draw_text(m_font_11, "Фон кнопок: " + percent(m_button_opacity), make_rect(x + 320, y + 34, 170, 26), color_f(0.92f, 0.94f, 0.98f), false, true);
-    make_button(make_rect(x + 492, y + 34, 36, 26), "-", blue, [this, step]() { step(m_button_opacity, -0.1f); }, m_font_14);
-    make_button(make_rect(x + 534, y + 34, 36, 26), "+", blue, [this, step]() { step(m_button_opacity, 0.1f); }, m_font_14);
-    make_button(make_rect(x + 140, y + 68, 160, 28), "Сбросить всё", color_f(0.90f, 0.35f, 0.30f), [this]() {
-        m_layout.clear();
+    draw_text(m_font_11, "Фон: " + percent(m_bg_opacity), make_rect(x + 16, y + 26, 100, 24), color_f(0.92f, 0.94f, 0.98f), false, true);
+    make_button(make_rect(x + 118, y + 26, 30, 24), "-", blue, [this, step]() { step(m_bg_opacity, -0.1f); }, m_font_14);
+    make_button(make_rect(x + 152, y + 26, 30, 24), "+", blue, [this, step]() { step(m_bg_opacity, 0.1f); }, m_font_14);
+    draw_text(m_font_11, "Кнопки: " + percent(m_button_opacity), make_rect(x + 206, y + 26, 110, 24), color_f(0.92f, 0.94f, 0.98f), false, true);
+    make_button(make_rect(x + 318, y + 26, 30, 24), "-", blue, [this, step]() { step(m_button_opacity, -0.1f); }, m_font_14);
+    make_button(make_rect(x + 352, y + 26, 30, 24), "+", blue, [this, step]() { step(m_button_opacity, 0.1f); }, m_font_14);
+    make_button(make_rect(x + 404, y + 26, 166, 24), m_editor_bar_bottom ? "Панель наверх" : "Панель вниз", blue,
+                [this]() { m_editor_bar_bottom = !m_editor_bar_bottom; }, m_font_11);
+
+    const bool has = !m_selected_block.empty();
+    const bool protected_block = m_selected_block == "inv.window" || m_selected_block == "inv.close";
+    const bool is_off = has && m_hidden.count(m_selected_block) != 0;
+    make_button(make_rect(x + 16, y + 53, 170, 24), is_off ? "Показать" : "Скрыть", color_f(0.96f, 0.72f, 0.22f), [this, is_off]() {
+        if (is_off) m_hidden.erase(m_selected_block);
+        else m_hidden[m_selected_block] = true;
+        save_layout_settings();
+    }, m_font_11, !has || !m_edit_inventory || protected_block);
+    make_button(make_rect(x + 196, y + 53, 180, 24), "Сбросить выбранное", color_f(0.68f, 0.76f, 0.88f), [this]() {
+        m_layout.erase(m_selected_block);
+        m_hidden.erase(m_selected_block);
+        save_layout_settings();
+    }, m_font_11, !has);
+    make_button(make_rect(x + 386, y + 53, 170, 24), "Сбросить всё", color_f(0.90f, 0.35f, 0.30f), [this]() {
+        for (auto it = m_layout.begin(); it != m_layout.end();) {
+            if (editable_now(it->first)) it = m_layout.erase(it);
+            else ++it;
+        }
+        for (auto it = m_hidden.begin(); it != m_hidden.end();) {
+            if (editable_now(it->first)) it = m_hidden.erase(it);
+            else ++it;
+        }
         m_bg_opacity = m_button_opacity = 1.0f;
         save_layout_settings();
     }, m_font_11);
-    make_button(make_rect(x + 320, y + 68, 160, 28), "Готово", color_f(0.24f, 0.80f, 0.50f), [this]() {
+    make_button(make_rect(x + 580, y + 26, 164, 51), "Готово", color_f(0.24f, 0.80f, 0.50f), [this]() {
         m_layout_edit = false;
         save_layout_settings();
-    }, m_font_11);
+    }, m_font_14);
 }
 
 void GameHUD::press_layout_editor(int x, int y) {
@@ -2290,9 +2370,10 @@ void GameHUD::press_layout_editor(int x, int y) {
     bool resize = false;
     int best_area = 0;
     for (const auto& entry : m_block_bounds) {
+        if (!editable_now(entry.first)) continue;
         const irr::core::recti r = placed_block(entry.first);
         if (!pt_in_rect(x, y, r)) continue;
-        const bool corner = x >= r.LowerRightCorner.X - 16 && y >= r.LowerRightCorner.Y - 16;
+        const bool corner = x >= r.LowerRightCorner.X - 12 && y >= r.LowerRightCorner.Y - 12;
         const int area = r.getWidth() * r.getHeight();
         if (best.empty() || (corner && !resize) || (corner == resize && area < best_area)) {
             best = entry.first;
@@ -2300,29 +2381,37 @@ void GameHUD::press_layout_editor(int x, int y) {
             best_area = area;
         }
     }
+    m_selected_block = best;
     if (best.empty()) return;
     m_edit_block = best;
     m_edit_resize = resize;
     m_edit_mouse_x = x;
     m_edit_mouse_y = y;
-    m_edit_start = m_layout[best];
+    m_edit_start = m_layout.count(best) ? m_layout.at(best) : BlockLayout{};
 }
 
 void GameHUD::drag_layout_editor(int x, int y) {
     if (m_edit_block.empty() || !m_lmb_down || !m_block_bounds.count(m_edit_block)) return;
     const irr::core::recti n = m_block_bounds.at(m_edit_block);
+    const std::string parent = parent_block(m_edit_block);
+    const Xform up = parent.empty() ? Xform{} : own_transform(parent);
     BlockLayout l = m_edit_start;
-    const float mx = static_cast<float>(x - m_edit_mouse_x), my = static_cast<float>(y - m_edit_mouse_y);
+    const float mx = static_cast<float>(x - m_edit_mouse_x) / up.sx, my = static_cast<float>(y - m_edit_mouse_y) / up.sy;
+    if (mx == 0.0f && my == 0.0f) return;
     if (m_edit_resize) {
-        l.sx = clampf(m_edit_start.sx + mx / static_cast<float>(std::max(1, n.getWidth())), 0.5f, 3.0f);
-        l.sy = clampf(m_edit_start.sy + my / static_cast<float>(std::max(1, n.getHeight())), 0.5f, 3.0f);
+        l.sx = clampf(m_edit_start.sx + mx / static_cast<float>(std::max(1, n.getWidth())), 0.4f, 3.0f);
+        l.sy = clampf(m_edit_start.sy + my / static_cast<float>(std::max(1, n.getHeight())), 0.4f, 3.0f);
     } else {
         const irr::core::dimension2du screen = m_driver->getScreenSize();
-        // At least a corner of the block always stays on screen.
-        l.dx = clampf(m_edit_start.dx + mx, static_cast<float>(40 - n.UpperLeftCorner.X - n.getWidth()),
-                      static_cast<float>(static_cast<int>(screen.Width) - 40 - n.UpperLeftCorner.X));
-        l.dy = clampf(m_edit_start.dy + my, static_cast<float>(-n.UpperLeftCorner.Y),
-                      static_cast<float>(static_cast<int>(screen.Height) - 30 - n.UpperLeftCorner.Y));
+        l.dx = clampf(m_edit_start.dx + mx, -static_cast<float>(screen.Width), static_cast<float>(screen.Width));
+        l.dy = clampf(m_edit_start.dy + my, -static_cast<float>(screen.Height), static_cast<float>(screen.Height));
+        if (parent.empty()) {
+            // At least a corner of a panel always stays on screen.
+            l.dx = clampf(l.dx, static_cast<float>(40 - n.UpperLeftCorner.X - n.getWidth()),
+                          static_cast<float>(static_cast<int>(screen.Width) - 40 - n.UpperLeftCorner.X));
+            l.dy = clampf(l.dy, static_cast<float>(-n.UpperLeftCorner.Y),
+                          static_cast<float>(static_cast<int>(screen.Height) - 30 - n.UpperLeftCorner.Y));
+        }
     }
     m_layout[m_edit_block] = l;
 }
@@ -2335,12 +2424,15 @@ void GameHUD::load_layout_settings() {
             in >> m_bg_opacity >> m_button_opacity;
             m_bg_opacity = clampf(m_bg_opacity, 0.1f, 1.0f);
             m_button_opacity = clampf(m_button_opacity, 0.1f, 1.0f);
+        } else if (key == "hidden") {
+            std::string id;
+            if (in >> id && id != "inv.window" && id != "inv.close") m_hidden[id] = true;
         } else if (key == "block") {
             std::string id;
             BlockLayout l;
             if (in >> id >> l.dx >> l.dy >> l.sx >> l.sy) {
-                l.sx = clampf(l.sx, 0.5f, 3.0f);
-                l.sy = clampf(l.sy, 0.5f, 3.0f);
+                l.sx = clampf(l.sx, 0.4f, 3.0f);
+                l.sy = clampf(l.sy, 0.4f, 3.0f);
                 m_layout[id] = l;
             }
         }
@@ -2351,6 +2443,7 @@ void GameHUD::save_layout_settings() const {
     std::ofstream out("ui_layout.ini", std::ios::trunc);
     if (!out) return;
     out << "opacity " << m_bg_opacity << " " << m_button_opacity << "\n";
+    for (const auto& e : m_hidden) out << "hidden " << e.first << "\n";
     for (const auto& e : m_layout) out << "block " << e.first << " " << e.second.dx << " " << e.second.dy << " " << e.second.sx << " " << e.second.sy << "\n";
 }
 
@@ -3926,6 +4019,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = (sh - h) / 2;
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
+    begin_block("inv.window");
     // Own picture is drawn a little larger than the window, so ornaments can stick out.
     // With an own picture the section backgrounds are not drawn: only cells, buttons and text.
     const bool own_skin = draw_hud_skin("hud_inventory", win);
@@ -3936,24 +4030,32 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     }
     m_blocking_rects.push_back(win);
 
+    const int lp_x = x0 + 12, lp_y = y0 + 64, lp_w = 416, lp_h = h - 76;
+    const int rp_x = lp_x + lp_w + 12, rp_y = lp_y, rp_w = w - 24 - lp_w - 12, rp_h = lp_h;
+    if (!own_skin) {
+        draw_panel(make_rect(lp_x, lp_y, lp_w, lp_h), color_f(0.04f, 0.05f, 0.09f, 0.62f), color_f(0.45f, 0.38f, 0.24f), 2);
+        draw_panel(make_rect(rp_x, rp_y, rp_w, rp_h), color_f(0.04f, 0.05f, 0.09f, 0.62f), color_f(0.45f, 0.38f, 0.24f), 2);
+    }
+
+    begin_block("inv.portrait");
     // Header
     draw_panel(make_rect(x0 + 24, y0 + 10, 44, 44), color_f(0.04f, 0.05f, 0.08f), color_f(0.86f, 0.68f, 0.26f), 2);
     irr::video::ITexture* inventory_portrait = m_world->get_player_portrait_tex();
     if (!inventory_portrait) inventory_portrait = get_portrait_texture("necro");
     draw_icon(inventory_portrait, make_rect(x0 + 27, y0 + 13, 38, 38), irr::video::SColor(255, 255, 255, 255), nullptr, false);
+    begin_block("inv.close");
     make_button(make_rect(x0 + w - 62, y0 + 10, 48, 44), "X", color_f(0.98f, 0.16f, 0.16f),
                 [this]() { m_modal = HudModal::None; }, m_font_18);
 
     // Left Paperdoll Panel
-    const int lp_x = x0 + 12, lp_y = y0 + 64, lp_w = 416, lp_h = h - 76;
-    if (!own_skin) draw_panel(make_rect(lp_x, lp_y, lp_w, lp_h), color_f(0.04f, 0.05f, 0.09f, 0.62f), color_f(0.45f, 0.38f, 0.24f), 2);
-
+    begin_block("inv.name");
     char banner[64];
     snprintf(banner, sizeof(banner), "НЕКРОМАНТ - УРОВЕНЬ %d", m_world->get_level());
     draw_text(m_font_14, banner, make_rect(lp_x, lp_y + 8, lp_w, 22), color_f(0.95f, 0.80f, 0.42f), true, true);
 
     const auto& eq = m_world->get_equipped_gear();
     auto draw_eq_slot = [&](const std::string& slot_id, int sx, int sy) {
+        begin_block("inv.eq." + slot_id);
         const irr::core::recti br(sx, sy, sx + 52, sy + 52);
         auto it = eq.find(slot_id);
         if (it != eq.end() && it->second.valid) {
@@ -3995,6 +4097,7 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
         draw_eq_slot(rslots[i], lp_x + lp_w - 66, lp_y + 42 + static_cast<int>(i) * 76);
     }
 
+    begin_block("inv.model");
     // Center 3D Paperdoll RTT
     m_paperdoll_vp_rect = make_rect(lp_x + 84, lp_y + 40, 248, 300);
     draw_panel(m_paperdoll_vp_rect, color_f(0.03f, 0.04f, 0.08f, 0.25f), color_f(0.42f, 0.36f, 0.24f), 2);
@@ -4011,6 +4114,9 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
               make_rect(m_paperdoll_vp_rect.UpperLeftCorner.X, m_paperdoll_vp_rect.LowerRightCorner.Y - 19, m_paperdoll_vp_rect.getWidth(), 16),
               color_f(0.68f, 0.76f, 0.86f), true, true);
 
+    m_paperdoll_vp_rect = m_canvas.hidden ? irr::core::recti(0, 0, 0, 0) : m_canvas.R(m_paperdoll_vp_rect);
+
+    begin_block("inv.stats");
     // Center Stats box
     const irr::core::recti st_box(lp_x + 84, lp_y + 346, lp_x + 84 + 248, lp_y + 346 + 90);
     if (!own_skin) draw_panel(st_box, color_f(0.06f, 0.08f, 0.12f, 0.96f), color_f(0.32f, 0.36f, 0.44f), 1);
@@ -4036,18 +4142,18 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     }
 
     // Right Panel: 8 Bag Slots + Inventory Grid + Inspector
-    const int rp_x = lp_x + lp_w + 12, rp_y = lp_y, rp_w = w - 24 - lp_w - 12, rp_h = lp_h;
-    if (!own_skin) draw_panel(make_rect(rp_x, rp_y, rp_w, rp_h), color_f(0.04f, 0.05f, 0.09f, 0.62f), color_f(0.45f, 0.38f, 0.24f), 2);
-
     const auto& inv = m_world->get_inventory();
     int used_count = 0;
     for (const auto& it : inv) if (it.valid) ++used_count;
 
+    begin_block("inv.bag_title");
     draw_text(m_font_14, "Рюкзак · Дополнительные сумки (8 яч.)", make_rect(rp_x + 12, rp_y + 8, 360, 20), color_f(0.95f, 0.80f, 0.42f));
+    begin_block("inv.capacity");
     char cap_b[48];
     snprintf(cap_b, sizeof(cap_b), "Занято: %d / %zu яч.", used_count, inv.size());
     draw_text(m_font_14, cap_b, make_rect(rp_x + rp_w - 180, rp_y + 8, 168, 20), color_f(0.18f, 0.85f, 0.76f), true, true);
 
+    begin_block("inv.bags");
     const auto& bags = m_world->get_bag_slots();
     if (!own_skin) draw_panel(make_rect(rp_x + 10, rp_y + 32, rp_w - 20, 60), color_f(0.05f, 0.07f, 0.11f, 0.94f), color_f(0.30f, 0.34f, 0.42f), 1);
     for (int i = 0; i < 8; ++i) {
@@ -4073,18 +4179,23 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
         }
     }
 
+    begin_block("inv.hint");
     // Bags toolbar
     const int tb_y = rp_y + 100;
     draw_text(m_font_11, "Сумки (ПКМ — надеть / использовать)", make_rect(rp_x + 12, tb_y + 4, 290, 20), color_f(0.90f, 0.84f, 0.64f));
+    begin_block("inv.autoloot");
     const std::string al_txt = std::string(m_world->is_auto_loot() ? "[V] " : "[ ] ") + "Автолут";
     make_button(make_rect(rp_x + 310, tb_y, 92, 26), al_txt,
                 m_world->is_auto_loot() ? color_f(0.28f, 0.88f, 0.56f) : color_f(0.45f, 0.50f, 0.58f),
                 [this]() { m_world->set_auto_loot(!m_world->is_auto_loot()); });
+    begin_block("inv.collect");
     make_button(make_rect(rp_x + 408, tb_y, 88, 26), "Сбор [" + key_short(m_keybinds.loot_key) + "]", color_f(0.28f, 0.84f, 0.50f),
                 [this]() { m_world->collect_nearby_loot(); });
+    begin_block("inv.shop");
     make_button(make_rect(rp_x + 502, tb_y, 86, 26), "Лавка [" + key_short(m_keybinds.shop_win) + "]", color_f(0.98f, 0.78f, 0.24f),
                 [this]() { m_modal = HudModal::Shop; });
 
+    begin_block("inv.grid");
     // Inventory Grid (8 cols, 4 visible rows = 32 cells scrollable)
     m_inv_scroll_rect = make_rect(rp_x + 10, rp_y + 132, rp_w - 20, 266);
     draw_panel(m_inv_scroll_rect, color_f(0.03f, 0.05f, 0.08f, 0.94f), color_f(0.32f, 0.36f, 0.44f), 1);
@@ -4150,6 +4261,9 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
                     });
     }
 
+    m_inv_scroll_rect = m_canvas.hidden ? irr::core::recti(0, 0, 0, 0) : m_canvas.R(m_inv_scroll_rect);
+
+    begin_block("inv.info");
     // Inspector Box
     const irr::core::recti insp(rp_x + 10, rp_y + 406, rp_x + rp_w - 10, rp_y + 516);
     if (!own_skin) draw_panel(insp, color_f(0.06f, 0.08f, 0.13f, 0.96f), color_f(0.45f, 0.38f, 0.24f), 1);
@@ -4204,12 +4318,14 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
                   make_rect(insp.UpperLeftCorner.X + 10, insp.UpperLeftCorner.Y + 40, 540, 20), color_f(0.68f, 0.74f, 0.82f));
     }
 
+    begin_block("inv.gold");
     // Gold footer
     char gstr[48];
     snprintf(gstr, sizeof(gstr), "%d зол.", m_world->get_gold());
     const irr::core::recti gf(rp_x + rp_w - 130, rp_y + rp_h - 36, rp_x + rp_w - 10, rp_y + rp_h - 8);
     draw_panel(gf, color_f(0.06f, 0.07f, 0.11f, 0.96f), color_f(0.76f, 0.58f, 0.22f), 1);
     draw_text(m_font_14, gstr, gf, color_f(0.99f, 0.84f, 0.32f), true, true);
+    end_block();
 }
 
 void GameHUD::render_modal_talents(int sw, int sh) {
@@ -6386,8 +6502,10 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                     [this]() { m_theme_selected_index = clamp_i(m_theme_selected_index - 1, 0, m_theme_entry_count - 1); save_theme_settings(); }, m_font_11);
         make_button(make_rect(list_x + 112, list_y + visible_rows * row_h + 6, 104, 26), "Вниз", color_f(0.40f, 0.50f, 0.62f),
                     [this]() { m_theme_selected_index = clamp_i(m_theme_selected_index + 1, 0, m_theme_entry_count - 1); save_theme_settings(); }, m_font_11);
-        make_button(make_rect(list_x, list_y + visible_rows * row_h + 38, 216, 26), "Редактор панелей", color_f(0.96f, 0.72f, 0.22f),
-                    [this]() { m_modal = HudModal::None; m_layout_edit = true; }, m_font_11);
+        make_button(make_rect(list_x, list_y + visible_rows * row_h + 38, 106, 26), "Ред. панелей", color_f(0.96f, 0.72f, 0.22f),
+                    [this]() { m_modal = HudModal::None; m_edit_inventory = false; m_selected_block.clear(); m_layout_edit = true; }, m_font_11);
+        make_button(make_rect(list_x + 110, list_y + visible_rows * row_h + 38, 110, 26), "Ред. инвентаря", color_f(0.96f, 0.72f, 0.22f),
+                    [this]() { m_modal = HudModal::Inventory; m_edit_inventory = true; m_selected_block.clear(); m_layout_edit = true; }, m_font_11);
         const ThemeEntry& selected = entries[static_cast<size_t>(m_theme_selected_index)];
         const int control_x = list_x + list_w + 14, control_w = body.LowerRightCorner.X - control_x - 10, by = body.UpperLeftCorner.Y;
         draw_text(m_font_14, selected.label, make_rect(control_x, by + 6, control_w, 24), color_f(0.96f, 0.86f, 0.48f));

@@ -132,6 +132,15 @@ private:
     irr::core::recti placed_block(const std::string& id) const;
     irr::core::position2di block_point(const std::string& id, int x, int y) const; // screen -> natural
     void render_layout_editor(int sw, int sh);
+    struct Xform { float sx = 1.0f, sy = 1.0f, tx = 0.0f, ty = 0.0f; };
+    Xform own_transform(const std::string& id) const;   // block's own move and stretch
+    Xform block_transform(const std::string& id) const; // including the window it belongs to
+    static std::string parent_block(const std::string& id);
+    bool editable_now(const std::string& id) const;
+    std::unordered_map<std::string, bool> m_hidden;
+    bool m_edit_inventory = false;
+    bool m_editor_bar_bottom = false;
+    std::string m_selected_block;
     void press_layout_editor(int x, int y);
     void drag_layout_editor(int x, int y);
     void load_layout_settings();

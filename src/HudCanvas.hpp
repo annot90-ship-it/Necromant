@@ -12,6 +12,7 @@ struct HudCanvas {
     float ax = 0, ay = 0;                // anchor: natural top-left of the block
     float dx = 0, dy = 0, sx = 1, sy = 1;
     float opacity = 1.0f;                // of the layer being drawn
+    bool hidden = false;                 // the block is switched off: measure, do not draw
     irr::core::recti seen;               // natural bounds of what the block drew
     bool has_seen = false;
 
@@ -37,6 +38,7 @@ struct HudCanvas {
     void draw2DImage(const irr::video::ITexture* tex, const irr::core::recti& dest, const irr::core::recti& src,
                      const irr::core::recti* clip = nullptr, const irr::video::SColor* colors = nullptr, bool alpha = false) {
         note(dest);
+        if (hidden) return;
         irr::video::SColor faded[4];
         for (int i = 0; i < 4; ++i) faded[i] = C(colors ? colors[i] : irr::video::SColor(255, 255, 255, 255));
         irr::core::recti moved_clip;
@@ -52,6 +54,7 @@ struct HudCanvas {
     }
     void draw2DRectangle(irr::video::SColor color, const irr::core::recti& pos, const irr::core::recti* clip = nullptr) {
         note(pos);
+        if (hidden) return;
         irr::core::recti moved_clip;
         if (clip) moved_clip = R(*clip);
         driver->draw2DRectangle(C(color), R(pos), clip ? &moved_clip : nullptr);
@@ -59,16 +62,18 @@ struct HudCanvas {
     void draw2DRectangle(const irr::core::recti& pos, irr::video::SColor lu, irr::video::SColor ru,
                          irr::video::SColor ld, irr::video::SColor rd, const irr::core::recti* clip = nullptr) {
         note(pos);
+        if (hidden) return;
         irr::core::recti moved_clip;
         if (clip) moved_clip = R(*clip);
         driver->draw2DRectangle(R(pos), C(lu), C(ru), C(ld), C(rd), clip ? &moved_clip : nullptr);
     }
     void draw2DRectangleOutline(const irr::core::recti& pos, irr::video::SColor color) {
         note(pos);
+        if (hidden) return;
         driver->draw2DRectangleOutline(R(pos), C(color));
     }
     void draw2DLine(const irr::core::position2di& a, const irr::core::position2di& b, irr::video::SColor color) {
-        driver->draw2DLine(P(a), P(b), C(color));
+        if (!hidden) driver->draw2DLine(P(a), P(b), C(color));
     }
 };
 
