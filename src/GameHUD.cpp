@@ -1737,7 +1737,7 @@ void GameHUD::draw_title_banner(const irr::core::recti& win, const std::string& 
     const int bw = text_w + 100;
     const int cx = (win.UpperLeftCorner.X + win.LowerRightCorner.X) / 2;
     const irr::core::recti r(cx - bw / 2, win.UpperLeftCorner.Y - 8, cx - bw / 2 + bw, win.UpperLeftCorner.Y + 40);
-    split = m_canvas.active && m_block_id.size() > 7 && m_block_id.rfind(".window") == m_block_id.size() - 7;
+    split = m_canvas.active && m_block_id != "set.window" && m_block_id.size() > 7 && m_block_id.rfind(".window") == m_block_id.size() - 7;
     const std::string prefix = split ? m_block_id.substr(0, m_block_id.size() - 7) : std::string();
     if (split) begin_block(prefix + ".ribbon");
     if (irr::video::ITexture* tex = get_skin_texture("banner")) {
@@ -2153,6 +2153,7 @@ void GameHUD::render() {
 
     m_click_zones.clear();
     m_blocking_rects.clear();
+    m_window_buttons.clear();
     m_tooltip.visible = false;
     m_canvas.driver = m_driver;
     m_own_window = false;
@@ -2213,6 +2214,12 @@ void GameHUD::render() {
     else if (m_modal == HudModal::Shop) follow(m_shop_scroll_rect, "shop.body");
     else if (m_modal == HudModal::Spellbook) follow(m_spellbook_scroll_rect, "book.list");
     else if (m_modal == HudModal::QuestLog) follow(m_quest_list_rect, "qlog.list");
+    else if (m_modal == HudModal::Settings) {
+        for (irr::core::recti* r : {&m_dist_slider_rect, &m_music_slider_rect, &m_sfx_slider_rect, &m_xp_slider_rect,
+                                    &m_theme_list_rect, &m_model_list_rect, &m_model_animation_dropdown_rect,
+                                    &m_model_animation_actions_rect, &m_admin_sound_list_rect})
+            follow(*r, "set.window");
+    }
 
     m_own_window = false;
     if (m_layout_edit) {
@@ -2228,8 +2235,8 @@ namespace {
 struct EditWindow { const char* prefix; const char* title; };
 const EditWindow kEditWindows[] = {
     {"inv", "Инвентарь"}, {"tal", "Таланты"}, {"book", "Книга умений"}, {"qlog", "Журнал"}, {"qgiv", "Хранитель"},
-    {"map", "Карта"}, {"shop", "Лавка"}, {"fish", "Рыболов"}, {"stable", "Конюх"}};
-constexpr int kEditWindowCount = 9;
+    {"map", "Карта"}, {"shop", "Лавка"}, {"fish", "Рыболов"}, {"stable", "Конюх"}, {"set", "Настройки"}};
+constexpr int kEditWindowCount = 10;
 }
 
 std::string GameHUD::parent_block(const std::string& id) {
@@ -2240,7 +2247,7 @@ std::string GameHUD::parent_block(const std::string& id) {
 }
 
 bool GameHUD::editable_now(const std::string& id) const {
-    if (id.find('.') == std::string::npos) return !m_edit_inventory;
+    if (id.find('.') == std::string::npos) return true;
     return m_edit_inventory && id.rfind(m_edit_prefix + ".", 0) == 0;
 }
 
@@ -2432,27 +2439,27 @@ void GameHUD::render_layout_editor(int sw, int sh) {
     }, m_font_11, !has);
     make_button(make_rect(x + 386, y + 53, 170, 24), "Сбросить всё", color_f(0.90f, 0.35f, 0.30f), [this]() {
         for (auto it = m_layout.begin(); it != m_layout.end();) {
-            if (editable_now(it->first)) it = m_layout.erase(it);
+            if (in_reset_scope(it->first)) it = m_layout.erase(it);
             else ++it;
         }
         for (auto it = m_hidden.begin(); it != m_hidden.end();) {
-            if (editable_now(it->first)) it = m_hidden.erase(it);
+            if (in_reset_scope(it->first)) it = m_hidden.erase(it);
             else ++it;
         }
         for (auto it = m_deleted.begin(); it != m_deleted.end();) {
-            if (editable_now(it->first)) it = m_deleted.erase(it);
+            if (in_reset_scope(it->first)) it = m_deleted.erase(it);
             else ++it;
         }
         for (auto it = m_alpha.begin(); it != m_alpha.end();) {
-            if (editable_now(it->first)) it = m_alpha.erase(it);
+            if (in_reset_scope(it->first)) it = m_alpha.erase(it);
             else ++it;
         }
         for (auto it = m_text_color.begin(); it != m_text_color.end();) {
-            if (editable_now(it->first)) it = m_text_color.erase(it);
+            if (in_reset_scope(it->first)) it = m_text_color.erase(it);
             else ++it;
         }
         for (auto it = m_text_name.begin(); it != m_text_name.end();) {
-            if (editable_now(it->first)) it = m_text_name.erase(it);
+            if (in_reset_scope(it->first)) it = m_text_name.erase(it);
             else ++it;
         }
         m_bg_opacity = m_button_opacity = 1.0f;
@@ -2543,18 +2550,29 @@ void GameHUD::press_layout_editor(int x, int y) {
     std::string best;
     bool resize = false;
     int best_area = 0;
+    bool best_window = false;
     for (const auto& entry : m_block_bounds) {
         if (!editable_now(entry.first) || m_deleted.count(entry.first)) continue;
         const irr::core::recti r = placed_block(entry.first);
         if (!pt_in_rect(x, y, r)) continue;
         const bool corner = x >= r.LowerRightCorner.X - 12 && y >= r.LowerRightCorner.Y - 12;
         const int area = r.getWidth() * r.getHeight();
-        if (best.empty() || (corner && !resize) || (corner == resize && area < best_area)) {
+        const bool in_window = entry.first.find('.') != std::string::npos;
+        if (best.empty() || (in_window && !best_window) ||
+            (in_window == best_window && ((corner && !resize) || (corner == resize && area < best_area)))) {
+            best_window = in_window;
             best = entry.first;
             resize = corner;
             best_area = area;
         }
     }
+    m_click_window = HudModal::None;
+    for (const auto& target : m_window_buttons) {
+        const irr::core::position2di at = block_point(target.block, x, y);
+        if (pt_in_rect(at.X, at.Y, target.rect)) m_click_window = target.window;
+    }
+    m_edit_mouse_x = x;
+    m_edit_mouse_y = y;
     m_selected_block = best;
     if (best.empty()) return;
     m_edit_block = best;
@@ -2570,6 +2588,8 @@ void GameHUD::drag_layout_editor(int x, int y) {
     const std::string parent = parent_block(m_edit_block);
     const Xform up = parent.empty() ? Xform{} : own_transform(parent);
     BlockLayout l = m_edit_start;
+    // A shaky click on a menu button must not move the menu.
+    if (m_click_window != HudModal::None && std::abs(x - m_edit_mouse_x) < 5 && std::abs(y - m_edit_mouse_y) < 5) return;
     const float mx = static_cast<float>(x - m_edit_mouse_x) / up.sx, my = static_cast<float>(y - m_edit_mouse_y) / up.sy;
     if (mx == 0.0f && my == 0.0f) return;
     if (m_edit_resize) {
@@ -2666,18 +2686,34 @@ const char* GameHUD::window_prefix(HudModal modal) {
         case HudModal::Shop: return "shop";
         case HudModal::FishingTrainer: return "fish";
         case HudModal::StableMaster: return "stable";
+        case HudModal::Settings: return "set";
         default: return nullptr;
     }
+}
+
+void GameHUD::edit_open(HudModal window) {
+    // The same button again closes the window and leaves only the panels.
+    const bool close = m_edit_inventory && m_modal == window;
+    m_modal = close ? HudModal::None : window;
+    m_edit_inventory = !close;
+    if (!close) m_edit_prefix = window_prefix(window);
+    m_selected_block.clear();
+    m_edit_block.clear();
+}
+
+bool GameHUD::in_reset_scope(const std::string& id) const {
+    return editable_now(id) && (id.find('.') != std::string::npos) == m_edit_inventory;
 }
 
 void GameHUD::edit_next_window() {
     static const HudModal modals[kEditWindowCount] = {
         HudModal::Inventory, HudModal::Talents, HudModal::Spellbook, HudModal::QuestLog, HudModal::QuestGiver,
-        HudModal::WorldMap, HudModal::Shop, HudModal::FishingTrainer, HudModal::StableMaster};
+        HudModal::WorldMap, HudModal::Shop, HudModal::FishingTrainer, HudModal::StableMaster, HudModal::Settings};
     int next = 0;
     for (int i = 0; i < kEditWindowCount; ++i) if (m_edit_prefix == kEditWindows[i].prefix) next = (i + 1) % kEditWindowCount;
     m_edit_prefix = kEditWindows[next].prefix;
     m_modal = modals[next];
+    m_edit_inventory = true;
     m_selected_block.clear();
     m_edit_block.clear();
 }
@@ -2687,7 +2723,8 @@ bool GameHUD::is_protected(const std::string& id) {
         const std::string t = tail;
         return id.size() >= t.size() && id.compare(id.size() - t.size(), t.size(), t) == 0;
     };
-    return ends(".window") || ends(".close");
+    // The settings window is the way into the editor, nothing in it can be removed.
+    return ends(".window") || ends(".close") || id.rfind("set.", 0) == 0;
 }
 
 bool GameHUD::can_rename(const std::string& id) {
@@ -3306,7 +3343,7 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
 void GameHUD::render_buff_bar(int sw) {
     if (!m_world) return;
     std::vector<ActiveBuffDisplay> buffs = m_world->get_active_buffs();
-    if (buffs.empty() && m_layout_edit && !m_edit_inventory) {
+    if (buffs.empty() && m_layout_edit) {
         // Samples, so the effect timers can be placed without drinking anything.
         buffs = {{"scroll_power", "Тёмная мощь", "", 45.0f, 60.0f, color_f(0.75f, 0.42f, 0.98f)},
                  {"bone_shield", "Костяной щит", "", 6.0f, 6.5f, color_f(0.32f, 0.84f, 0.98f)}};
@@ -3441,6 +3478,8 @@ void GameHUD::render_minimap(int sw, int) {
     make_button(make_rect(x0 + 36, zy, 28, 22), "-", color_f(0.84f, 0.66f, 0.26f), [this]() {
         m_minimap_zoom = clampf(m_minimap_zoom - 0.5f, 0.8f, 4.5f);
     });
+    m_window_buttons.push_back({"mapbuttons", make_rect(x0 + 68, zy, 120, 22), HudModal::WorldMap});
+    m_window_buttons.push_back({"mapbuttons", make_rect(x0 + 192, zy, 30, 22), HudModal::Settings});
     make_button(make_rect(x0 + 68, zy, 120, 22), "Карта [" + key_short(m_keybinds.map_win) + "]", color_f(0.18f, 0.83f, 0.75f), [this]() {
         toggle_modal(HudModal::WorldMap);
     });
@@ -3560,7 +3599,7 @@ void GameHUD::render_quest_tracker(int sw, int sh) {
         }
         if (!progress.empty()) entries.push_back({static_cast<int>(qi), def->title, progress});
     }
-    if (entries.empty() && m_layout_edit && !m_edit_inventory)
+    if (entries.empty() && m_layout_edit)
         entries.push_back({0, "Пример задания", "Скелеты — 0/5"});
     if (entries.empty()) return;
     const int panel_w = 246, x = std::max(8, sw - panel_w - 12), y = 266, row_h = 36;
@@ -4294,6 +4333,13 @@ void GameHUD::render_micro_menu(int sw, int sh) {
                   color_f(1.0f, 1.0f, 1.0f), true, true);
     };
     const int y = y0 + 3;
+    {
+        const HudModal opens[9] = {HudModal::Inventory, HudModal::Talents, HudModal::Spellbook, HudModal::QuestLog,
+                                   HudModal::Inventory, HudModal::Shop, HudModal::None, HudModal::WorldMap, HudModal::Settings};
+        for (int i = 0; i < 9; ++i)
+            if (opens[i] != HudModal::None)
+                m_window_buttons.push_back({"menu", make_rect(x0 + 4 + i * (bw + gap), y, bw, bh), opens[i]});
+    }
     micro_button(make_rect(x, y, bw, bh), "hero", "Герой\n[" + key_short(m_keybinds.char_win) + "]", color_f(0.84f, 0.66f, 0.26f),
                 [this]() { toggle_modal(HudModal::Inventory); }); x += bw + gap;
     micro_button(make_rect(x, y, bw, bh), "talents", "Тал.\n[" + key_short(m_keybinds.talents_win) + "]", color_f(0.96f, 0.62f, 0.06f),
@@ -7332,6 +7378,7 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
             m_key_down[kc] = down;
         }
         m_shift_down = event.KeyInput.Shift;
+        m_key_repeat = was_down;
         // In the layout editor a held arrow keeps moving the element.
         if (down && (!was_down || m_layout_edit)) {
             return handle_key_press(kc);
@@ -7669,9 +7716,14 @@ bool GameHUD::handle_mouse_press(int x, int y, bool is_rmb) {
 
 bool GameHUD::handle_mouse_release(int x, int y, bool is_rmb) {
     if (m_layout_edit) {
-        if (!is_rmb && !m_edit_block.empty()) {
-            m_edit_block.clear();
-            save_layout_settings();
+        if (!is_rmb) {
+            if (!m_edit_block.empty()) {
+                m_edit_block.clear();
+                save_layout_settings();
+            }
+            if (m_click_window != HudModal::None && std::abs(x - m_edit_mouse_x) < 5 && std::abs(y - m_edit_mouse_y) < 5)
+                edit_open(m_click_window);
+            m_click_window = HudModal::None;
         }
         return true;
     }
@@ -7797,6 +7849,14 @@ bool GameHUD::handle_key_press(irr::EKEY_CODE kc) {
         if (kc == irr::KEY_ESCAPE) {
             m_layout_edit = false;
             save_layout_settings();
+        }
+        if (!m_key_repeat) {
+            if (kc == m_keybinds.char_win || kc == m_keybinds.bags_win) edit_open(HudModal::Inventory);
+            else if (kc == m_keybinds.talents_win) edit_open(HudModal::Talents);
+            else if (kc == m_keybinds.spellbook_win) edit_open(HudModal::Spellbook);
+            else if (kc == m_keybinds.quests_win) edit_open(HudModal::QuestLog);
+            else if (kc == m_keybinds.shop_win) edit_open(HudModal::Shop);
+            else if (kc == m_keybinds.map_win) edit_open(HudModal::WorldMap);
         }
         const int step = m_shift_down ? 10 : 1;
         if (kc == irr::KEY_LEFT) nudge_selected(-step, 0);

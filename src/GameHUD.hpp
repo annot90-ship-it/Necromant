@@ -152,6 +152,12 @@ private:
     static const char* window_prefix(HudModal modal);
     static bool is_protected(const std::string& id);
     void edit_next_window();
+    void edit_open(HudModal window);
+    bool in_reset_scope(const std::string& id) const;
+    struct WindowButton { std::string block; irr::core::recti rect; HudModal window; };
+    std::vector<WindowButton> m_window_buttons;
+    HudModal m_click_window = HudModal::None;
+    bool m_key_repeat = false;
     static bool can_rename(const std::string& id);
     std::string label_text(const std::string& original);
     void commit_caption();
