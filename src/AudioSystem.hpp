@@ -20,7 +20,11 @@ enum class SfxWave {
 enum class MoveSfx { StepGrass, StepStone, Swim, Hoof, Gallop, Paw, Wing, BoneWings, Jump, Land, LionRoar };
 
 // Непрерывные слои окружения; порядок совпадает с Sample начиная с AmbWind.
-enum class Ambient { Wind, Shore, Birds, Drone, Sanctuary, Portal, Count };
+enum class Ambient { Wind, Shore, Birds, Drone, Sanctuary, Portal, Heartbeat, Count };
+
+// Некромант и интерфейс; порядок совпадает с Sample начиная с Click.
+enum class UiSfx { Click, Open, Close, Coins, Loot, Equip, Unequip, Drink, Scroll, Discard, Anvil,
+                   LevelUp, Talent, QuestAccept, QuestReady, QuestDone, Hurt, Death, MountCall };
 
 class AudioSystem {
 public:
@@ -77,6 +81,7 @@ public:
     void play_fishing_lost();
     void play_movement(MoveSfx sfx, float gain = 1.0f);
     void set_ambient(Ambient layer, float level) { m_amb_target[static_cast<int>(layer)].store(level); }
+    void play_ui(UiSfx sfx) { play_sample(static_cast<Sample>(Click + static_cast<int>(sfx))); }
     void play_portal_arrival() { play_sample(PortalOut); }
     // Непрерывный плеск плота, пока он плывёт.
     void set_raft_moving(bool moving) { m_raft_moving.store(moving); }
@@ -123,7 +128,9 @@ private:
     // Готовые эффекты из assets/audio/sfx (моно, создаёт tools/gen_sfx.py).
     enum Sample { FishCast, FishPlop, FishBite, FishPull, FishCatch, FishLost, RaftLoop,
                   StepGrass, StepStone, Swim, Hoof, Gallop, Paw, Wing, BoneWings, Jump, Land, LionRoar,
-                  AmbWind, AmbShore, AmbBirds, AmbDrone, AmbSanctuary, AmbPortal, PortalOut, SampleCount };
+                  AmbWind, AmbShore, AmbBirds, AmbDrone, AmbSanctuary, AmbPortal, AmbHeartbeat, PortalOut,
+                  Click, Open, Close, Coins, Loot, Equip, Unequip, Drink, Scroll, Discard, Anvil,
+                  LevelUp, Talent, QuestAccept, QuestReady, QuestDone, Hurt, Death, MountCall, SampleCount };
     void play_sample(Sample id, float gain = 1.0f, float rate = 1.0f);
     std::vector<int16_t> m_samples[SampleCount];
     struct SampleVoice { Sample id; float pos; float gain; float rate; };

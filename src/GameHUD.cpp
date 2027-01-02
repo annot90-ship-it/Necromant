@@ -2105,6 +2105,11 @@ bool GameHUD::make_button(const irr::core::recti& r, const std::string& text, ir
 }
 
 void GameHUD::update(float delta) {
+    // Звук окна — по факту смены, откуда бы его ни открыли или закрыли.
+    if (m_modal != m_sound_modal) {
+        if (m_audio) m_audio->play_ui(m_modal == HudModal::None ? UiSfx::Close : UiSfx::Open);
+        m_sound_modal = m_modal;
+    }
     m_frame_delta = delta;
     m_ui_time += delta;
     m_autosave_timer = std::max(0.0f, m_autosave_timer - delta);
@@ -7402,7 +7407,6 @@ void GameHUD::toggle_modal(HudModal target) {
     m_drag_slot = -1;
     m_drag_active = false;
     m_modal = (m_modal == target) ? HudModal::None : target;
-    if (m_audio) m_audio->play_ui_click();
 }
 
 void GameHUD::release_mouse_look() {

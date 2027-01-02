@@ -282,6 +282,7 @@ private:
     std::array<int, 5> m_minion_command_order{1, 2, 0, 3, 4};
 
     HudModal m_modal = HudModal::None;
+    HudModal m_sound_modal = HudModal::None;
     std::string m_rebinding_action;
 
     // Input & drag state

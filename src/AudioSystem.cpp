@@ -101,7 +101,9 @@ void AudioSystem::init() {
     }
     const char* sample_names[SampleCount] = {"fish_cast", "fish_plop", "fish_bite", "fish_pull", "fish_catch", "fish_lost", "raft_loop",
         "step_grass", "step_stone", "swim", "hoof", "gallop", "paw", "wing", "bone_wings", "jump", "land", "lion_roar",
-        "amb_wind", "amb_shore", "amb_birds", "amb_drone", "amb_sanctuary", "amb_portal", "portal_out"};
+        "amb_wind", "amb_shore", "amb_birds", "amb_drone", "amb_sanctuary", "amb_portal", "amb_heartbeat", "portal_out",
+        "ui_click", "ui_open", "ui_close", "coins", "loot", "equip", "unequip", "drink", "scroll", "discard", "anvil",
+        "level_up", "talent", "quest_accept", "quest_ready", "quest_done", "hurt", "death", "mount_call"};
     for (int i = 0; i < SampleCount; ++i) {
         std::ifstream wav("assets/audio/sfx/" + std::string(sample_names[i]) + ".wav", std::ios::binary);
         char header[44] = {};
@@ -334,18 +336,7 @@ void AudioSystem::play_tone(float f0, float f1, float dur, float amp) {
     push_voice(v);
 }
 
-void AudioSystem::play_ui_click() {
-    SfxVoice v1;
-    v1.f0 = 740.0f;
-    v1.f1 = 520.0f;
-    v1.dur = 0.045f;
-    v1.amp = 0.13f;
-    v1.wave = SfxWave::Triangle;
-    v1.env_decay = 2.2f;
-    v1.noise_mix = 0.12f;
-    v1.lp_alpha = 0.55f;
-    push_voice(v1);
-}
+void AudioSystem::play_ui_click() { play_sample(Click); }
 
 void AudioSystem::play_cast() {
     SfxVoice whoosh;
@@ -757,39 +748,9 @@ void AudioSystem::play_summon() {
     push_voice(bone);
 }
 
-void AudioSystem::play_loot() {
-    static constexpr float notes[2] = {659.25f, 987.77f};
-    for (int i = 0; i < 2; ++i) {
-        SfxVoice v;
-        v.f0 = notes[i];
-        v.f1 = notes[i] * 1.03f;
-        v.dur = 0.15f;
-        v.delay = static_cast<float>(i) * 0.06f;
-        v.amp = 0.17f;
-        v.wave = SfxWave::Triangle;
-        v.harm2 = 0.25f;
-        v.env_decay = 1.8f;
-        v.pan = (i == 0) ? -0.15f : 0.15f;
-        push_voice(v);
-    }
-}
+void AudioSystem::play_loot() { play_sample(Loot); }
 
-void AudioSystem::play_level_up() {
-    static constexpr float notes[4] = {392.0f, 493.88f, 587.33f, 783.99f};
-    for (int i = 0; i < 4; ++i) {
-        SfxVoice v;
-        v.f0 = notes[i];
-        v.f1 = notes[i] * 1.02f;
-        v.dur = 0.28f;
-        v.delay = static_cast<float>(i) * 0.07f;
-        v.amp = 0.17f;
-        v.wave = SfxWave::Triangle;
-        v.harm2 = 0.30f;
-        v.env_decay = 1.3f;
-        v.pan = (i % 2 == 0) ? -0.20f : 0.20f;
-        push_voice(v);
-    }
-}
+void AudioSystem::play_level_up() { play_sample(LevelUp); }
 
 void AudioSystem::play_sample(Sample id, float gain, float rate) {
     std::lock_guard<std::mutex> lock(m_sfx_mutex);

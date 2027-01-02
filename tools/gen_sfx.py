@@ -336,13 +336,216 @@ def portal_out():
     return out
 
 
+def boom(f, dur=0.18, grit=0.5):
+    """Глухой удар: низкий падающий тон и шум."""
+    t = np.arange(int(dur * SR)) / SR
+    x = np.sin(2 * np.pi * f * (t - 0.25 * t * t / dur)) * np.exp(-t * 6 / dur) * np.minimum(1, t / 0.004)
+    return x + noise(dur, 80, 900, 0.003, 9) * grit
+
+
+def coin(f, dur=0.35):
+    """Монета: негармоничные металлические призвуки."""
+    t = np.arange(int(dur * SR)) / SR
+    return sum(a * np.sin(2 * np.pi * f * r * t) * np.exp(-t * d) for r, a, d in ((1, 1, 16), (1.52, 0.6, 20), (2.37, 0.35, 26))) * np.minimum(1, t / 0.001)
+
+
+def voices(freqs, sec, attack=0.25):
+    """Мягкий хор: расстроенные голоса с вибрато."""
+    t = np.arange(int(sec * SR)) / SR
+    out = 0
+    for f in freqs:
+        for det in (0.996, 1.004):
+            ph = 2 * np.pi * f * det * t + 0.004 * f / 5 * np.sin(2 * np.pi * 5 * t + rng.uniform(0, 6))
+            out = out + np.sin(ph) + 0.35 * np.sin(2 * ph) + 0.12 * np.sin(3 * ph)
+    return out / len(freqs) * np.minimum(1, t / attack) * np.minimum(1, (sec - t) / (sec * 0.5))
+
+
+def ui_click():
+    out = buf(0.09)
+    put(out, 0, boom(320, 0.05, 0.3), 0.8)
+    put(out, 0, noise(0.03, 1200, 3500, 0.002, 7), 0.25)
+    return out
+
+
+def paper(a, b):
+    out = buf(0.4)
+    put(out, 0, noise(0.3, a, b, 0.07, 5), 0.6)
+    for _ in range(14):
+        put(out, rng.uniform(0.02, 0.22), noise(0.015, 1500, 5000, 0.001, 6), rng.uniform(0.1, 0.35))
+    return out
+
+
+def ui_open():
+    out = paper(500, 3500)
+    put(out, 0.02, boom(150, 0.12, 0.2), 0.35)
+    return out
+
+
+def ui_close():
+    out = paper(300, 2200)
+    put(out, 0.14, boom(110, 0.14, 0.4), 0.6)
+    return out
+
+
+def coins():
+    out = buf(0.7)
+    for i in range(7):
+        put(out, i * 0.045 + rng.uniform(0, 0.02), coin(rng.uniform(1900, 3300)), rng.uniform(0.3, 0.8))
+    put(out, 0.0, noise(0.35, 2500, 7000, 0.02, 4), 0.12)
+    return out
+
+
+def loot():
+    out = buf(1.0)
+    put(out, 0, noise(0.28, 250, 1800, 0.05, 5), 0.7)
+    put(out, 0.06, coin(2500), 0.15)
+    put(out, 0.1, chime(880.0, 0.8), 0.25)
+    put(out, 0.2, chime(1174.7, 0.8), 0.2)
+    return out
+
+
+def equip():
+    out = buf(0.55)
+    put(out, 0, noise(0.22, 300, 2500, 0.06, 4), 0.7)
+    put(out, 0.14, boom(170, 0.14, 0.4), 0.7)
+    for f, g in ((1240, 0.22), (1870, 0.14)):
+        put(out, 0.15, coin(f, 0.3), g)
+    return out
+
+
+def unequip():
+    out = buf(0.4)
+    put(out, 0, coin(1050, 0.2), 0.15)
+    put(out, 0.02, noise(0.3, 250, 1800, 0.08, 4), 0.8)
+    return out
+
+
+def drink():
+    out = buf(1.1)
+    put(out, 0, coin(2900, 0.12), 0.15)
+    for i in range(3):
+        put(out, 0.12 + i * 0.17, bubble(260 - i * 25, 0.11, 0.9), 0.8)
+        put(out, 0.12 + i * 0.17, noise(0.08, 200, 900, 0.01, 4), 0.25)
+    for i, f in enumerate((587.3, 740.0, 880.0)):
+        put(out, 0.55 + i * 0.06, chime(f, 0.45), 0.2)
+    return out
+
+
+def scroll():
+    out = buf(1.2)
+    put(out, 0, paper(700, 4500), 0.8)
+    put(out, 0.18, voices((220.0, 329.6, 440.0), 0.95), 0.18)
+    return out
+
+
+def discard():
+    out = buf(0.35)
+    put(out, 0, noise(0.15, 300, 2000, 0.03, 4), 0.4)
+    put(out, 0.09, boom(95, 0.2, 0.7), 1.0)
+    return out
+
+
+def anvil():
+    out = buf(1.3)
+    for at, g in ((0.0, 0.7), (0.26, 1.0)):
+        t = np.arange(int(0.9 * SR)) / SR
+        ring = sum(a * np.sin(2 * np.pi * 620 * r * t) * np.exp(-t * d) for r, a, d in ((1, 1, 7), (2.76, 0.5, 10), (5.4, 0.25, 18)))
+        put(out, at, ring, 0.35 * g)
+        put(out, at, boom(140, 0.1, 0.9), 0.6 * g)
+    put(out, 0.45, chime(1318.5, 0.8), 0.2)
+    return out
+
+
+def level_up():
+    out = buf(2.6)
+    put(out, 0, voices((146.8, 220.0, 293.7, 370.0, 440.0), 2.4, 0.5), 0.35)
+    for i, f in enumerate((587.3, 740.0, 880.0, 1174.7)):
+        put(out, 0.25 + i * 0.16, chime(f, 1.6), 0.3)
+    put(out, 0, boom(75, 0.5, 0.3), 0.7)
+    return out
+
+
+def talent():
+    out = buf(1.1)
+    put(out, 0, voices((220.0, 329.6), 0.9, 0.15), 0.2)
+    put(out, 0.05, chime(659.3, 0.9), 0.4)
+    put(out, 0.13, chime(987.8, 0.9), 0.25)
+    return out
+
+
+def quest_accept():
+    out = buf(1.2)
+    put(out, 0, paper(600, 3800), 0.6)
+    put(out, 0.2, chime(440.0, 0.9), 0.4)
+    put(out, 0.34, chime(587.3, 0.8), 0.35)
+    return out
+
+
+def quest_ready():
+    out = buf(1.2)
+    for i, f in enumerate((880.0, 1108.7, 1318.5)):
+        put(out, i * 0.1, chime(f, 0.95), 0.35)
+    return out
+
+
+def quest_done():
+    out = buf(2.0)
+    put(out, 0, voices((196.0, 246.9, 293.7), 1.8, 0.35), 0.25)
+    for i, f in enumerate((587.3, 784.0, 987.8)):
+        put(out, 0.12 + i * 0.13, chime(f, 1.4), 0.3)
+    put(out, 0.5, coins(), 0.35)
+    return out
+
+
+def hurt():
+    out = buf(0.35)
+    put(out, 0, boom(120, 0.22, 0.9), 1.0)
+    put(out, 0, noise(0.06, 900, 3000, 0.002, 6), 0.35)
+    return out
+
+
+def death():
+    out = buf(3.2)
+    t = np.arange(int(2.6 * SR)) / SR
+    f = 220 - 130 * t / t[-1]
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    fade = np.minimum(1, t / 0.1) * (1 - t / t[-1])
+    put(out, 0, (np.sin(ph) + 0.5 * np.sin(1.5 * ph) + 0.3 * np.sin(2.01 * ph)) * fade, 0.4)
+    put(out, 0, boom(60, 0.7, 0.5), 1.0)
+    for at in (0.1, 1.4):
+        put(out, at, chime(146.8, 1.7), 0.45)
+    put(out, 0.3, noise(2.4, 150, 900, 0.9, 3), 0.25)
+    return out
+
+
+def heartbeat():
+    out = buf(1.1)
+    put(out, 0.0, boom(58, 0.2, 0.15), 1.0, True)
+    put(out, 0.27, boom(50, 0.2, 0.1), 0.7, True)
+    return out
+
+
+def mount_call():
+    out = buf(1.1)
+    put(out, 0, noise(0.9, 150, 1400, 0.45, 4), 0.8)
+    put(out, 0.1, voices((146.8, 220.0), 0.9, 0.3), 0.18)
+    put(out, 0.45, boom(90, 0.3, 0.6), 0.5)
+    return out
+
+
 for name, fn, peak in (('fish_cast', cast, 0.5), ('fish_plop', plop, 0.6), ('fish_bite', bite, 0.85), ('fish_pull', pull, 0.8),
                        ('fish_catch', catch, 0.45), ('fish_lost', lost, 0.6), ('raft_loop', raft, 0.6),
                        ('step_grass', step_grass, 0.35), ('step_stone', step_stone, 0.35), ('swim', swim, 0.4),
                        ('hoof', hoof, 0.4), ('gallop', gallop, 0.5), ('paw', paw, 0.4), ('wing', wing, 0.55),
                        ('bone_wings', bones, 0.3), ('jump', jump, 0.35), ('land', land, 0.5), ('lion_roar', roar, 0.55),
                        ('amb_wind', wind, 0.22), ('amb_shore', shore, 0.35), ('amb_birds', birds, 0.18), ('amb_drone', drone, 0.3),
-                       ('amb_sanctuary', sanctuary, 0.2), ('amb_portal', portal, 0.4), ('portal_out', portal_out, 0.55)):
+                       ('amb_sanctuary', sanctuary, 0.2), ('amb_portal', portal, 0.4), ('portal_out', portal_out, 0.55),
+                       ('ui_click', ui_click, 0.25), ('ui_open', ui_open, 0.35), ('ui_close', ui_close, 0.35),
+                       ('coins', coins, 0.45), ('loot', loot, 0.45), ('equip', equip, 0.45), ('unequip', unequip, 0.35),
+                       ('drink', drink, 0.6), ('scroll', scroll, 0.5), ('discard', discard, 0.5), ('anvil', anvil, 0.55),
+                       ('level_up', level_up, 0.7), ('talent', talent, 0.45), ('quest_accept', quest_accept, 0.5),
+                       ('quest_ready', quest_ready, 0.45), ('quest_done', quest_done, 0.6), ('hurt', hurt, 0.5),
+                       ('death', death, 0.75), ('amb_heartbeat', heartbeat, 0.6), ('mount_call', mount_call, 0.55)):
     x = fn()
     x *= peak / np.abs(x).max()
     with wave.open(f'{sys.argv[1]}/{name}.wav', 'wb') as w:

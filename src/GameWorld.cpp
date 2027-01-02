@@ -5666,11 +5666,19 @@ void GameWorld::damage_player(float amount, int attacker_enemy_idx) {
         if (m_raft_node) m_raft_node->setVisible(false);
         set_minions_raft_state(false);
         m_dead = true;
+        if (m_audio) {
+            m_audio->set_ambient(Ambient::Heartbeat, 0.0f);
+            m_audio->play_ui(UiSfx::Death);
+        }
         m_respawn_timer = 2.5f;
         play_player_clip("death", 1.0f, true);
         push_toast("Некромант пал! Возрождение в Святилище...");
         push_log("[Бой] Некромант пал!", "combat");
-    } else if (m_action_lock_timer <= 0.0f) {
+    } else if (m_audio && m_hurt_sfx_timer <= 0.0f) {
+        m_hurt_sfx_timer = 0.45f;   // частый урон не должен сливаться в треск
+        m_audio->play_ui(UiSfx::Hurt);
+    }
+    if (m_hp > 0.0f && m_action_lock_timer <= 0.0f) {
         m_action_lock_timer = 0.25f;
         play_player_clip("hit", 1.2f, true);
     }
@@ -5895,7 +5903,6 @@ void GameWorld::trigger_ability(const std::string& ability_id) {
         m_portal_field_pos = m_player_pos;
         m_player_vel.X = 0.0f;
         m_player_vel.Z = 0.0f;
-        if (m_audio) m_audio->play_cast();
         push_toast("Создание порталов: не двигайтесь 3 секунды");
     }
 }
@@ -6269,7 +6276,7 @@ void GameWorld::allocate_talent(const std::string& talent_id) {
 
     m_talent_ranks[talent_id] = cur + 1;
     m_talent_points -= 1;
-    if (m_audio) m_audio->play_ui_click();
+    if (m_audio) m_audio->play_ui(UiSfx::Talent);
     apply_player_stats(false);
     reconcile_squad_caps();
 }
@@ -6288,7 +6295,7 @@ void GameWorld::respec_talents() {
     m_player_gold -= cost;
     for (auto& kv : m_talent_ranks) kv.second = 0;
     m_talent_points += spent;
-    if (m_audio) m_audio->play_ui_click();
+    if (m_audio) m_audio->play_ui(UiSfx::Coins);
     if (cost == 0) push_toast("Таланты сброшены!");
     else {
         char buf[96];
@@ -6752,7 +6759,7 @@ void GameWorld::equip_or_use_item(int inv_idx) {
         if (used) {
             item.count -= 1;
             if (item.count <= 0) item.valid = false;
-            if (m_audio) m_audio->play_cast();
+            if (m_audio) m_audio->play_ui(item.effect_id.rfind("scroll", 0) == 0 ? UiSfx::Scroll : UiSfx::Drink);
             apply_player_stats(false);
             reconcile_squad_caps();
         }
@@ -6771,7 +6778,7 @@ void GameWorld::equip_or_use_item(int inv_idx) {
         m_bag_slots[static_cast<size_t>(empty_bag)] = item;
         item.valid = false;
         sync_inventory_size();
-        if (m_audio) m_audio->play_loot();
+        if (m_audio) m_audio->play_ui(UiSfx::Equip);
         char buf[96];
         snprintf(buf, sizeof(buf), "Надета сумка +%d яч. (всего %d)", m_bag_slots[static_cast<size_t>(empty_bag)].bag_capacity, get_inventory_capacity());
         push_toast(buf);
@@ -6792,7 +6799,7 @@ void GameWorld::equip_or_use_item(int inv_idx) {
     Item prev = it_eq->second;
     it_eq->second = item;
     m_inventory[static_cast<size_t>(inv_idx)] = prev;
-    if (m_audio) m_audio->play_ui_click();
+    if (m_audio) m_audio->play_ui(UiSfx::Equip);
     m_char_equip_anim_req = true;
     apply_player_stats(false);
     reconcile_squad_caps();
@@ -6806,7 +6813,7 @@ void GameWorld::unequip_gear(const std::string& slot_id) {
         return;
     }
     it->second.valid = false;
-    if (m_audio) m_audio->play_ui_click();
+    if (m_audio) m_audio->play_ui(UiSfx::Unequip);
     apply_player_stats(false);
     reconcile_squad_caps();
 }
@@ -6830,7 +6837,7 @@ void GameWorld::unequip_bag(int bag_idx) {
     for (const auto& it : non_empty) m_inventory.push_back(it);
     m_inventory.push_back(removed);
     sync_inventory_size();
-    if (m_audio) m_audio->play_ui_click();
+    if (m_audio) m_audio->play_ui(UiSfx::Unequip);
 }
 
 void GameWorld::sell_item(int inv_idx) {
@@ -6841,7 +6848,7 @@ void GameWorld::sell_item(int inv_idx) {
     m_player_gold += val;
     const std::string nm = it.name;
     it.valid = false;
-    if (m_audio) m_audio->play_loot();
+    if (m_audio) m_audio->play_ui(UiSfx::Coins);
     push_toast("Продано: " + nm + " (+" + std::to_string(val) + " зол.)");
 }
 
@@ -6849,7 +6856,7 @@ void GameWorld::discard_item(int inv_idx) {
     if (inv_idx < 0 || inv_idx >= static_cast<int>(m_inventory.size())) return;
     if (!m_inventory[static_cast<size_t>(inv_idx)].valid) return;
     m_inventory[static_cast<size_t>(inv_idx)].valid = false;
-    if (m_audio) m_audio->play_ui_click();
+    if (m_audio) m_audio->play_ui(UiSfx::Discard);
 }
 
 void GameWorld::buy_merchant_item(int stock_idx) {
@@ -6876,7 +6883,7 @@ void GameWorld::buy_merchant_item(int stock_idx) {
     // Keep the slot stable: UI click zones refer to stock indices for the current frame.
     // Marking a purchased item as sold avoids index shifts and accidental stale clicks.
     stock_item.valid = false;
-    if (m_audio) m_audio->play_loot();
+    if (m_audio) m_audio->play_ui(UiSfx::Coins);
     push_toast("Куплено: " + it.name + " (-" + std::to_string(price) + " зол.)");
 }
 
@@ -6892,7 +6899,7 @@ void GameWorld::buy_consumable(const std::string& effect_id) {
         return;
     }
     m_player_gold -= price;
-    if (m_audio) m_audio->play_loot();
+    if (m_audio) m_audio->play_ui(UiSfx::Coins);
     push_toast("Куплено: " + it.name + " (-" + std::to_string(price) + " зол.)");
 }
 
@@ -6904,7 +6911,7 @@ void GameWorld::refresh_merchant() {
     }
     m_player_gold -= cost;
     m_merchant_stock = LootSystem::generate_merchant_stock(m_player_level);
-    if (m_audio) m_audio->play_ui_click();
+    if (m_audio) m_audio->play_ui(UiSfx::Coins);
     push_toast("Ассортимент лавки обновлён (-15 зол.)");
 }
 
@@ -6922,7 +6929,7 @@ void GameWorld::upgrade_equipped(const std::string& slot_id) {
     }
     m_player_gold -= cost;
     LootSystem::apply_upgrade_to_item(it->second);
-    if (m_audio) m_audio->play_level_up();
+    if (m_audio) m_audio->play_ui(UiSfx::Anvil);
     apply_player_stats(false);
     reconcile_squad_caps();
     push_toast("Улучшено: " + it->second.name + " (-" + std::to_string(cost) + " зол.)");
@@ -6943,7 +6950,7 @@ void GameWorld::sell_all_junk() {
         return;
     }
     m_player_gold += gained;
-    if (m_audio) m_audio->play_loot();
+    if (m_audio) m_audio->play_ui(UiSfx::Coins);
     char buf[96];
     snprintf(buf, sizeof(buf), "Продано %d вещей (+%d зол.)", cnt, gained);
     push_toast(buf);
@@ -7674,6 +7681,7 @@ bool GameWorld::buy_fishing_skill() {
     m_player_gold -= cost;
     m_learned_fishing = true;
     m_pending_auto_slots.push_back("fishing_rod");
+    if (m_audio) m_audio->play_ui(UiSfx::Coins);
     if (m_audio) m_audio->play_level_up();
     push_toast("Изучено умение: Рыбалка (Удочка)!");
     push_log("[Обучение] Изучено умение «Рыбалка» (" + std::to_string(cost) + " зол.).", "system");
@@ -7929,7 +7937,7 @@ void GameWorld::toggle_mount(const std::string& horse_id) {
     m_mount_phase_timer = 0.0f;
     m_mount_rider_anim_started = false;
     m_dismount_horse_anim_started = false;
-    if (m_audio) m_audio->play_cast();
+    if (m_audio) m_audio->play_ui(UiSfx::MountCall);
     const irr::video::SColor ring_col = is_lion
         ? color_f(0.98f, 0.80f, 0.28f, 0.90f)
         : (is_draft ? color_f(0.88f, 0.66f, 0.24f, 0.85f) : color_f(0.28f, 0.86f, 1.0f, 0.85f));
@@ -8288,7 +8296,7 @@ bool GameWorld::accept_quest(const std::string& quest_id) {
     st.progress.assign(def->objectives.size(), 0);
     st.ready_to_turn_in = def->objectives.empty();
     m_active_quests.push_back(std::move(st));
-    if (m_audio) m_audio->play_ui_click();
+    if (m_audio) m_audio->play_ui(UiSfx::QuestAccept);
     push_toast("Принят квест: " + def->title);
     push_log("[Квест] Принят: " + def->title, "system");
     refresh_minimap_blips();
@@ -8317,7 +8325,7 @@ bool GameWorld::turn_in_quest(const std::string& quest_id) {
             }
         }
         award_xp(def->reward_xp);
-        if (m_audio) m_audio->play_level_up();
+        if (m_audio) m_audio->play_ui(UiSfx::QuestDone);
         char tbuf[128];
         snprintf(tbuf, sizeof(tbuf), "Квест сдан: %s (+%d оп., +%d зол.)",
                       def->title.c_str(), def->reward_xp, def->reward_gold);
@@ -8388,7 +8396,7 @@ void GameWorld::update_quests_on_kill(const EnemyUnit& e) {
             }
             if (all_done) {
                 aq.ready_to_turn_in = true;
-                if (m_audio) m_audio->play_loot();
+                if (m_audio) m_audio->play_ui(UiSfx::QuestReady);
                 push_toast("Квест готов: " + def->title + "! Вернитесь к Хранителю Заветов.");
                 push_log("[Квест] Все цели выполнены: " + def->title + " — вернитесь в Святилище.", "system");
             }
@@ -8810,6 +8818,7 @@ void GameWorld::update_ambient_audio(float delta) {
     }
     m_prev_portal_remaining = m_portal_cast_remaining;
 
+    m_hurt_sfx_timer = std::max(0.0f, m_hurt_sfx_timer - delta);
     m_ambient_timer -= delta;
     if (m_ambient_timer > 0.0f) return;
     m_ambient_timer = 0.4f;
@@ -8838,6 +8847,7 @@ void GameWorld::update_ambient_audio(float delta) {
     m_audio->set_ambient(Ambient::Birds, danger ? 0.0f : (1.0f - altitude) * (zone.in_safe ? 0.7f : 1.0f));
     m_audio->set_ambient(Ambient::Drone, danger ? 0.45f + 0.15f * static_cast<float>(std::min(zone.level, 7) - 4) : 0.0f);
     m_audio->set_ambient(Ambient::Sanctuary, zone.in_safe ? 1.0f - altitude : 0.0f);
+    m_audio->set_ambient(Ambient::Heartbeat, (!m_dead && m_hp < m_max_hp * 0.30f) ? 1.0f : 0.0f);
 }
 
 bool GameWorld::is_cavalry_air_mode() const {

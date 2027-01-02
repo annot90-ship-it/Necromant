@@ -740,6 +740,7 @@ private:
     float m_spell_power = 46.0f;
     int m_armor_rating = 0;
     bool m_dead = false;
+    float m_hurt_sfx_timer = 0.0f;
     float m_respawn_timer = 0.0f;
 
     int m_skull_mastery_rank = 0;
