@@ -3312,6 +3312,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         cancel_fishing(true);
     }
 
+    if (m_audio) m_audio->set_raft_moving(m_on_raft && horiz_spd > 0.7f);
     if (m_on_raft && horiz_spd > 0.7f) {
         m_raft_wake_timer -= delta;
         if (m_raft_wake_timer <= 0.0f) {
@@ -9788,6 +9789,7 @@ void GameWorld::update_fishing(float delta) {
             spawn_pulse_ring(m_fishing_bobber_pos, color_f(0.75f, 0.95f, 1.0f, 0.72f), 1.8f);
         }
         if (m_fishing_bite_remaining <= 0.0f) {
+            if (m_audio) m_audio->play_fishing_lost();
             if (m_auto_fishing_enabled) {
                 push_toast("Рыба сорвалась — повторный заброс...");
                 cancel_fishing(false);

@@ -99,6 +99,17 @@ void AudioSystem::init() {
             }
         }
     }
+    const char* sample_names[SampleCount] = {"fish_cast", "fish_plop", "fish_bite", "fish_pull", "fish_catch", "fish_lost", "raft_loop"};
+    for (int i = 0; i < SampleCount; ++i) {
+        std::ifstream wav("assets/audio/sfx/" + std::string(sample_names[i]) + ".wav", std::ios::binary);
+        char header[44] = {};
+        if (!wav.read(header, sizeof(header)) || std::memcmp(header, "RIFF", 4) != 0) continue;
+        uint32_t bytes = 0;
+        std::memcpy(&bytes, header + 40, 4);
+        if (bytes == 0 || bytes > 4u * 1024u * 1024u) continue;
+        m_samples[i].resize(bytes / 2);
+        if (!wav.read(reinterpret_cast<char*>(m_samples[i].data()), static_cast<std::streamsize>(bytes / 2 * 2))) m_samples[i].clear();
+    }
     m_platform = new PlatformState();
 #ifdef _WIN32
     WAVEFORMATEX wfx{};
@@ -778,103 +789,37 @@ void AudioSystem::play_level_up() {
     }
 }
 
+void AudioSystem::play_sample(Sample id) {
+    std::lock_guard<std::mutex> lock(m_sfx_mutex);
+    if (m_samples[id].empty()) return;
+    if (m_sample_voices.size() >= 12) m_sample_voices.erase(m_sample_voices.begin());
+    m_sample_voices.push_back({id, 0});
+}
+
 void AudioSystem::play_fishing_cast() {
-    if (play_custom_sound("fishing.cast")) return;
-    SfxVoice swish;
-    swish.f0 = 320.0f;
-    swish.f1 = 860.0f;
-    swish.dur = 0.20f;
-    swish.amp = 0.16f;
-    swish.wave = SfxWave::Triangle;
-    swish.noise_mix = 0.45f;
-    swish.lp_alpha = 0.48f;
-    swish.pitch_curve = 1.5f;
-    push_voice(swish);
-
-    SfxVoice plop;
-    plop.f0 = 540.0f;
-    plop.f1 = 220.0f;
-    plop.dur = 0.12f;
-    plop.delay = 0.16f;
-    plop.amp = 0.18f;
-    plop.wave = SfxWave::Sine;
-    plop.pitch_curve = 0.45f;
-    push_voice(plop);
+    if (!play_custom_sound("fishing.cast")) play_sample(FishCast);
 }
 
-void AudioSystem::play_water_splash() {
-    SfxVoice splash;
-    splash.f0 = 420.0f;
-    splash.f1 = 150.0f;
-    splash.dur = 0.22f;
-    splash.amp = 0.16f;
-    splash.wave = SfxWave::Sine;
-    splash.noise_mix = 0.72f;
-    splash.lp_alpha = 0.34f;
-    splash.env_decay = 1.6f;
-    push_voice(splash);
-
-    SfxVoice bubble;
-    bubble.f0 = 620.0f;
-    bubble.f1 = 920.0f;
-    bubble.dur = 0.09f;
-    bubble.delay = 0.04f;
-    bubble.amp = 0.12f;
-    bubble.wave = SfxWave::Sine;
-    push_voice(bubble);
-}
+void AudioSystem::play_water_splash() { play_sample(FishPlop); }
 
 void AudioSystem::play_fishing_bite() {
-    if (play_custom_sound("fishing.bite")) return;
-    play_water_splash();
-    static constexpr float notes[2] = {880.0f, 1174.66f};
-    for (int i = 0; i < 2; ++i) {
-        SfxVoice ping;
-        ping.f0 = notes[i];
-        ping.f1 = notes[i] * 1.04f;
-        ping.dur = 0.14f;
-        ping.delay = static_cast<float>(i) * 0.07f;
-        ping.amp = 0.19f;
-        ping.wave = SfxWave::Triangle;
-        ping.harm2 = 0.28f;
-        ping.env_decay = 2.0f;
-        push_voice(ping);
-    }
+    if (!play_custom_sound("fishing.bite")) play_sample(FishBite);
 }
 
 void AudioSystem::play_fishing_hook() {
-    if (play_custom_sound("fishing.hook")) return;
-    play_tone(520.0f, 190.0f, 0.12f, 0.16f);
+    if (!play_custom_sound("fishing.hook")) play_sample(FishPull);
 }
 
-void AudioSystem::play_fishing_reel() {
-    if (play_custom_sound("fishing.reel")) return;
-    play_tone(280.0f, 640.0f, 0.16f, 0.14f);
-}
-
-void AudioSystem::play_raft_move() {
-    if (play_custom_sound("raft.move")) return;
-    play_water_splash();
-}
+// Вытягивание целиком звучит в fish_pull; в конце анимации — только свой звук, если задан.
+void AudioSystem::play_fishing_reel() { play_custom_sound("fishing.reel"); }
 
 void AudioSystem::play_fishing_catch() {
-    if (play_custom_sound("fishing.catch")) return;
-    play_water_splash();
-    static constexpr float notes[3] = {523.25f, 659.25f, 1046.50f};
-    for (int i = 0; i < 3; ++i) {
-        SfxVoice chime;
-        chime.f0 = notes[i];
-        chime.f1 = notes[i] * 1.02f;
-        chime.dur = 0.20f;
-        chime.delay = static_cast<float>(i) * 0.055f;
-        chime.amp = 0.18f;
-        chime.wave = SfxWave::Triangle;
-        chime.harm2 = 0.24f;
-        chime.env_decay = 1.6f;
-        chime.pan = (i == 0) ? -0.15f : ((i == 2) ? 0.15f : 0.0f);
-        push_voice(chime);
-    }
+    if (!play_custom_sound("fishing.catch")) play_sample(FishCatch);
 }
+
+void AudioSystem::play_fishing_lost() { play_sample(FishLost); }
+
+void AudioSystem::play_raft_move() { play_custom_sound("raft.move"); }
 
 void AudioSystem::synthesize_frames(int16_t* stereo_pcm, int num_frames) {
     const bool muted = m_muted.load();
@@ -936,6 +881,25 @@ void AudioSystem::synthesize_frames(int16_t* stereo_pcm, int num_frames) {
 
         out_l = std::tanh(out_l * 1.15f) * 0.85f * s_vol;
         out_r = std::tanh(out_r * 1.15f) * 0.85f * s_vol;
+        for (size_t j = m_sample_voices.size(); j-- > 0;) {
+            SampleVoice& voice = m_sample_voices[j];
+            const std::vector<int16_t>& pcm = m_samples[voice.id];
+            if (voice.pos >= pcm.size()) {
+                m_sample_voices.erase(m_sample_voices.begin() + j);
+                continue;
+            }
+            const float val = static_cast<float>(pcm[voice.pos++]) * s_vol / 32768.0f;
+            out_l += val;
+            out_r += val;
+        }
+        const bool raft = m_raft_moving.load() && m_custom_sounds.count("raft.move") == 0;
+        m_raft_fade = clampf(m_raft_fade + (raft ? f_step / 0.6f : -f_step / 0.9f), 0.0f, 1.0f);
+        if (m_raft_fade > 0.0f && !m_samples[RaftLoop].empty()) {
+            const float val = static_cast<float>(m_samples[RaftLoop][m_raft_pos]) * s_vol * m_raft_fade / 32768.0f;
+            out_l += val;
+            out_r += val;
+            m_raft_pos = (m_raft_pos + 1) % m_samples[RaftLoop].size();
+        }
         if (m_music_started.load() && !m_user_music.load() && m_music_pcm.size() >= 2) {
             m_music_fade = std::min(1.0f, m_music_fade + f_step / 4.0f);  // плавное начало 4 с
             const float gain = m_music_fade * (muted ? 0.0f : m_music_volume.load()) / 32768.0f;

@@ -68,6 +68,9 @@ public:
     void play_fishing_reel();
     void play_fishing_catch();
     void play_raft_move();
+    void play_fishing_lost();
+    // Непрерывный плеск плота, пока он плывёт.
+    void set_raft_moving(bool moving) { m_raft_moving.store(moving); }
 
 private:
     struct SfxVoice {
@@ -107,6 +110,16 @@ private:
     float m_music_fade = 0.0f;
     std::atomic<bool> m_music_started{false};   // после загрузки игры, чтобы не заикалась
     std::atomic<bool> m_user_music{false};      // выбран свой файл — встроенная молчит
+
+    // Готовые эффекты из assets/audio/sfx (моно, создаёт tools/gen_sfx.py).
+    enum Sample { FishCast, FishPlop, FishBite, FishPull, FishCatch, FishLost, RaftLoop, SampleCount };
+    void play_sample(Sample id);
+    std::vector<int16_t> m_samples[SampleCount];
+    struct SampleVoice { Sample id; size_t pos; };
+    std::vector<SampleVoice> m_sample_voices;
+    std::atomic<bool> m_raft_moving{false};
+    float m_raft_fade = 0.0f;
+    size_t m_raft_pos = 0;
 
     std::mutex m_sfx_mutex;
     std::vector<SfxVoice> m_active_sfx;
