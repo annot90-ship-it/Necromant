@@ -83,6 +83,22 @@ void AudioSystem::init() {
             if (!key.empty() && !path.empty()) m_custom_sounds[key] = path;
         }
     }
+    {
+        std::ifstream wav("assets/audio/music_necro.wav", std::ios::binary);
+        char header[44] = {};
+        // Файл создаёт tools/gen_music.py: стандартный заголовок 44 байта.
+        if (wav.read(header, sizeof(header)) && std::memcmp(header, "RIFF", 4) == 0 &&
+            std::memcmp(header + 36, "data", 4) == 0) {
+            uint32_t bytes = 0;
+            std::memcpy(&bytes, header + 40, 4);
+            if (bytes > 0 && bytes <= 32u * 1024u * 1024u) {
+                m_music_pcm.resize((bytes / 4) * 2);
+                wav.read(reinterpret_cast<char*>(m_music_pcm.data()),
+                         static_cast<std::streamsize>(m_music_pcm.size() * sizeof(int16_t)));
+                if (!wav) m_music_pcm.clear();
+            }
+        }
+    }
     m_platform = new PlatformState();
 #ifdef _WIN32
     WAVEFORMATEX wfx{};
@@ -145,6 +161,7 @@ void AudioSystem::shutdown() {
 void AudioSystem::update(float delta) {
     (void)delta;
     if (!m_platform) return;
+    m_music_started.store(true);
 #ifdef _WIN32
     if (!m_platform->active || !m_platform->h_wave) return;
     for (int i = 0; i < AUDIO_NUM_BUFS; ++i) {
@@ -251,14 +268,17 @@ bool AudioSystem::choose_music_file() {
     cmd += path;
     cmd += L"\" alias necro_user_music";
     if (mciSendStringW(cmd.c_str(), nullptr, 0, nullptr) != 0) {
+        m_user_music.store(false);
         m_music_file_name = "Не удалось открыть файл";
         return false;
     }
     if (mciSendStringW(L"play necro_user_music repeat", nullptr, 0, nullptr) != 0) {
         mciSendStringW(L"close necro_user_music", nullptr, 0, nullptr);
+        m_user_music.store(false);
         m_music_file_name = "Формат файла не поддерживается";
         return false;
     }
+    m_user_music.store(true);
     const wchar_t* base = wcsrchr(path, L'\\');
     if (!base) base = wcsrchr(path, L'/');
     base = base ? base + 1 : path;
@@ -916,6 +936,13 @@ void AudioSystem::synthesize_frames(int16_t* stereo_pcm, int num_frames) {
 
         out_l = std::tanh(out_l * 1.15f) * 0.85f * s_vol;
         out_r = std::tanh(out_r * 1.15f) * 0.85f * s_vol;
+        if (m_music_started.load() && !m_user_music.load() && m_music_pcm.size() >= 2) {
+            m_music_fade = std::min(1.0f, m_music_fade + f_step / 4.0f);  // плавное начало 4 с
+            const float gain = m_music_fade * (muted ? 0.0f : m_music_volume.load()) / 32768.0f;
+            out_l += static_cast<float>(m_music_pcm[m_music_pos]) * gain;
+            out_r += static_cast<float>(m_music_pcm[m_music_pos + 1]) * gain;
+            m_music_pos = (m_music_pos + 2) % m_music_pcm.size();
+        }
         stereo_pcm[i * 2 + 0] = static_cast<int16_t>(clampf(out_l, -0.95f, 0.95f) * 32760.0f);
         stereo_pcm[i * 2 + 1] = static_cast<int16_t>(clampf(out_r, -0.95f, 0.95f) * 32760.0f);
     }

@@ -96,10 +96,17 @@ private:
     std::atomic<float> m_sfx_volume{0.70f};
     std::atomic<bool> m_muted{false};
 
-    std::string m_music_file_name = "Файл не выбран";
+    std::string m_music_file_name = "Тема некроманта";
     std::unordered_map<std::string, std::string> m_custom_sounds;
     std::unordered_map<std::string, std::string> m_custom_sound_aliases;
     int m_next_custom_sound_alias = 0;
+
+    // Встроенная фоновая тема (assets/audio/music_necro.wav), стерео 22050 Гц.
+    std::vector<int16_t> m_music_pcm;
+    size_t m_music_pos = 0;
+    float m_music_fade = 0.0f;
+    std::atomic<bool> m_music_started{false};   // после загрузки игры, чтобы не заикалась
+    std::atomic<bool> m_user_music{false};      // выбран свой файл — встроенная молчит
 
     std::mutex m_sfx_mutex;
     std::vector<SfxVoice> m_active_sfx;
