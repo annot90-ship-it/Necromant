@@ -148,6 +148,10 @@ private:
     std::unordered_map<std::string, std::string> m_text_name, m_default_label;
     std::string m_text_block, m_text_buffer;
     bool m_text_editing = false;
+    std::string m_edit_prefix = "inv";
+    static const char* window_prefix(HudModal modal);
+    static bool is_protected(const std::string& id);
+    void edit_next_window();
     static bool can_rename(const std::string& id);
     std::string label_text(const std::string& original);
     void commit_caption();

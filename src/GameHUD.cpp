@@ -1737,7 +1737,9 @@ void GameHUD::draw_title_banner(const irr::core::recti& win, const std::string& 
     const int bw = text_w + 100;
     const int cx = (win.UpperLeftCorner.X + win.LowerRightCorner.X) / 2;
     const irr::core::recti r(cx - bw / 2, win.UpperLeftCorner.Y - 8, cx - bw / 2 + bw, win.UpperLeftCorner.Y + 40);
-    if (split) begin_block("inv.ribbon");
+    split = m_canvas.active && m_block_id.size() > 7 && m_block_id.rfind(".window") == m_block_id.size() - 7;
+    const std::string prefix = split ? m_block_id.substr(0, m_block_id.size() - 7) : std::string();
+    if (split) begin_block(prefix + ".ribbon");
     if (irr::video::ITexture* tex = get_skin_texture("banner")) {
         const irr::video::SColor c(255, 255, 255, 255);
         const irr::video::SColor cols[4] = {c, c, c, c};
@@ -1750,7 +1752,7 @@ void GameHUD::draw_title_banner(const irr::core::recti& win, const std::string& 
     } else {
         draw_panel(r, color_f(0.12f, 0.18f, 0.36f), color_f(0.72f, 0.74f, 0.80f), 2);
     }
-    if (split) begin_block("inv.title");
+    if (split) begin_block(prefix + ".title");
     draw_text(m_font_18, split ? label_text(title) : title, r, color_f(0.94f, 0.89f, 0.77f), true, true);
 }
 
@@ -2182,6 +2184,8 @@ void GameHUD::render() {
     m_own_window = false;
     render_toast(sw, sh);
 
+    if (const char* prefix = window_prefix(m_modal)) begin_block(std::string(prefix) + ".window");
+
     switch (m_modal) {
         case HudModal::Inventory:  render_modal_inventory(sw, sh); break;
         case HudModal::Talents:    render_modal_talents(sw, sh); break;
@@ -2195,6 +2199,20 @@ void GameHUD::render() {
         case HudModal::Settings:       render_modal_settings(sw, sh); break;
         case HudModal::None: break;
     }
+    end_block();
+    // Areas remembered for the mouse wheel and dragging follow their moved elements.
+    const auto follow = [this](irr::core::recti& r, const char* id) {
+        if (is_off(id)) { r = irr::core::recti(0, 0, 0, 0); return; }
+        const Xform t = block_transform(id);
+        r = irr::core::recti(static_cast<int>(std::lround(r.UpperLeftCorner.X * t.sx + t.tx)),
+                             static_cast<int>(std::lround(r.UpperLeftCorner.Y * t.sy + t.ty)),
+                             static_cast<int>(std::lround(r.LowerRightCorner.X * t.sx + t.tx)),
+                             static_cast<int>(std::lround(r.LowerRightCorner.Y * t.sy + t.ty)));
+    };
+    if (m_modal == HudModal::WorldMap) follow(m_world_map_rect, "map.map");
+    else if (m_modal == HudModal::Shop) follow(m_shop_scroll_rect, "shop.body");
+    else if (m_modal == HudModal::Spellbook) follow(m_spellbook_scroll_rect, "book.list");
+    else if (m_modal == HudModal::QuestLog) follow(m_quest_list_rect, "qlog.list");
 
     m_own_window = false;
     if (m_layout_edit) {
@@ -2205,12 +2223,25 @@ void GameHUD::render() {
     render_drag_preview();
 }
 
+namespace {
+// Windows that the layout editor can walk through.
+struct EditWindow { const char* prefix; const char* title; };
+const EditWindow kEditWindows[] = {
+    {"inv", "Инвентарь"}, {"tal", "Таланты"}, {"book", "Книга умений"}, {"qlog", "Журнал"}, {"qgiv", "Хранитель"},
+    {"map", "Карта"}, {"shop", "Лавка"}, {"fish", "Рыболов"}, {"stable", "Конюх"}};
+constexpr int kEditWindowCount = 9;
+}
+
 std::string GameHUD::parent_block(const std::string& id) {
-    return (id.rfind("inv.", 0) == 0 && id != "inv.window") ? std::string("inv.window") : std::string();
+    const size_t dot = id.find('.');
+    if (dot == std::string::npos) return std::string();
+    const std::string window = id.substr(0, dot) + ".window";
+    return id == window ? std::string() : window;
 }
 
 bool GameHUD::editable_now(const std::string& id) const {
-    return (id.rfind("inv.", 0) == 0) == m_edit_inventory;
+    if (id.find('.') == std::string::npos) return !m_edit_inventory;
+    return m_edit_inventory && id.rfind(m_edit_prefix + ".", 0) == 0;
 }
 
 GameHUD::Xform GameHUD::own_transform(const std::string& id) const {
@@ -2322,6 +2353,17 @@ void GameHUD::render_layout_editor(int sw, int sh) {
         if (id == "inv.collect") return std::string("Сбор");
         if (id == "inv.shop") return std::string("Лавка");
         if (id.rfind("inv.eq.", 0) == 0) return LootSystem::get_slot_label(id.substr(7));
+        static const std::pair<const char*, const char*> parts[] = {
+            {"window", "Всё окно"}, {"close", "Закрыть"}, {"ribbon", "Флажок"}, {"title", "Заголовок"},
+            {"book", "Книга"}, {"portrait", "Портрет"}, {"tabs", "Вкладки"}, {"tree", "Дерево"}, {"info", "Описание"},
+            {"synergy", "Синергии"}, {"reset", "Сброс талантов"}, {"points", "Очки"}, {"accept", "Принять"},
+            {"hint", "Подсказка"}, {"list", "Список"}, {"details", "Подробности"}, {"map", "Карта"},
+            {"side", "Легенда"}, {"gold", "Золото"}, {"body", "Товары"}, {"cards", "Предложения"}};
+        const size_t dot = id.find('.');
+        if (dot != std::string::npos) {
+            const std::string tail = id.substr(dot + 1);
+            for (const auto& part : parts) if (tail == part.first) return std::string(part.second);
+        }
         return std::string("Надпись");
     };
     for (const auto& entry : m_block_bounds) {
@@ -2351,6 +2393,12 @@ void GameHUD::render_layout_editor(int sw, int sh) {
         ? std::string("Тяните рамку мышью, за квадрат в углу меняйте размер. Esc - выход.")
         : "Выбрано: " + label_of(m_selected_block);
     draw_text(m_font_11, hint, make_rect(x, y + 5, w, 18), color_f(0.92f, 0.94f, 0.98f), true, true);
+    if (m_edit_inventory) {
+        std::string current;
+        for (const auto& window : kEditWindows) if (m_edit_prefix == window.prefix) current = window.title;
+        make_button(make_rect(x + w - 168, y + 3, 160, 20), current + " >>", color_f(0.96f, 0.72f, 0.22f),
+                    [this]() { edit_next_window(); }, m_font_11);
+    }
     const auto step = [this](float& value, float delta) {
         value = clampf(value + delta, 0.1f, 1.0f);
         save_layout_settings();
@@ -2367,7 +2415,7 @@ void GameHUD::render_layout_editor(int sw, int sh) {
                 [this]() { m_editor_bar_bottom = !m_editor_bar_bottom; }, m_font_11);
 
     const bool has = !m_selected_block.empty();
-    const bool protected_block = m_selected_block == "inv.window" || m_selected_block == "inv.close";
+    const bool protected_block = is_protected(m_selected_block);
     const bool is_off = has && m_hidden.count(m_selected_block) != 0;
     make_button(make_rect(x + 16, y + 53, 170, 24), is_off ? "Показать" : "Скрыть", color_f(0.96f, 0.72f, 0.22f), [this, is_off]() {
         if (is_off) m_hidden.erase(m_selected_block);
@@ -2607,8 +2655,44 @@ void GameHUD::import_ui_setup() {
     m_toast_timer = 3.2f;
 }
 
+const char* GameHUD::window_prefix(HudModal modal) {
+    switch (modal) {
+        case HudModal::Inventory: return "inv";
+        case HudModal::Talents: return "tal";
+        case HudModal::Spellbook: return "book";
+        case HudModal::QuestLog: return "qlog";
+        case HudModal::QuestGiver: return "qgiv";
+        case HudModal::WorldMap: return "map";
+        case HudModal::Shop: return "shop";
+        case HudModal::FishingTrainer: return "fish";
+        case HudModal::StableMaster: return "stable";
+        default: return nullptr;
+    }
+}
+
+void GameHUD::edit_next_window() {
+    static const HudModal modals[kEditWindowCount] = {
+        HudModal::Inventory, HudModal::Talents, HudModal::Spellbook, HudModal::QuestLog, HudModal::QuestGiver,
+        HudModal::WorldMap, HudModal::Shop, HudModal::FishingTrainer, HudModal::StableMaster};
+    int next = 0;
+    for (int i = 0; i < kEditWindowCount; ++i) if (m_edit_prefix == kEditWindows[i].prefix) next = (i + 1) % kEditWindowCount;
+    m_edit_prefix = kEditWindows[next].prefix;
+    m_modal = modals[next];
+    m_selected_block.clear();
+    m_edit_block.clear();
+}
+
+bool GameHUD::is_protected(const std::string& id) {
+    const auto ends = [&id](const char* tail) {
+        const std::string t = tail;
+        return id.size() >= t.size() && id.compare(id.size() - t.size(), t.size(), t) == 0;
+    };
+    return ends(".window") || ends(".close");
+}
+
 bool GameHUD::can_rename(const std::string& id) {
-    return id == "inv.title" || id == "inv.bag_title" || id == "inv.hint" || id == "inv.autoloot" ||
+    if (id.size() > 6 && id.rfind(".title") == id.size() - 6) return id != "tal.title"; // talents: the title changes with the tab
+    return id == "inv.bag_title" || id == "inv.hint" || id == "inv.autoloot" ||
            id == "inv.collect" || id == "inv.shop" || id.rfind("inv.eq.", 0) == 0;
 }
 
@@ -2669,10 +2753,10 @@ void GameHUD::load_layout_settings() {
             m_button_opacity = clampf(m_button_opacity, 0.1f, 1.0f);
         } else if (key == "hidden") {
             std::string id;
-            if (in >> id && id != "inv.window" && id != "inv.close") m_hidden[id] = true;
+            if (in >> id && !is_protected(id)) m_hidden[id] = true;
         } else if (key == "deleted") {
             std::string id;
-            if (in >> id && id != "inv.window" && id != "inv.close") m_deleted[id] = true;
+            if (in >> id && !is_protected(id)) m_deleted[id] = true;
         } else if (key == "color") {
             std::string id;
             irr::u32 value = 0;
@@ -4287,7 +4371,6 @@ void GameHUD::render_modal_inventory(int sw, int sh) {
     const int x0 = (sw - w) / 2;
     const int y0 = (sh - h) / 2;
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
-    begin_block("inv.window");
     // Own picture is drawn a little larger than the window, so ornaments can stick out.
     // With an own picture the section backgrounds are not drawn: only cells, buttons and text.
     const bool own_skin = draw_hud_skin("hud_inventory", win);
@@ -4613,6 +4696,7 @@ void GameHUD::render_modal_talents(int sw, int sh) {
     };
     const irr::video::SColor active_bcol = branch_cols[m_talent_tab];
 
+    begin_block("tal.portrait");
     // Header with portrait, branch accent, Spellbook quick link & close
     draw_panel(make_rect(x0 + 24, y0 + 8, 42, 42), color_f(0.04f, 0.05f, 0.08f), color_f(0.88f, 0.70f, 0.28f), 2);
     irr::video::ITexture* hdr_portrait = m_world->get_player_portrait_tex();
@@ -4620,8 +4704,10 @@ void GameHUD::render_modal_talents(int sw, int sh) {
     draw_icon(hdr_portrait, make_rect(x0 + 26, y0 + 10, 38, 38), irr::video::SColor(255, 255, 255, 255), nullptr, false);
 
     draw_title_banner(win, std::string("Таланты — ") + branch_titles[m_talent_tab]);
+    begin_block("tal.book");
     make_button(make_rect(x0 + w - 126, y0 + 12, 74, 34), "Книга [" + key_short(m_keybinds.spellbook_win) + "]",
                 color_f(0.68f, 0.46f, 0.96f), [this]() { m_modal = HudModal::Spellbook; }, m_font_11);
+    begin_block("tal.close");
     make_button(make_rect(x0 + w - 46, y0 + 12, 34, 34), "X", color_f(0.86f, 0.24f, 0.24f),
                 [this]() { m_modal = HudModal::None; }, m_font_14);
 
@@ -4641,6 +4727,7 @@ void GameHUD::render_modal_talents(int sw, int sh) {
         }
     }
 
+    begin_block("tal.tabs");
     // 3 Branch tabs (dynamic max points per branch)
     for (int b = 0; b < 3; ++b) {
         char tb[64];
@@ -4653,6 +4740,7 @@ void GameHUD::render_modal_talents(int sw, int sh) {
                     sel ? color_f(0.11f, 0.14f, 0.20f, 0.98f) : color_f(0.07f, 0.09f, 0.14f, 0.94f));
     }
 
+    begin_block("tal.tree");
     // Talent Canvas (6 rows x 3 columns)
     const irr::core::recti canvas(x0 + 14, y0 + 93, x0 + w - 14, y0 + h - 48);
     draw_panel(canvas, color_f(0.03f, 0.045f, 0.085f, 0.97f), color_f(0.48f, 0.40f, 0.22f), 2);
@@ -4795,6 +4883,7 @@ void GameHUD::render_modal_talents(int sw, int sh) {
         if (!selected_talent) selected_talent = &td;
     }
     if (selected_talent) {
+        begin_block("tal.info");
         const irr::core::recti info(canvas.UpperLeftCorner.X + 8, canvas.LowerRightCorner.Y - 102,
                                     canvas.LowerRightCorner.X - 8, canvas.LowerRightCorner.Y - 34);
         draw_panel(info, color_f(0.055f, 0.085f, 0.135f, 0.98f), active_bcol, 1);
@@ -4835,6 +4924,7 @@ void GameHUD::render_modal_talents(int sw, int sh) {
          "При >=5 очках в каждой из 3 веток: +10% ОЗ/маны/урона армии, -12% перезарядки заклинаний.",
          p_army >= 5 && p_magic >= 5 && p_blood >= 5}
     };
+    begin_block("tal.synergy");
     const int syn_w = (canvas.getWidth() - 26) / 4;
     for (int s = 0; s < 4; ++s) {
         const irr::core::recti sr = make_rect(canvas.UpperLeftCorner.X + 8 + s * (syn_w + 3), canvas.LowerRightCorner.Y - 28, syn_w, 22);
@@ -4852,6 +4942,7 @@ void GameHUD::render_modal_talents(int sw, int sh) {
         }});
     }
 
+    begin_block("tal.reset");
     // Footer bar
     const int fy = y0 + h - 41;
     const int respec_c = m_world->get_respec_cost();
@@ -4864,11 +4955,13 @@ void GameHUD::render_modal_talents(int sw, int sh) {
     make_button(make_rect(x0 + 14, fy, 170, 30), rtxt, color_f(0.76f, 0.28f, 0.22f),
                 [this]() { m_world->respec_talents(); });
 
+    begin_block("tal.points");
     char pstr[96];
     snprintf(pstr, sizeof(pstr), "Очков: %d · Армия: %d/%d (Ур. %d)",
                   pts, m_world->get_army_count(), m_world->compute_squad_caps().total, plvl);
     draw_text(m_font_14, pstr, make_rect(x0 + 190, fy, w - 336, 30), color_f(0.99f, 0.85f, 0.36f), true, true);
 
+    begin_block("tal.accept");
     make_button(make_rect(x0 + w - 138, fy, 124, 30), "Принять", color_f(0.86f, 0.66f, 0.24f),
                 [this]() { m_modal = HudModal::None; });
 }
@@ -4879,11 +4972,13 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
     const int y0 = std::max(8, (sh - 134 - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
     draw_window(win, 250);
-    draw_title_banner(win, "Книга умений");
     m_blocking_rects.push_back(win);
+    draw_title_banner(win, "Книга умений");
+    begin_block("book.hint");
 
     draw_text(m_font_11, "ЛКМ: перетащить на панель · ПКМ: применить",
               make_rect(x0 + 16, y0 + h - 28, w - 32, 16), color_f(0.72f, 0.80f, 0.90f), true, true);
+    begin_block("book.close");
     make_button(make_rect(x0 + w - 128, y0 + 10, 116, 30), "Закрыть [" + key_short(m_keybinds.spellbook_win) + "]",
                 color_f(0.86f, 0.30f, 0.30f), [this]() { m_modal = HudModal::None; });
 
@@ -4896,6 +4991,7 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
         "Брёвенчатый плот, удочка и автоматическая ловля",
         "Приобретённые ездовые животные"
     };
+    begin_block("book.tabs");
     const int tab_w = (w - 28 - 3 * 8) / 4;
     for (int i = 0; i < 4; ++i) {
         const bool selected = (m_spellbook_category == i);
@@ -4906,6 +5002,7 @@ void GameHUD::render_modal_spellbook(int sw, int sh) {
                     selected ? color_f(0.16f, 0.23f, 0.34f, 0.98f) : color_f(0.05f, 0.07f, 0.12f, 0.96f));
     }
 
+    begin_block("book.list");
     const irr::core::recti section = make_rect(x0 + 14, y0 + 94, w - 28, h - 124);
     draw_panel(section, color_f(0.032f, 0.044f, 0.076f, 0.97f), color_f(0.48f, 0.40f, 0.24f), 2);
     m_spellbook_scroll_rect = section;
@@ -5186,22 +5283,24 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
     draw_window(win, 250);
-    draw_title_banner(win, "Журнал квестов");
     m_blocking_rects.push_back(win);
+    draw_title_banner(win, "Журнал квестов");
+    begin_block("qlog.close");
 
     make_button(make_rect(x0 + w - 126, y0 + 10, 114, 36), "Закрыть [" + key_short(m_keybinds.quests_win) + "]",
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; }, m_font_11);
 
+    begin_block("qlog.hint");
     draw_text(m_font_11, "Взять новые задания и сдать выполненные можно только лично у Хранителя Заветов в Святилище.",
               make_rect(x0 + 16, y0 + 50, w - 32, 18), color_f(0.95f, 0.84f, 0.44f), false, true);
 
+    begin_block("qlog.list");
     const auto& active = m_world->get_active_quests();
     if (active.empty()) m_quest_log_index = 0;
     const irr::core::recti left_p(x0 + 12, y0 + 72, x0 + 306, y0 + h - 12);
     const irr::core::recti right_p(x0 + 314, y0 + 72, x0 + w - 12, y0 + h - 12);
     m_quest_list_rect = left_p;
     draw_panel(left_p, color_f(0.04f, 0.055f, 0.095f, 0.94f), color_f(0.34f, 0.42f, 0.54f), 2);
-    draw_panel(right_p, color_f(0.045f, 0.06f, 0.105f, 0.94f), color_f(0.38f, 0.56f, 0.64f), 2);
 
     draw_text(m_font_14, "Активные квесты (" + std::to_string(active.size()) + ")",
               make_rect(left_p.UpperLeftCorner.X + 10, left_p.UpperLeftCorner.Y + 8, left_p.getWidth() - 20, 22),
@@ -5263,6 +5362,8 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
         draw_text(m_font_11, "Святилище: рядом с Моргрейном", make_rect(info_r.UpperLeftCorner.X + 8, info_r.UpperLeftCorner.Y + 25, info_r.getWidth() - 16, 18), color_f(0.84f, 0.86f, 0.92f));
     }
 
+    begin_block("qlog.details");
+    draw_panel(right_p, color_f(0.045f, 0.06f, 0.105f, 0.94f), color_f(0.38f, 0.56f, 0.64f), 2);
     // Right column: Quest Briefing, Objectives, Live Compass Navigation & Rewards (strictly read-only!)
     const int rx = right_p.UpperLeftCorner.X + 14;
     const int rw = right_p.getWidth() - 28;
@@ -5428,7 +5529,7 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
 }
 
 void GameHUD::render_modal_quest_giver(int sw, int sh) {
-    if (!m_world->is_near_quest_npc()) {
+    if (!m_world->is_near_quest_npc() && !m_layout_edit) {
         m_modal = HudModal::None;
         return;
     }
@@ -5438,8 +5539,9 @@ void GameHUD::render_modal_quest_giver(int sw, int sh) {
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
     draw_window(win, 250);
-    draw_title_banner(win, "Хранитель Заветов");
     m_blocking_rects.push_back(win);
+    draw_title_banner(win, "Хранитель Заветов");
+    begin_block("qgiv.close");
 
     make_button(make_rect(x0 + w - 120, y0 + 10, 108, 36), "Закрыть [Esc]",
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; }, m_font_11);
@@ -5468,10 +5570,10 @@ void GameHUD::render_modal_quest_giver(int sw, int sh) {
         }
     }
 
+    begin_block("qgiv.list");
     const irr::core::recti left_p(x0 + 12, y0 + 54, x0 + 304, y0 + h - 12);
     const irr::core::recti right_p(x0 + 312, y0 + 54, x0 + w - 12, y0 + h - 12);
     draw_panel(left_p, color_f(0.04f, 0.055f, 0.095f, 0.94f), color_f(0.36f, 0.42f, 0.54f), 2);
-    draw_panel(right_p, color_f(0.045f, 0.06f, 0.105f, 0.94f), color_f(0.46f, 0.52f, 0.62f), 2);
 
     draw_text(m_font_14, "Доступные и текущие:", make_rect(left_p.UpperLeftCorner.X + 10, left_p.UpperLeftCorner.Y + 8, left_p.getWidth() - 20, 22), color_f(0.95f, 0.86f, 0.48f));
 
@@ -5479,6 +5581,8 @@ void GameHUD::render_modal_quest_giver(int sw, int sh) {
         draw_text(m_font_14, "Все поручения для вашего\nтекущего уровня выполнены!\n\nПовышайте уровень, чтобы\nоткрылись новые задания\nдля более дальних зон.",
                   make_rect(left_p.UpperLeftCorner.X + 12, left_p.UpperLeftCorner.Y + 46, left_p.getWidth() - 24, 180),
                   color_f(0.78f, 0.86f, 0.94f));
+        begin_block("qgiv.details");
+        draw_panel(right_p, color_f(0.045f, 0.06f, 0.105f, 0.94f), color_f(0.46f, 0.52f, 0.62f), 2);
         return;
     }
 
@@ -5501,6 +5605,8 @@ void GameHUD::render_modal_quest_giver(int sw, int sh) {
     }
 
     const Entry& sel_e = entries[static_cast<size_t>(m_quest_giver_index)];
+    begin_block("qgiv.details");
+    draw_panel(right_p, color_f(0.045f, 0.06f, 0.105f, 0.94f), color_f(0.46f, 0.52f, 0.62f), 2);
     const int rx = right_p.UpperLeftCorner.X + 14;
     const int rw = right_p.getWidth() - 28;
     int ry = right_p.UpperLeftCorner.Y + 14;
@@ -5564,12 +5670,14 @@ void GameHUD::render_modal_world_map(int sw, int sh) {
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
     draw_window(win, 250);
-    draw_title_banner(win, "Карта острова");
     m_blocking_rects.push_back(win);
+    draw_title_banner(win, "Карта острова");
+    begin_block("map.close");
 
     make_button(make_rect(x0 + w - 132, y0 + 12, 116, 30), "Закрыть [" + key_short(m_keybinds.map_win) + "]",
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; });
 
+    begin_block("map.map");
     const irr::core::recti map_box(x0 + 16, y0 + 52, x0 + 16 + 486, y0 + 52 + 486);
     m_world_map_rect = map_box;
     render_radar_contents(map_box, true, 1.0f);
@@ -5583,6 +5691,7 @@ void GameHUD::render_modal_world_map(int sw, int sh) {
               make_rect(map_box.UpperLeftCorner.X, map_box.LowerRightCorner.Y + 8, map_box.getWidth(), 18),
               color_f(0.76f, 0.86f, 0.94f), true, true);
 
+    begin_block("map.side");
     const int tx = x0 + 520;
     draw_text(m_font_14, "Обозначения зон:", make_rect(tx, y0 + 56, 250, 22), color_f(0.95f, 0.90f, 0.72f));
     draw_text(m_font_11, "Карта служит для осмотра мира.\nНажатие на область карты не\nперемещает персонажа.", make_rect(tx, y0 + 88, 256, 60), color_f(0.82f, 0.88f, 0.94f));
@@ -5612,16 +5721,19 @@ void GameHUD::render_modal_shop(int sw, int sh) {
     const int y0 = (sh - h) / 2;
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
     draw_window(win, 250);
-    draw_title_banner(win, "Лавка Интенданта Моргрейна");
     m_blocking_rects.push_back(win);
+    draw_title_banner(win, "Лавка Интенданта Моргрейна");
+    begin_block("shop.gold");
 
     const int gold = m_world->get_gold();
     char gb[48];
     snprintf(gb, sizeof(gb), "Золото: %d", gold);
     draw_text(m_font_14, gb, make_rect(x0 + 24, y0 + 14, 140, 24), color_f(0.99f, 0.86f, 0.30f), true, true);
+    begin_block("shop.close");
     make_button(make_rect(x0 + w - 124, y0 + 12, 108, 30), "Закрыть [" + key_short(m_keybinds.shop_win) + "]",
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; });
 
+    begin_block("shop.tabs");
     const char* tab_names[3] = {"Товары и зелья", "Заточка (+1..+3)", "Продажа из сумок"};
     for (int t = 0; t < 3; ++t) {
         const bool sel = (m_shop_tab == t);
@@ -5631,6 +5743,7 @@ void GameHUD::render_modal_shop(int sw, int sh) {
                     sel ? color_f(0.16f, 0.14f, 0.08f, 0.98f) : color_f(0.08f, 0.10f, 0.15f, 0.94f));
     }
 
+    begin_block("shop.body");
     const irr::core::recti body(x0 + 16, y0 + 88, x0 + w - 16, y0 + h - 14);
     draw_panel(body, color_f(0.04f, 0.05f, 0.09f, 0.94f), color_f(0.36f, 0.38f, 0.44f), 1);
     m_shop_scroll_rect = body;
@@ -5807,7 +5920,7 @@ void GameHUD::render_modal_shop(int sw, int sh) {
 }
 
 void GameHUD::render_modal_fishing_trainer(int sw, int sh) {
-    if (!m_world->is_near_angler_npc()) {
+    if (!m_world->is_near_angler_npc() && !m_layout_edit) {
         m_modal = HudModal::None;
         return;
     }
@@ -5817,21 +5930,25 @@ void GameHUD::render_modal_fishing_trainer(int sw, int sh) {
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
     draw_window(win, 250);
-    draw_title_banner(win, "Старый Рыболов");
     m_blocking_rects.push_back(win);
+    draw_title_banner(win, "Старый Рыболов");
+    begin_block("fish.gold");
 
 
     const int gold = m_world->get_gold();
     char gb[48];
     snprintf(gb, sizeof(gb), "Золото: %d", gold);
     draw_text(m_font_14, gb, make_rect(x0 + 24, y0 + 12, 118, 32), color_f(0.99f, 0.86f, 0.34f), true, true);
+    begin_block("fish.close");
     make_button(make_rect(x0 + w - 118, y0 + 10, 106, 36), "Закрыть [Esc]",
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; }, m_font_11);
+    begin_block("fish.hint");
 
     draw_text(m_font_11,
               "У меня вы можете отдельно обучиться рыбалке или построить плот. Нажмите кнопку «Изучить» под нужным навыком.",
               make_rect(x0 + 16, y0 + 54, w - 32, 22), color_f(0.84f, 0.90f, 0.96f), false, true);
 
+    begin_block("fish.cards");
     const irr::core::recti body(x0 + 14, y0 + 82, x0 + w - 14, y0 + h - 46);
     draw_panel(body, color_f(0.035f, 0.055f, 0.10f, 0.94f), color_f(0.28f, 0.42f, 0.58f), 1);
 
@@ -5910,7 +6027,7 @@ void GameHUD::render_modal_fishing_trainer(int sw, int sh) {
 }
 
 void GameHUD::render_modal_stable_master(int sw, int sh) {
-    if (!m_world->is_near_stable_npc()) {
+    if (!m_world->is_near_stable_npc() && !m_layout_edit) {
         m_modal = HudModal::None;
         return;
     }
@@ -5920,21 +6037,25 @@ void GameHUD::render_modal_stable_master(int sw, int sh) {
     const int y0 = std::max(8, (sh - h) / 2);
     const irr::core::recti win(x0, y0, x0 + w, y0 + h);
     draw_window(win, 250);
-    draw_title_banner(win, "Конюх");
     m_blocking_rects.push_back(win);
+    draw_title_banner(win, "Конюх");
+    begin_block("stable.gold");
 
 
     const int gold = m_world->get_gold();
     char gb[48];
     snprintf(gb, sizeof(gb), "Золото: %d", gold);
     draw_text(m_font_14, gb, make_rect(x0 + 24, y0 + 12, 118, 32), color_f(0.99f, 0.86f, 0.34f), true, true);
+    begin_block("stable.close");
     make_button(make_rect(x0 + w - 118, y0 + 10, 106, 36), "Закрыть [Esc]",
                 color_f(0.94f, 0.27f, 0.27f), [this]() { m_modal = HudModal::None; }, m_font_11);
+    begin_block("stable.hint");
 
     draw_text(m_font_11,
               "Позади меня стоят все три скакуна. Выберите подходящего — он сразу появится в Книге умений и на панели быстрого доступа.",
               make_rect(x0 + 16, y0 + 54, w - 32, 22), color_f(0.92f, 0.88f, 0.80f), false, true);
 
+    begin_block("stable.cards");
     const irr::core::recti body(x0 + 14, y0 + 82, x0 + w - 14, y0 + h - 46);
     draw_panel(body, color_f(0.055f, 0.045f, 0.035f, 0.94f), color_f(0.56f, 0.44f, 0.26f), 1);
 
@@ -6772,8 +6893,8 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                     [this]() { m_theme_selected_index = clamp_i(m_theme_selected_index + 1, 0, m_theme_entry_count - 1); save_theme_settings(); }, m_font_11);
         make_button(make_rect(list_x, list_y + visible_rows * row_h + 38, 106, 26), "Ред. панелей", color_f(0.96f, 0.72f, 0.22f),
                     [this]() { m_modal = HudModal::None; m_edit_inventory = false; m_selected_block.clear(); m_layout_edit = true; }, m_font_11);
-        make_button(make_rect(list_x + 110, list_y + visible_rows * row_h + 38, 110, 26), "Ред. инвентаря", color_f(0.96f, 0.72f, 0.22f),
-                    [this]() { m_modal = HudModal::Inventory; m_edit_inventory = true; m_selected_block.clear(); m_layout_edit = true; }, m_font_11);
+        make_button(make_rect(list_x + 110, list_y + visible_rows * row_h + 38, 110, 26), "Ред. окон", color_f(0.96f, 0.72f, 0.22f),
+                    [this]() { m_modal = HudModal::Inventory; m_edit_inventory = true; m_edit_prefix = "inv"; m_selected_block.clear(); m_layout_edit = true; }, m_font_11);
         make_button(make_rect(list_x, list_y + visible_rows * row_h + 70, 106, 26), "Экспорт вида", color_f(0.24f, 0.80f, 0.50f),
                     [this]() { export_ui_setup(); }, m_font_11);
         make_button(make_rect(list_x + 110, list_y + visible_rows * row_h + 70, 110, 26), "Импорт вида", color_f(0.22f, 0.74f, 0.97f),
