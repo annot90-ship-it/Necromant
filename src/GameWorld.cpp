@@ -8830,7 +8830,7 @@ void GameWorld::update_ambient_audio(float delta) {
             }
         }
     }
-    const float height = m_player_pos.Y - std::max(m_ground_y, m_water_y);
+    const float height = m_player_pos.Y - effective_ground_y(x, z);
     const float altitude = clampf(height / 30.0f, 0.0f, 1.0f);
     const bool danger = !zone.in_safe && zone.level >= 4;
     m_audio->set_ambient(Ambient::Wind, zone.in_safe ? 0.25f + 0.6f * altitude : 0.55f + 0.45f * altitude);
