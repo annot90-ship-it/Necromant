@@ -156,8 +156,109 @@ def raft():
     return out
 
 
+def thud(f, dur, grit_lo, grit_hi, grit, body=1.0):
+    t = np.arange(int(dur * SR)) / SR
+    low = np.sin(2 * np.pi * f * (t - t * t * 2)) * np.exp(-t * 38)
+    return low * body + grit * noise(dur, grit_lo, grit_hi, 0.002, 7)
+
+
+def step_grass():
+    out = buf(0.24)
+    put(out, 0, thud(90, 0.14, 500, 3500, 0.35))
+    for _ in range(14):                     # шорох травы
+        put(out, rng.uniform(0.01, 0.14), noise(0.03, 1800, 6500, 0.002, 6), rng.uniform(0.05, 0.22))
+    return out
+
+
+def step_stone():
+    out = buf(0.22)
+    put(out, 0, thud(120, 0.12, 900, 4200, 0.8, 0.7))
+    put(out, 0.035, noise(0.07, 600, 2500, 0.003, 7), 0.3)
+    return out
+
+
+def swim():
+    out = buf(0.8)
+    put(out, 0, noise(0.6, 250, 2200, 0.18, 4), 0.6)
+    for _ in range(16):
+        put(out, rng.uniform(0.08, 0.5), bubble(rng.uniform(300, 1300), rng.uniform(0.03, 0.08)), rng.uniform(0.05, 0.2))
+    return out
+
+
+def hoof(strength=1.0):
+    t = np.arange(int(0.12 * SR)) / SR
+    knock = sum(a * np.sin(2 * np.pi * f * t) * np.exp(-t * d) for f, a, d in ((165, 1.0, 45), (430, 0.35, 80), (910, 0.18, 120)))
+    return (knock + 0.5 * noise(0.12, 300, 3000, 0.001, 9)) * strength
+
+
+def gallop():
+    out = buf(0.55)
+    for at, g in ((0.0, 0.8), (0.085, 0.65), (0.19, 1.0), (0.275, 0.7)):
+        put(out, at, hoof(g))
+    return out
+
+
+def paw():
+    out = buf(0.3)
+    put(out, 0, thud(62, 0.22, 150, 1400, 0.45, 1.2))
+    return out
+
+
+def wing():
+    """Взмах крыла льва: волна воздуха и шелест перьев."""
+    out = buf(0.75)
+    n = len(out)
+    x = rng.normal(0, 1, n)
+    k = np.linspace(0, 1, n)
+    shape = np.sin(np.pi * np.minimum(1, k * 1.25)) ** 3
+    out += (filt(x, 60, 450) * 1.6 + filt(x, 900, 3200) * 0.22 * (0.6 + 0.4 * np.sin(2 * np.pi * 23 * k * 0.75))) * shape
+    return out
+
+
+def bones():
+    """Костяные крылья: несколько сухих щелчков и тихий взмах."""
+    out = buf(0.6)
+    for _ in range(9):
+        t = np.arange(int(0.05 * SR)) / SR
+        f = rng.uniform(620, 1500)
+        knock = (np.sin(2 * np.pi * f * t) + 0.5 * np.sin(2 * np.pi * f * 2.76 * t)) * np.exp(-t * 120)
+        put(out, rng.beta(2, 3) * 0.42, knock, rng.uniform(0.15, 0.6))
+    put(out, 0, noise(0.5, 150, 1100, 0.2, 4), 0.5)
+    return out
+
+
+def jump():
+    out = buf(0.35)
+    put(out, 0, noise(0.3, 350, 2400, 0.09, 4), 0.6)
+    put(out, 0, thud(95, 0.1, 500, 2500, 0.3), 0.5)
+    return out
+
+
+def land():
+    out = buf(0.4)
+    put(out, 0, thud(70, 0.3, 200, 2800, 0.6, 1.3))
+    put(out, 0.04, noise(0.2, 900, 4500, 0.005, 6), 0.25)
+    return out
+
+
+def roar():
+    """Рык льва: рваные голосовые импульсы через резонансы пасти."""
+    n = int(1.8 * SR)
+    t = np.arange(n) / SR
+    f = np.interp(t, [0, 0.25, 0.9, 1.8], [75, 125, 105, 62]) * (1 + filt(rng.normal(0, 1, n), None, 30) * 1.2)
+    ph = np.cumsum(f) / SR
+    src = (2 * (ph % 1) - 1) + 0.9 * rng.normal(0, 1, n) * (0.3 + 0.7 * (1 - ph % 1))
+    src *= 1 + 0.55 * np.sin(2 * np.pi * np.cumsum(27 + filt(rng.normal(0, 1, n), None, 8) * 20) / SR)
+    y = filt(src, 180, 420) * 1.4 + filt(src, 500, 900) + filt(src, 1100, 1900) * 0.35 + filt(src, 60, 160) * 0.8
+    y = np.tanh(y / np.std(y) * 0.8)
+    return y * np.interp(t, [0, 0.18, 0.75, 1.2, 1.8], [0, 1, 0.9, 0.45, 0])
+
+
 for name, fn, peak in (('fish_cast', cast, 0.5), ('fish_plop', plop, 0.6), ('fish_bite', bite, 0.85), ('fish_pull', pull, 0.8),
-                       ('fish_catch', catch, 0.45), ('fish_lost', lost, 0.6), ('raft_loop', raft, 0.6)):
+                       ('fish_catch', catch, 0.45), ('fish_lost', lost, 0.6), ('raft_loop', raft, 0.6),
+                       ('step_grass', step_grass, 0.35), ('step_stone', step_stone, 0.35), ('swim', swim, 0.4),
+                       ('hoof', hoof, 0.4), ('gallop', gallop, 0.5), ('paw', paw, 0.4), ('wing', wing, 0.55),
+                       ('bone_wings', bones, 0.3), ('jump', jump, 0.35), ('land', land, 0.5), ('lion_roar', roar, 0.75)):
     x = fn()
     x *= peak / np.abs(x).max()
     with wave.open(f'{sys.argv[1]}/{name}.wav', 'wb') as w:

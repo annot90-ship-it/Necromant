@@ -577,6 +577,15 @@ private:
     void sync_mount_minion_visibility();
     bool is_cavalry_air_mode() const;
     void update_cavalry_wings(MinionUnit& u, float delta);
+    void update_movement_audio(float delta, float horiz_spd);
+    float m_step_distance = 0.0f;
+    float m_move_audio_timer = 0.0f;
+    float m_bone_audio_timer = 0.0f;
+    float m_prev_vel_y = 0.0f;
+    bool m_prev_audio_floor = true;
+    bool m_prev_audio_takeoff = false;
+    bool m_prev_audio_landing = false;
+    bool m_prev_audio_lion_summon = false;
     void apply_mounted_cast_pose(float norm_t, int cast_kind);
 
     void cast_skull();

@@ -16,6 +16,9 @@ enum class SfxWave {
     SoftSquare = 3
 };
 
+// Звуки передвижения; порядок совпадает с Sample начиная со StepGrass.
+enum class MoveSfx { StepGrass, StepStone, Swim, Hoof, Gallop, Paw, Wing, BoneWings, Jump, Land, LionRoar };
+
 class AudioSystem {
 public:
     AudioSystem();
@@ -69,6 +72,7 @@ public:
     void play_fishing_catch();
     void play_raft_move();
     void play_fishing_lost();
+    void play_movement(MoveSfx sfx, float gain = 1.0f);
     // Непрерывный плеск плота, пока он плывёт.
     void set_raft_moving(bool moving) { m_raft_moving.store(moving); }
 
@@ -112,12 +116,14 @@ private:
     std::atomic<bool> m_user_music{false};      // выбран свой файл — встроенная молчит
 
     // Готовые эффекты из assets/audio/sfx (моно, создаёт tools/gen_sfx.py).
-    enum Sample { FishCast, FishPlop, FishBite, FishPull, FishCatch, FishLost, RaftLoop, SampleCount };
-    void play_sample(Sample id);
+    enum Sample { FishCast, FishPlop, FishBite, FishPull, FishCatch, FishLost, RaftLoop,
+                  StepGrass, StepStone, Swim, Hoof, Gallop, Paw, Wing, BoneWings, Jump, Land, LionRoar, SampleCount };
+    void play_sample(Sample id, float gain = 1.0f, float rate = 1.0f);
     std::vector<int16_t> m_samples[SampleCount];
-    struct SampleVoice { Sample id; size_t pos; };
+    struct SampleVoice { Sample id; float pos; float gain; float rate; };
     std::vector<SampleVoice> m_sample_voices;
     std::atomic<bool> m_raft_moving{false};
+    uint32_t m_noise_rng_main = 0x2468ACEu;
     float m_raft_fade = 0.0f;
     size_t m_raft_pos = 0;
 

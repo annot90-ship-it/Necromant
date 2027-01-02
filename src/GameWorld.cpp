@@ -3312,6 +3312,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
         cancel_fishing(true);
     }
 
+    update_movement_audio(delta, horiz_spd);
     if (m_audio) m_audio->set_raft_moving(m_on_raft && horiz_spd > 0.7f);
     if (m_on_raft && horiz_spd > 0.7f) {
         m_raft_wake_timer -= delta;
@@ -8718,6 +8719,85 @@ void GameWorld::clear_swim_bone_pose(irr::scene::IAnimatedMeshSceneNode* anim_no
 bool GameWorld::is_minion_active(const MinionUnit& u) const {
     return !((m_mount_phase == MountPhase::Mounted || m_mount_phase == MountPhase::Dismounting) &&
              u.unit_type != "cavalry");
+}
+
+void GameWorld::update_movement_audio(float delta, float horiz_spd) {
+    if (!m_audio) return;
+    const bool mounted = m_mount_phase == MountPhase::Mounted;
+    const bool lion = m_active_mount_id == "lion";
+    const bool flying = mounted && lion && m_lion_flying;
+
+    const bool lion_summon = lion && m_mount_phase == MountPhase::Mounting;
+    if (lion_summon && !m_prev_audio_lion_summon) m_audio->play_movement(MoveSfx::LionRoar);
+    m_prev_audio_lion_summon = lion_summon;
+
+    const bool takeoff = m_lion_takeoff_timer > 0.0f;
+    if (takeoff && !m_prev_audio_takeoff) {
+        m_audio->play_movement(MoveSfx::Wing, 1.2f);
+        m_move_audio_timer = 0.45f;
+    }
+    m_prev_audio_takeoff = takeoff;
+    const bool landing = m_lion_land_timer > 0.0f;
+    if (landing && !m_prev_audio_landing) m_audio->play_movement(MoveSfx::Land, 1.2f);
+    m_prev_audio_landing = landing;
+
+    // Прыжок и приземление (не в воде, не на льве в полёте).
+    if (!flying && !m_is_swimming && !m_on_raft) {
+        if (m_prev_audio_floor && !m_on_floor && m_player_vel.Y > 2.0f) m_audio->play_movement(MoveSfx::Jump);
+        if (!m_prev_audio_floor && m_on_floor && m_prev_vel_y < -3.0f && !landing) m_audio->play_movement(MoveSfx::Land);
+    }
+    m_prev_audio_floor = m_on_floor;
+    m_prev_vel_y = m_player_vel.Y;
+
+    m_move_audio_timer -= delta;
+    if (flying) {
+        // Взмахи: на месте чаще, вперёд реже; при планировании крылья молчат.
+        const bool gliding = horiz_spd > 0.8f && m_cam_pitch < -0.22f;
+        if (!gliding && m_move_audio_timer <= 0.0f) {
+            m_audio->play_movement(MoveSfx::Wing, horiz_spd > 0.8f ? 0.9f : 0.7f);
+            m_move_audio_timer = horiz_spd > 0.8f ? 1.05f : 1.2f;
+        }
+    } else if (m_is_swimming) {
+        if (horiz_spd > 0.4f && m_move_audio_timer <= 0.0f) {
+            m_audio->play_movement(MoveSfx::Swim);
+            m_move_audio_timer = 0.85f;
+        }
+    } else if (m_on_floor && !m_on_raft && horiz_spd > 0.5f) {
+        m_step_distance += horiz_spd * delta;
+        const float x = m_player_pos.X, z = m_player_pos.Z;
+        const bool stone = x * x + z * z <= SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS;
+        if (!mounted) {
+            if (m_step_distance >= (m_walk_mode ? 0.95f : 1.9f)) {
+                m_step_distance = 0.0f;
+                m_audio->play_movement(stone ? MoveSfx::StepStone : MoveSfx::StepGrass);
+            }
+        } else if (lion) {
+            if (m_step_distance >= (m_walk_mode ? 1.1f : 2.6f)) {
+                m_step_distance = 0.0f;
+                m_audio->play_movement(MoveSfx::Paw);
+            }
+        } else if (horiz_spd > 5.0f) {
+            if (m_move_audio_timer <= 0.0f) {
+                m_audio->play_movement(MoveSfx::Gallop);
+                m_move_audio_timer = clampf(5.5f / horiz_spd, 0.40f, 0.62f);
+            }
+        } else if (m_step_distance >= 0.9f) {
+            m_step_distance = 0.0f;
+            m_audio->play_movement(MoveSfx::Hoof);
+        }
+    }
+
+    // Костяные крылья всадников: один общий негромкий взмах на весь отряд.
+    m_bone_audio_timer -= delta;
+    if (m_bone_audio_timer <= 0.0f) {
+        for (const auto& u : m_minions) {
+            if (u.airborne && u.root && u.root->isVisible()) {
+                m_audio->play_movement(MoveSfx::BoneWings, 0.8f);
+                m_bone_audio_timer = TAU_F / 5.2f;  // период взмаха из update_cavalry_wings
+                break;
+            }
+        }
+    }
 }
 
 bool GameWorld::is_cavalry_air_mode() const {

@@ -99,7 +99,8 @@ void AudioSystem::init() {
             }
         }
     }
-    const char* sample_names[SampleCount] = {"fish_cast", "fish_plop", "fish_bite", "fish_pull", "fish_catch", "fish_lost", "raft_loop"};
+    const char* sample_names[SampleCount] = {"fish_cast", "fish_plop", "fish_bite", "fish_pull", "fish_catch", "fish_lost", "raft_loop",
+        "step_grass", "step_stone", "swim", "hoof", "gallop", "paw", "wing", "bone_wings", "jump", "land", "lion_roar"};
     for (int i = 0; i < SampleCount; ++i) {
         std::ifstream wav("assets/audio/sfx/" + std::string(sample_names[i]) + ".wav", std::ios::binary);
         char header[44] = {};
@@ -789,11 +790,18 @@ void AudioSystem::play_level_up() {
     }
 }
 
-void AudioSystem::play_sample(Sample id) {
+void AudioSystem::play_sample(Sample id, float gain, float rate) {
     std::lock_guard<std::mutex> lock(m_sfx_mutex);
     if (m_samples[id].empty()) return;
     if (m_sample_voices.size() >= 12) m_sample_voices.erase(m_sample_voices.begin());
-    m_sample_voices.push_back({id, 0});
+    m_sample_voices.push_back({id, 0.0f, gain, rate});
+}
+
+void AudioSystem::play_movement(MoveSfx sfx, float gain) {
+    // Лёгкий разброс высоты, чтобы шаги не звучали одинаково.
+    m_noise_rng_main = m_noise_rng_main * 1103515245u + 12345u;
+    const float rate = 0.93f + static_cast<float>((m_noise_rng_main >> 16) & 255u) / 255.0f * 0.14f;
+    play_sample(static_cast<Sample>(StepGrass + static_cast<int>(sfx)), gain, rate);
 }
 
 void AudioSystem::play_fishing_cast() {
@@ -884,11 +892,13 @@ void AudioSystem::synthesize_frames(int16_t* stereo_pcm, int num_frames) {
         for (size_t j = m_sample_voices.size(); j-- > 0;) {
             SampleVoice& voice = m_sample_voices[j];
             const std::vector<int16_t>& pcm = m_samples[voice.id];
-            if (voice.pos >= pcm.size()) {
+            const size_t at = static_cast<size_t>(voice.pos);
+            if (at >= pcm.size()) {
                 m_sample_voices.erase(m_sample_voices.begin() + j);
                 continue;
             }
-            const float val = static_cast<float>(pcm[voice.pos++]) * s_vol / 32768.0f;
+            const float val = static_cast<float>(pcm[at]) * s_vol * voice.gain / 32768.0f;
+            voice.pos += voice.rate;
             out_l += val;
             out_r += val;
         }
