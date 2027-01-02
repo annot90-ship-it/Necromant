@@ -7,7 +7,7 @@
 
 namespace necro {
 
-constexpr float SAFE_ZONE_RADIUS = 44.0f;
+constexpr float SAFE_ZONE_RADIUS = 86.0f;
 constexpr float BOSS_ZONE_MIN_RADIUS = 5344.0f;
 constexpr float BOSS_ZONE_MAX_RADIUS = 5792.0f;
 constexpr float ISLAND_SHORE_RADIUS = 5832.0f;

@@ -5626,7 +5626,7 @@ void GameHUD::render_modal_quest_log(int sw, int sh) {
                     nav_dist_line = nb;
                 }
             } else {
-                float min_r = 56.0f, max_r = 536.0f;
+                float min_r = SAFE_ZONE_RADIUS + 14.0f, max_r = 536.0f;
                 if (def->target_zone >= 1 && def->target_zone <= 6) {
                     const auto& specs = WorldData::get_zone_specs();
                     const auto& zs = specs[static_cast<size_t>(def->target_zone - 1)];

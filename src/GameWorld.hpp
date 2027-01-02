@@ -232,6 +232,15 @@ struct CylinderCollider {
     float radius = 0.75f;
 };
 
+struct OrientedBoxCollider {
+    float cx = 0.0f;
+    float cz = 0.0f;
+    float half_x = 1.0f;
+    float half_z = 1.0f;
+    float cos_a = 1.0f;
+    float sin_a = 0.0f;
+};
+
 struct MinimapBlip {
     int kind = 0; // 0=ally, 1=enemy, 2=miniboss, 3=boss, 4=quest_npc, 5=quest_target, 6=angler_npc
     std::string tier;
@@ -658,19 +667,19 @@ private:
     irr::video::ITexture* m_water_tex = nullptr;
     std::vector<irr::scene::IMeshSceneNode*> m_water_nodes;
     irr::scene::IMeshSceneNode* m_dais_ring = nullptr;
-    irr::core::vector3df m_merchant_pos{6.8f, 0.0f, 4.2f};
+    irr::core::vector3df m_merchant_pos{-20.5f, 0.0f, -21.5f};
     irr::scene::IAnimatedMeshSceneNode* m_merchant_node = nullptr;
-    irr::core::vector3df m_quest_npc_pos{4.2f, 0.0f, 7.6f};
+    irr::core::vector3df m_quest_npc_pos{-23.5f, 0.0f, 24.5f};
     irr::scene::IAnimatedMeshSceneNode* m_quest_npc_node = nullptr;
-    irr::core::vector3df m_angler_npc_pos{-6.8f, 0.0f, 5.2f};
+    irr::core::vector3df m_angler_npc_pos{21.5f, 0.0f, -20.5f};
     irr::scene::IAnimatedMeshSceneNode* m_angler_npc_node = nullptr;
-    irr::core::vector3df m_stable_npc_pos{8.6f, 0.0f, 30.8f};
+    irr::core::vector3df m_stable_npc_pos{11.2f, 0.0f, 53.0f};
     irr::scene::IAnimatedMeshSceneNode* m_stable_npc_node = nullptr;
-    irr::core::vector3df m_showcase_draft_pos{10.8f, 0.0f, 33.4f};
+    irr::core::vector3df m_showcase_draft_pos{17.4f, 0.0f, 50.7f};
     irr::scene::IAnimatedMeshSceneNode* m_showcase_draft_node = nullptr;
-    irr::core::vector3df m_showcase_skel_pos{13.2f, 0.0f, 31.8f};
+    irr::core::vector3df m_showcase_skel_pos{17.4f, 0.0f, 55.5f};
     irr::scene::IAnimatedMeshSceneNode* m_showcase_skel_node = nullptr;
-    irr::core::vector3df m_showcase_lion_pos{15.6f, 0.0f, 29.8f};
+    irr::core::vector3df m_showcase_lion_pos{17.4f, 0.0f, 60.3f};
     irr::scene::IAnimatedMeshSceneNode* m_showcase_lion_node = nullptr;
     std::string m_showcase_draft_clip;
     std::string m_showcase_skel_clip;
@@ -690,6 +699,7 @@ private:
 
     // Colliders & Nature spatial hash
     std::vector<CylinderCollider> m_colliders;
+    std::vector<OrientedBoxCollider> m_box_colliders;
     std::unordered_map<int64_t, std::vector<uint32_t>> m_collider_grid;
     std::vector<NaturePlacement> m_nature;
     std::unordered_map<int64_t, std::vector<uint32_t>> m_nature_grid;

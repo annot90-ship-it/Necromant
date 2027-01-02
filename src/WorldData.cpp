@@ -6,8 +6,8 @@ namespace necro {
 
 const std::vector<float>& WorldData::get_terrain_ring_radii() {
     static const std::vector<float> radii = [] {
-        std::vector<float> v = {0.0f, 16.0f, 32.0f, 46.0f, 62.0f, 82.0f, 108.0f};
-        for (float r = 140.0f; r < 6240.0f; r += (r < 600.0f ? 32.0f : 80.0f)) v.push_back(r);
+        std::vector<float> v = {0.0f, 22.0f, 44.0f, 66.0f, 86.0f, 98.0f, 120.0f};
+        for (float r = 148.0f; r < 6240.0f; r += (r < 600.0f ? 32.0f : 80.0f)) v.push_back(r);
         v.push_back(6240.0f);
         return v;
     }();
@@ -507,7 +507,7 @@ float WorldData::base_ground_height(float x, float z, float r, float theta) {
 
     const float rw = warp_radius(x, z, r);
     if (rw < b1) {
-        const float w = smoothstep_val(SAFE_ZONE_RADIUS + 1.0f, 72.0f, r);
+        const float w = smoothstep_val(SAFE_ZONE_RADIUS + 1.0f, SAFE_ZONE_RADIUS + 32.0f, r);
         const float w_next = smoothstep_val(b1 - 74.0f, b1, rw);
         return zone1_h * w * (1.0f - w_next) + zone2_h * w_next;
     }
@@ -555,7 +555,7 @@ const std::vector<Landform>& landforms() {
     static const std::vector<Landform> list = [] {
         struct ZoneLand { float r0, r1, mountain_h, mesa_h, ravine_d, size; int mountains, mesas, ravines; };
         const ZoneLand zones[6] = {
-            {120.0f,  500.0f, 24.0f,  8.0f, 2.5f, 105.0f, 2, 1, 1}, // 1: мягкие холмы
+            {150.0f,  500.0f, 24.0f,  8.0f, 2.5f, 105.0f, 2, 1, 1}, // 1: мягкие холмы
             {620.0f, 1440.0f, 38.0f, 12.0f, 3.0f, 180.0f, 2, 1, 1}, // 2: кочки и гряды болот
             {1600.0f, 2380.0f, 52.0f, 18.0f, 8.0f, 240.0f, 2, 2, 1}, // 3: лесные предгорья
             {2560.0f, 3340.0f, 40.0f, 18.0f, 10.0f, 260.0f, 2, 2, 2}, // 4: плато и каньоны
@@ -595,7 +595,7 @@ const std::vector<Landform>& landforms() {
 
 float apply_landforms(float x, float z, float r, float h, float road) {
     const float open = 1.0f - road * 0.95f; // дороги и тропы остаются проходимыми
-    if (r < 90.0f || open <= 0.05f) return h;
+    if (r < SAFE_ZONE_RADIUS + 46.0f || open <= 0.05f) return h;
     float raise = 0.0f;
     float carve = 0.0f;
     for (const Landform& f : landforms()) {
@@ -764,7 +764,7 @@ irr::video::SColor WorldData::get_biome_color(float r, float x, float z, float y
     if (r <= SAFE_ZONE_RADIUS) {
         base_col = safe_col;
     } else if (rw < b1) {
-        const auto c0 = lerp_color(safe_col, z1_col, smoothstep_val(SAFE_ZONE_RADIUS, 72.0f, r));
+        const auto c0 = lerp_color(safe_col, z1_col, smoothstep_val(SAFE_ZONE_RADIUS, SAFE_ZONE_RADIUS + 32.0f, r));
         base_col = lerp_color(c0, z2_col, smoothstep_val(b1 - 78.0f, b1, rw));
     } else if (rw < b2) {
         base_col = lerp_color(z2_col, z3_col, smoothstep_val(b2 - 88.0f, b2, rw));
@@ -872,7 +872,7 @@ const std::vector<ZoneSpec>& WorldData::get_zone_specs() {
         {
             1, 1, 5, "steppe_beast", "Тирисфальские холмы", "Степной хищник", "Король грибов",
             80.0f, 10.0f, 4.4f, 2.0f, 1.25f, false, color_f(0.85f, 0.47f, 0.02f),
-            56.0f, 536.0f, 2, 180, {"bunny", "frog", "birb"}, "mushroom_king"
+            100.0f, 536.0f, 2, 180, {"bunny", "frog", "birb"}, "mushroom_king"
         },
         {
             2, 6, 10, "bog_crawler", "Болото", "Болотный ползун", "Топкий прародитель",

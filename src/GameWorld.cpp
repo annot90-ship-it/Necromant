@@ -74,8 +74,8 @@ float effective_ground_y(float x, float z) {
     const float r2 = x * x + z * z;
     if (r2 <= SAFE_ZONE_RADIUS * SAFE_ZONE_RADIUS) {
         const float sg = WorldData::get_terrain_height(0.0f, 0.0f);
-        if (r2 <= 4.55f * 4.55f) return std::max(ty, sg + 0.08f);
-        return std::max(ty, sg + 0.03f);
+        if (r2 <= 5.45f * 5.45f) return std::max(ty, sg + 0.14f);
+        return std::max(ty, sg + 0.04f);
     }
     return ty;
 }
@@ -831,322 +831,1035 @@ void GameWorld::create_ocean_and_lakes() {
     }
 }
 
-void GameWorld::create_sanctuary() {
-    if (!m_smgr) return;
+namespace {
 
-    const float sanctuary_ground = WorldData::get_terrain_height(0.0f, 0.0f);
+enum class SancTexKind {
+    Stone,
+    Plaster,
+    RoofBlue,
+    RoofRed,
+    Wood,
+    Cobble
+};
+
+irr::video::ITexture* make_sanctuary_texture(irr::video::IVideoDriver* driver,
+                                             const char* name,
+                                             SancTexKind kind,
+                                             int tex_size = 256) {
+    if (!driver) return nullptr;
+    if (auto* existing = driver->findTexture(name)) return existing;
+    irr::video::IImage* img = driver->createImage(
+        irr::video::ECF_A8R8G8B8,
+        irr::core::dimension2du(static_cast<irr::u32>(tex_size), static_cast<irr::u32>(tex_size))
+    );
+    if (!img) return nullptr;
+    irr::u32* dst = static_cast<irr::u32*>(img->lock());
+    if (dst) {
+        for (int py = 0; py < tex_size; ++py) {
+            const float fy = static_cast<float>(py) / static_cast<float>(tex_size);
+            for (int px = 0; px < tex_size; ++px) {
+                const float fx = static_cast<float>(px) / static_cast<float>(tex_size);
+                const float n1 = tile_value_noise(fx * 8.0f, fy * 8.0f, 8);
+                const float n2 = tile_value_noise(fx * 24.0f, fy * 24.0f, 24);
+                const float grain = (n1 * 0.65f + n2 * 0.35f) - 0.5f;
+                float r = 1.0f, g = 1.0f, b = 1.0f;
+
+                if (kind == SancTexKind::Stone) {
+                    const float rows = 6.0f;
+                    const float row_f = fy * rows;
+                    const int row_i = static_cast<int>(std::floor(row_f));
+                    const float rv = row_f - static_cast<float>(row_i);
+                    const float cols = 3.0f;
+                    const float col_shift = (row_i % 2 == 0) ? 0.0f : 0.5f;
+                    const float col_f = fx * cols + col_shift;
+                    const int col_i = static_cast<int>(std::floor(col_f));
+                    const float cv = col_f - static_cast<float>(col_i);
+                    const float cell_tint = (hash2_f(col_i % 3, row_i % 6) - 0.5f) * 0.14f;
+                    const bool mortar_y = (rv < 0.08f || rv > 0.94f);
+                    const bool mortar_x = (cv < 0.045f || cv > 0.955f);
+                    if (mortar_y || mortar_x) {
+                        r = 0.28f + grain * 0.08f;
+                        g = 0.27f + grain * 0.08f;
+                        b = 0.26f + grain * 0.08f;
+                    } else {
+                        const float bevel = (rv > 0.80f ? 0.09f : 0.0f) - (rv < 0.19f ? 0.08f : 0.0f) +
+                                            (cv < 0.10f ? 0.05f : 0.0f) - (cv > 0.90f ? 0.06f : 0.0f);
+                        const float v = 0.59f + cell_tint + bevel + grain * 0.14f;
+                        r = v * 1.03f;
+                        g = v * 0.99f;
+                        b = v * 0.93f;
+                    }
+                } else if (kind == SancTexKind::Plaster) {
+                    const float v = 0.82f + grain * 0.11f;
+                    r = v * 1.03f;
+                    g = v * 0.97f;
+                    b = v * 0.86f;
+                    // Classic WoW Elwynn/Goldshire half-timber framing & subtle X-brace
+                    const float frame_edge = 0.085f;
+                    const bool edge_x = (fx < frame_edge || fx > 1.0f - frame_edge);
+                    const bool edge_y = (fy < frame_edge || fy > 1.0f - frame_edge);
+                    const bool mid_x = std::fabs(fx - 0.5f) < 0.045f;
+                    const bool mid_y = std::fabs(fy - 0.5f) < 0.045f;
+                    const bool diag1 = std::fabs(fx - fy) < 0.045f;
+                    const bool diag2 = std::fabs((1.0f - fx) - fy) < 0.045f;
+                    if (edge_x || edge_y || mid_x || mid_y || diag1 || diag2) {
+                        const float wd = tile_value_noise(fx * 28.0f, fy * 6.0f, 28) * 0.12f;
+                        r = 0.30f + wd;
+                        g = 0.20f + wd * 0.7f;
+                        b = 0.12f + wd * 0.4f;
+                    } else {
+                        // Subtle painted contact shadow along timbers
+                        const float d_border = std::min(std::min(fx - frame_edge, (1.0f - frame_edge) - fx),
+                                                        std::min(fy - frame_edge, (1.0f - frame_edge) - fy));
+                        const float ao = clampf(d_border / 0.10f, 0.72f, 1.0f);
+                        r *= ao; g *= ao; b *= ao;
+                    }
+                } else if (kind == SancTexKind::RoofBlue || kind == SancTexKind::RoofRed) {
+                    const float rows = 8.0f;
+                    const float rf = fy * rows;
+                    const int ri = static_cast<int>(std::floor(rf));
+                    const float rv = rf - static_cast<float>(ri);
+                    const float cols = 6.0f;
+                    const float cf = fx * cols + ((ri % 2 == 0) ? 0.0f : 0.5f);
+                    const int ci = static_cast<int>(std::floor(cf));
+                    const float cv = cf - static_cast<float>(ci);
+                    const float edge = std::fabs(cv - 0.5f) * 2.0f;
+                    const float scallop = edge * edge * 0.16f;
+                    const float tint = (hash2_f(ci % 6, ri % 8) - 0.5f) * 0.16f;
+                    const float row_ao = (rv < 0.16f + scallop) ? 0.62f : (0.86f + rv * 0.26f);
+                    const float seam = (cv < 0.055f || cv > 0.945f) ? 0.68f : 1.0f;
+                    const float shade = clampf((row_ao * seam) + tint + grain * 0.12f, 0.38f, 1.20f);
+                    if (kind == SancTexKind::RoofBlue) {
+                        r = 0.16f * shade;
+                        g = 0.29f * shade;
+                        b = 0.49f * shade;
+                    } else {
+                        r = 0.58f * shade;
+                        g = 0.22f * shade;
+                        b = 0.15f * shade;
+                    }
+                } else if (kind == SancTexKind::Wood) {
+                    const float planks = 5.0f;
+                    const float pf = fy * planks;
+                    const int pi = static_cast<int>(std::floor(pf));
+                    const float pv = pf - static_cast<float>(pi);
+                    const float long_grain = tile_value_noise(fx * 5.0f, fy * 40.0f, 40) - 0.5f;
+                    const float ptint = (hash2_f(pi % 5, 11) - 0.5f) * 0.10f;
+                    const bool seam = (pv < 0.06f || pv > 0.95f);
+                    const float shade = seam ? 0.46f : (0.94f + ptint + long_grain * 0.28f + grain * 0.08f);
+                    r = 0.38f * shade;
+                    g = 0.25f * shade;
+                    b = 0.14f * shade;
+                } else { // Cobble
+                    const float rows = 6.0f;
+                    const float rf = fy * rows;
+                    const int ri = static_cast<int>(std::floor(rf));
+                    const float rv = rf - static_cast<float>(ri);
+                    const float cols = 6.0f;
+                    const float cf = fx * cols + ((ri % 2 == 0) ? 0.0f : 0.5f);
+                    const int ci = static_cast<int>(std::floor(cf));
+                    const float cv = cf - static_cast<float>(ci);
+                    const float dx = (cv - 0.5f) * 2.0f;
+                    const float dy = (rv - 0.5f) * 2.0f;
+                    const float d = dx * dx + dy * dy;
+                    if (d > 0.88f) {
+                        r = 0.29f + grain * 0.06f;
+                        g = 0.27f + grain * 0.06f;
+                        b = 0.23f + grain * 0.06f;
+                    } else {
+                        const float dome = clampf(1.0f - d * 0.42f, 0.65f, 1.04f);
+                        const float ctint = (hash2_f(ci % 6, ri % 6) - 0.5f) * 0.14f;
+                        const float base = (0.56f + ctint + grain * 0.12f) * dome;
+                        r = base * 1.05f;
+                        g = base * 0.99f;
+                        b = base * 0.88f;
+                    }
+                }
+
+                const irr::u32 ir = static_cast<irr::u32>(clampi(static_cast<int>(r * 255.0f), 0, 255));
+                const irr::u32 ig = static_cast<irr::u32>(clampi(static_cast<int>(g * 255.0f), 0, 255));
+                const irr::u32 ib = static_cast<irr::u32>(clampi(static_cast<int>(b * 255.0f), 0, 255));
+                dst[py * tex_size + px] = (255u << 24) | (ir << 16) | (ig << 8) | ib;
+            }
+        }
+        img->unlock();
+    }
+    const bool old_mip = driver->getTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS);
+    driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, true);
+    irr::video::ITexture* tex = driver->addTexture(name, img);
+    driver->setTextureCreationFlag(irr::video::ETCF_CREATE_MIP_MAPS, old_mip);
+    img->drop();
+    return tex;
+}
+
+struct SancFrame {
+    irr::core::vector3df origin;
+    float cs = 1.0f;
+    float sn = 0.0f;
+
+    irr::core::vector3df to_world(float lx, float ly, float lz) const {
+        return irr::core::vector3df(origin.X + lx * cs - lz * sn, origin.Y + ly, origin.Z + lx * sn + lz * cs);
+    }
+    irr::core::vector3df rot_vec(float lx, float ly, float lz) const {
+        return irr::core::vector3df(lx * cs - lz * sn, ly, lx * sn + lz * cs);
+    }
+    SancFrame child(float lx, float ly, float lz, float add_ang = 0.0f) const {
+        const float ac = std::cos(add_ang);
+        const float as = std::sin(add_ang);
+        return {to_world(lx, ly, lz), cs * ac - sn * as, sn * ac + cs * as};
+    }
+};
+
+struct SancBatch {
+    std::vector<irr::scene::SMeshBuffer*> buffers;
+    irr::video::ITexture* tex = nullptr;
+    bool unlit = false;
+    bool alpha = false;
+    bool two_sided = false;
+    float uv_scale = 0.25f;
+
+    ~SancBatch() {
+        for (auto* b : buffers) {
+            if (b) b->drop();
+        }
+    }
+
+    irr::scene::SMeshBuffer* ensure_buf(size_t add_verts) {
+        if (buffers.empty() || buffers.back()->Vertices.size() + add_verts > 60000) {
+            auto* b = new irr::scene::SMeshBuffer();
+            b->Material.Lighting = !unlit;
+            b->Material.FogEnable = true;
+            b->Material.BackfaceCulling = !two_sided;
+            b->Material.ColorMaterial = irr::video::ECM_DIFFUSE_AND_AMBIENT;
+            if (tex) {
+                b->Material.setTexture(0, tex);
+                b->Material.setFlag(irr::video::EMF_BILINEAR_FILTER, true);
+                b->Material.setFlag(irr::video::EMF_TRILINEAR_FILTER, true);
+            }
+            if (alpha) b->Material.MaterialType = irr::video::EMT_TRANSPARENT_VERTEX_ALPHA;
+            buffers.push_back(b);
+        }
+        return buffers.back();
+    }
+
+    void add_quad(const irr::core::vector3df& p0,
+                  const irr::core::vector3df& p1,
+                  const irr::core::vector3df& p2,
+                  const irr::core::vector3df& p3,
+                  const irr::core::vector3df& nrm,
+                  irr::video::SColor c0,
+                  irr::video::SColor c1,
+                  irr::video::SColor c2,
+                  irr::video::SColor c3,
+                  float u0, float v0, float u1, float v1) {
+        auto* b = ensure_buf(4);
+        const irr::u16 base = static_cast<irr::u16>(b->Vertices.size());
+        b->Vertices.push_back(irr::video::S3DVertex(p0, nrm, c0, irr::core::vector2df(u0, v0)));
+        b->Vertices.push_back(irr::video::S3DVertex(p1, nrm, c1, irr::core::vector2df(u1, v0)));
+        b->Vertices.push_back(irr::video::S3DVertex(p2, nrm, c2, irr::core::vector2df(u1, v1)));
+        b->Vertices.push_back(irr::video::S3DVertex(p3, nrm, c3, irr::core::vector2df(u0, v1)));
+        // Left-handed clockwise outward winding
+        b->Indices.push_back(base); b->Indices.push_back(base + 1); b->Indices.push_back(base + 2);
+        b->Indices.push_back(base); b->Indices.push_back(base + 2); b->Indices.push_back(base + 3);
+    }
+
+    void add_tri(const irr::core::vector3df& p0,
+                 const irr::core::vector3df& p1,
+                 const irr::core::vector3df& p2,
+                 const irr::core::vector3df& nrm,
+                 irr::video::SColor c0,
+                 irr::video::SColor c1,
+                 irr::video::SColor c2,
+                 float u0, float v0, float u1, float v1, float u2, float v2) {
+        auto* b = ensure_buf(3);
+        const irr::u16 base = static_cast<irr::u16>(b->Vertices.size());
+        b->Vertices.push_back(irr::video::S3DVertex(p0, nrm, c0, irr::core::vector2df(u0, v0)));
+        b->Vertices.push_back(irr::video::S3DVertex(p1, nrm, c1, irr::core::vector2df(u1, v1)));
+        b->Vertices.push_back(irr::video::S3DVertex(p2, nrm, c2, irr::core::vector2df(u2, v2)));
+        b->Indices.push_back(base); b->Indices.push_back(base + 1); b->Indices.push_back(base + 2);
+    }
+
+    void add_box(const SancFrame& fr,
+                 float cx, float cy, float cz,
+                 float sx, float sy, float sz,
+                 irr::video::SColor col,
+                 bool tile_uv = true,
+                 float ao_bot = 0.78f,
+                 float ao_top = 1.0f) {
+        const float hx = sx * 0.5f, hy = sy * 0.5f, hz = sz * 0.5f;
+        const auto shade_c = [&](float k) {
+            return irr::video::SColor(col.getAlpha(),
+                static_cast<irr::u32>(clampi(static_cast<int>(col.getRed() * k), 0, 255)),
+                static_cast<irr::u32>(clampi(static_cast<int>(col.getGreen() * k), 0, 255)),
+                static_cast<irr::u32>(clampi(static_cast<int>(col.getBlue() * k), 0, 255)));
+        };
+        const irr::video::SColor cb = shade_c(ao_bot);
+        const irr::video::SColor ct = shade_c(ao_top);
+
+        const irr::core::vector3df p000 = fr.to_world(cx - hx, cy - hy, cz - hz);
+        const irr::core::vector3df p100 = fr.to_world(cx + hx, cy - hy, cz - hz);
+        const irr::core::vector3df p110 = fr.to_world(cx + hx, cy + hy, cz - hz);
+        const irr::core::vector3df p010 = fr.to_world(cx - hx, cy + hy, cz - hz);
+        const irr::core::vector3df p001 = fr.to_world(cx - hx, cy - hy, cz + hz);
+        const irr::core::vector3df p101 = fr.to_world(cx + hx, cy - hy, cz + hz);
+        const irr::core::vector3df p111 = fr.to_world(cx + hx, cy + hy, cz + hz);
+        const irr::core::vector3df p011 = fr.to_world(cx - hx, cy + hy, cz + hz);
+
+        const float ux = tile_uv ? sx * uv_scale : 1.0f;
+        const float uy = tile_uv ? sy * uv_scale : 1.0f;
+        const float uz = tile_uv ? sz * uv_scale : 1.0f;
+
+        // +X face
+        add_quad(p110, p111, p101, p100, fr.rot_vec(1, 0, 0), ct, ct, cb, cb, 0, 0, uz, uy);
+        // -X face
+        add_quad(p011, p010, p000, p001, fr.rot_vec(-1, 0, 0), ct, ct, cb, cb, 0, 0, uz, uy);
+        // +Z face
+        add_quad(p111, p011, p001, p101, fr.rot_vec(0, 0, 1), ct, ct, cb, cb, 0, 0, ux, uy);
+        // -Z face
+        add_quad(p010, p110, p100, p000, fr.rot_vec(0, 0, -1), ct, ct, cb, cb, 0, 0, ux, uy);
+        // +Y top
+        add_quad(p011, p111, p110, p010, irr::core::vector3df(0, 1, 0), ct, ct, ct, ct, 0, 0, ux, uz);
+        // -Y bottom (skipped if thin/ground? kept for clean silhouettes on overhangs)
+        add_quad(p000, p100, p101, p001, irr::core::vector3df(0, -1, 0), cb, cb, cb, cb, 0, 0, ux, uz);
+    }
+
+    // Gabled roof along local Z (ridge runs along Z, slopes down toward +X and -X)
+    void add_gable_roof(const SancFrame& fr,
+                        float cx, float base_y, float cz,
+                        float width_x, float height_y, float length_z,
+                        irr::video::SColor col,
+                        SancBatch* gable_wall = nullptr,
+                        irr::video::SColor gable_col = irr::video::SColor(255, 220, 210, 190)) {
+        const float hx = width_x * 0.5f;
+        const float hz = length_z * 0.5f;
+        const float eave_over = 0.55f;
+        const float ridge_over = 0.45f;
+        const float slope_len = std::sqrt((hx + eave_over) * (hx + eave_over) + height_y * height_y);
+        const float eave_drop = height_y * (eave_over / std::max(0.1f, hx));
+
+        const irr::core::vector3df r0 = fr.to_world(cx, base_y + height_y, cz - hz - ridge_over);
+        const irr::core::vector3df r1 = fr.to_world(cx, base_y + height_y, cz + hz + ridge_over);
+        const irr::core::vector3df l0 = fr.to_world(cx - hx - eave_over, base_y - eave_drop, cz - hz - ridge_over);
+        const irr::core::vector3df l1 = fr.to_world(cx - hx - eave_over, base_y - eave_drop, cz + hz + ridge_over);
+        const irr::core::vector3df q0 = fr.to_world(cx + hx + eave_over, base_y - eave_drop, cz - hz - ridge_over);
+        const irr::core::vector3df q1 = fr.to_world(cx + hx + eave_over, base_y - eave_drop, cz + hz + ridge_over);
+
+        const float nl_x = -height_y / slope_len;
+        const float nl_y = (hx + eave_over) / slope_len;
+        const irr::core::vector3df n_left = fr.rot_vec(nl_x, nl_y, 0);
+        const irr::core::vector3df n_right = fr.rot_vec(-nl_x, nl_y, 0);
+
+        const auto shade_c = [&](float k) {
+            return irr::video::SColor(col.getAlpha(),
+                static_cast<irr::u32>(clampi(static_cast<int>(col.getRed() * k), 0, 255)),
+                static_cast<irr::u32>(clampi(static_cast<int>(col.getGreen() * k), 0, 255)),
+                static_cast<irr::u32>(clampi(static_cast<int>(col.getBlue() * k), 0, 255)));
+        };
+        const irr::video::SColor c_top = shade_c(1.04f);
+        const irr::video::SColor c_eave = shade_c(0.76f);
+        const float u_len = (length_z + ridge_over * 2.0f) * uv_scale;
+        const float v_slp = slope_len * uv_scale;
+
+        add_quad(r1, r0, l0, l1, n_left, c_top, c_top, c_eave, c_eave, 0, 0, u_len, v_slp);
+        add_quad(r0, r1, q1, q0, n_right, c_top, c_top, c_eave, c_eave, 0, 0, u_len, v_slp);
+        // Underside eaves so looking up looks solid
+        add_quad(l1, l0, r0, r1, fr.rot_vec(-nl_x, -nl_y, 0), c_eave, c_eave, c_eave, c_eave, 0, 0, u_len, v_slp);
+        add_quad(q0, q1, r1, r0, fr.rot_vec(nl_x, -nl_y, 0), c_eave, c_eave, c_eave, c_eave, 0, 0, u_len, v_slp);
+
+        if (gable_wall) {
+            const irr::core::vector3df gw_l0 = fr.to_world(cx - hx, base_y, cz - hz);
+            const irr::core::vector3df gw_q0 = fr.to_world(cx + hx, base_y, cz - hz);
+            const irr::core::vector3df gw_r0 = fr.to_world(cx, base_y + height_y, cz - hz);
+            const irr::core::vector3df gw_l1 = fr.to_world(cx - hx, base_y, cz + hz);
+            const irr::core::vector3df gw_q1 = fr.to_world(cx + hx, base_y, cz + hz);
+            const irr::core::vector3df gw_r1 = fr.to_world(cx, base_y + height_y, cz + hz);
+            gable_wall->add_tri(gw_l0, gw_r0, gw_q0, fr.rot_vec(0, 0, -1), gable_col, gable_col, gable_col, 0, 1, 0.5f, 0, 1, 1);
+            gable_wall->add_tri(gw_q1, gw_r1, gw_l1, fr.rot_vec(0, 0, 1), gable_col, gable_col, gable_col, 0, 1, 0.5f, 0, 1, 1);
+        }
+    }
+
+    // Tapered cylinder / cone tower shaft or roof
+    void add_cyl(const SancFrame& fr,
+                 float cx, float cy_bot, float cz,
+                 float r_bot, float r_top, float height,
+                 int segs,
+                 irr::video::SColor col,
+                 bool cap_top = true,
+                 bool cap_bot = false,
+                 float ao_bot = 0.78f,
+                 float ao_top = 1.02f,
+                 float yaw_offset = 0.0f) {
+        const auto shade_c = [&](float k) {
+            return irr::video::SColor(col.getAlpha(),
+                static_cast<irr::u32>(clampi(static_cast<int>(col.getRed() * k), 0, 255)),
+                static_cast<irr::u32>(clampi(static_cast<int>(col.getGreen() * k), 0, 255)),
+                static_cast<irr::u32>(clampi(static_cast<int>(col.getBlue() * k), 0, 255)));
+        };
+        const irr::video::SColor cb = shade_c(ao_bot);
+        const irr::video::SColor ct = shade_c(ao_top);
+        const float circum = PI_F * (r_bot + r_top);
+        const float slope = (r_bot - r_top) / std::max(0.1f, height);
+        const float ny_raw = slope;
+        const float n_len = std::sqrt(1.0f + ny_raw * ny_raw);
+        const float cap_top_uv = std::max(0.25f, r_top * uv_scale);
+        const float cap_bot_uv = std::max(0.25f, r_bot * uv_scale);
+
+        for (int i = 0; i < segs; ++i) {
+            const float a0 = yaw_offset + (static_cast<float>(i) / static_cast<float>(segs)) * TAU_F;
+            const float a1 = yaw_offset + (static_cast<float>(i + 1) / static_cast<float>(segs)) * TAU_F;
+            const float c0 = std::cos(a0), s0 = std::sin(a0);
+            const float c1 = std::cos(a1), s1 = std::sin(a1);
+            const float u0 = (static_cast<float>(i) / static_cast<float>(segs)) * circum * uv_scale;
+            const float u1 = (static_cast<float>(i + 1) / static_cast<float>(segs)) * circum * uv_scale;
+            const float v1 = height * uv_scale;
+
+            const irr::core::vector3df p_b0 = fr.to_world(cx + c0 * r_bot, cy_bot, cz + s0 * r_bot);
+            const irr::core::vector3df p_b1 = fr.to_world(cx + c1 * r_bot, cy_bot, cz + s1 * r_bot);
+            const irr::core::vector3df p_t0 = fr.to_world(cx + c0 * r_top, cy_bot + height, cz + s0 * r_top);
+            const irr::core::vector3df p_t1 = fr.to_world(cx + c1 * r_top, cy_bot + height, cz + s1 * r_top);
+            const float am = 0.5f * (a0 + a1);
+            const irr::core::vector3df nrm = fr.rot_vec(std::cos(am) / n_len, ny_raw / n_len, std::sin(am) / n_len);
+
+            // Outward left-handed clockwise winding
+            add_quad(p_t0, p_t1, p_b1, p_b0, nrm, ct, ct, cb, cb, u0, 0, u1, v1);
+
+            if (cap_top && r_top > 0.02f) {
+                add_tri(fr.to_world(cx, cy_bot + height, cz), p_t1, p_t0, irr::core::vector3df(0, 1, 0),
+                        ct, ct, ct, 0.5f, 0.5f, 0.5f + c1 * cap_top_uv, 0.5f + s1 * cap_top_uv,
+                        0.5f + c0 * cap_top_uv, 0.5f + s0 * cap_top_uv);
+            }
+            if (cap_bot && r_bot > 0.02f) {
+                add_tri(fr.to_world(cx, cy_bot, cz), p_b0, p_b1, irr::core::vector3df(0, -1, 0),
+                        cb, cb, cb, 0.5f, 0.5f, 0.5f + c0 * cap_bot_uv, 0.5f + s0 * cap_bot_uv,
+                        0.5f + c1 * cap_bot_uv, 0.5f + s1 * cap_bot_uv);
+            }
+        }
+    }
+
+    void add_annulus(const SancFrame& fr,
+                     float r_in, float r_out, float y,
+                     int segs,
+                     irr::video::SColor col) {
+        const irr::core::vector3df up(0, 1, 0);
+        for (int i = 0; i < segs; ++i) {
+            const float a0 = (static_cast<float>(i) / static_cast<float>(segs)) * TAU_F;
+            const float a1 = (static_cast<float>(i + 1) / static_cast<float>(segs)) * TAU_F;
+            const float c0 = std::cos(a0), s0 = std::sin(a0);
+            const float c1 = std::cos(a1), s1 = std::sin(a1);
+            const irr::core::vector3df p_i0 = fr.to_world(c0 * r_in, y, s0 * r_in);
+            const irr::core::vector3df p_i1 = fr.to_world(c1 * r_in, y, s1 * r_in);
+            const irr::core::vector3df p_o0 = fr.to_world(c0 * r_out, y, s0 * r_out);
+            const irr::core::vector3df p_o1 = fr.to_world(c1 * r_out, y, s1 * r_out);
+            // Seamless world-planar UVs and upward left-handed clockwise winding (+Y)
+            auto* b = ensure_buf(4);
+            const irr::u16 base = static_cast<irr::u16>(b->Vertices.size());
+            b->Vertices.push_back(irr::video::S3DVertex(p_i0, up, col, irr::core::vector2df(p_i0.X * uv_scale, p_i0.Z * uv_scale)));
+            b->Vertices.push_back(irr::video::S3DVertex(p_i1, up, col, irr::core::vector2df(p_i1.X * uv_scale, p_i1.Z * uv_scale)));
+            b->Vertices.push_back(irr::video::S3DVertex(p_o1, up, col, irr::core::vector2df(p_o1.X * uv_scale, p_o1.Z * uv_scale)));
+            b->Vertices.push_back(irr::video::S3DVertex(p_o0, up, col, irr::core::vector2df(p_o0.X * uv_scale, p_o0.Z * uv_scale)));
+            b->Indices.push_back(base); b->Indices.push_back(base + 1); b->Indices.push_back(base + 2);
+            b->Indices.push_back(base); b->Indices.push_back(base + 2); b->Indices.push_back(base + 3);
+        }
+    }
+
+    void flush(irr::scene::ISceneManager* smgr) {
+        if (!smgr) return;
+        for (auto* b : buffers) {
+            if (!b || b->Vertices.empty()) continue;
+            b->recalculateBoundingBox();
+            auto* m = new irr::scene::SMesh();
+            m->addMeshBuffer(b);
+            m->recalculateBoundingBox();
+            m->setHardwareMappingHint(irr::scene::EHM_STATIC);
+            if (auto* n = smgr->addMeshSceneNode(m)) {
+                n->setAutomaticCulling(irr::scene::EAC_BOX);
+            }
+            m->drop();
+        }
+    }
+};
+
+} // namespace
+
+void GameWorld::create_sanctuary() {
+    if (!m_smgr || !m_driver) return;
+    m_box_colliders.clear();
+
+    const float sg = WorldData::get_terrain_height(0.0f, 0.0f);
+    const SancFrame world_fr{{0.0f, sg, 0.0f}, 1.0f, 0.0f};
+
     auto push_col = [&](float cx, float cz, float cr) {
         const uint32_t cid = static_cast<uint32_t>(m_colliders.size());
         m_colliders.push_back({cx, cz, cr});
         m_collider_grid[cell_key(cx, cz, 16.0f)].push_back(cid);
     };
+    auto push_obb = [&](float cx, float cz, float hx, float hz, float ang) {
+        m_box_colliders.push_back({cx, cz, hx, hz, std::cos(ang), std::sin(ang)});
+    };
+    auto push_local_obb = [&](const SancFrame& fr, float lx, float lz, float hx, float hz, float local_ang = 0.0f) {
+        const irr::core::vector3df wp = fr.to_world(lx, 0.0f, lz);
+        const float ac = std::cos(local_ang);
+        const float as = std::sin(local_ang);
+        m_box_colliders.push_back({wp.X, wp.Z, hx, hz, fr.cs * ac - fr.sn * as, fr.sn * ac + fr.cs * as});
+    };
 
-    const irr::video::SColor plaza_col = color_f(0.42f, 0.43f, 0.46f);
-    const irr::video::SColor road_col = color_f(0.54f, 0.50f, 0.44f);
-    const irr::video::SColor trim_col = color_f(0.68f, 0.63f, 0.53f);
-    const irr::video::SColor stone_col = color_f(0.58f, 0.56f, 0.54f);
-    const irr::video::SColor wall_col = color_f(0.50f, 0.49f, 0.48f);
-    const irr::video::SColor roof_blue = color_f(0.18f, 0.30f, 0.48f);
-    const irr::video::SColor roof_warm = color_f(0.54f, 0.24f, 0.18f);
-    const irr::video::SColor plaster_col = color_f(0.82f, 0.77f, 0.67f);
-    const irr::video::SColor timber_col = color_f(0.32f, 0.21f, 0.13f);
-    const irr::video::SColor gold_col = color_f(0.88f, 0.68f, 0.26f);
-    const irr::video::SColor warm_glow = color_f(0.99f, 0.80f, 0.34f, 0.96f);
-    const irr::video::SColor cyan_glow = color_f(0.18f, 0.84f, 0.78f, 0.86f);
+    // Lightweight handcrafted WoW-style procedural textures (shared across all batched geometry)
+    irr::video::ITexture* tex_stone = make_sanctuary_texture(m_driver, "sanc_stone", SancTexKind::Stone, 256);
+    irr::video::ITexture* tex_plaster = make_sanctuary_texture(m_driver, "sanc_plaster", SancTexKind::Plaster, 256);
+    irr::video::ITexture* tex_rblue = make_sanctuary_texture(m_driver, "sanc_roof_blue", SancTexKind::RoofBlue, 256);
+    irr::video::ITexture* tex_rred = make_sanctuary_texture(m_driver, "sanc_roof_red", SancTexKind::RoofRed, 256);
+    irr::video::ITexture* tex_wood = make_sanctuary_texture(m_driver, "sanc_wood", SancTexKind::Wood, 256);
+    irr::video::ITexture* tex_cobble = make_sanctuary_texture(m_driver, "sanc_cobble", SancTexKind::Cobble, 256);
 
-    // Cobbled Sanctuary city plaza (elevated cleanly to prevent Z-fighting)
+    SancBatch b_stone;   b_stone.tex = tex_stone;     b_stone.uv_scale = 0.24f;
+    SancBatch b_plaster; b_plaster.tex = tex_plaster; b_plaster.uv_scale = 0.26f;
+    SancBatch b_rblue;   b_rblue.tex = tex_rblue;     b_rblue.uv_scale = 0.24f;
+    SancBatch b_rred;    b_rred.tex = tex_rred;       b_rred.uv_scale = 0.24f;
+    SancBatch b_wood;    b_wood.tex = tex_wood;       b_wood.uv_scale = 0.32f;
+    SancBatch b_cobble;  b_cobble.tex = tex_cobble;   b_cobble.uv_scale = 0.14f;
+    SancBatch b_trim;    b_trim.uv_scale = 0.5f;
+    SancBatch b_glow;    b_glow.unlit = true;         b_glow.alpha = true;
+    SancBatch b_cloth;   b_cloth.two_sided = true;
+
+    const irr::video::SColor c_white(255, 255, 255, 255);
+    const irr::video::SColor c_stone_hi = color_f(0.95f, 0.92f, 0.86f);
+    const irr::video::SColor c_stone_dk = color_f(0.76f, 0.75f, 0.74f);
+    const irr::video::SColor c_trim = color_f(0.74f, 0.68f, 0.56f);
+    const irr::video::SColor c_iron = color_f(0.24f, 0.26f, 0.30f);
+    const irr::video::SColor c_gold = color_f(0.92f, 0.72f, 0.28f);
+    const irr::video::SColor c_wood_dk = color_f(0.68f, 0.60f, 0.54f);
+    const irr::video::SColor c_hay = color_f(0.84f, 0.70f, 0.32f);
+    const irr::video::SColor c_warm = color_f(1.00f, 0.82f, 0.38f, 240.0f / 255.0f);
+    const irr::video::SColor c_ember = color_f(1.00f, 0.44f, 0.12f, 245.0f / 255.0f);
+    const irr::video::SColor c_cyan = color_f(0.20f, 0.86f, 0.80f, 220.0f / 255.0f);
+    const irr::video::SColor c_water = color_f(0.22f, 0.64f, 0.82f, 225.0f / 255.0f);
+    const irr::video::SColor c_banner_blue = color_f(0.16f, 0.32f, 0.62f);
+    const irr::video::SColor c_banner_red = color_f(0.66f, 0.20f, 0.18f);
+    const irr::video::SColor c_banner_teal = color_f(0.14f, 0.48f, 0.50f);
+    const irr::video::SColor c_soil = color_f(0.26f, 0.20f, 0.13f);
+    const irr::video::SColor c_parch = color_f(0.90f, 0.84f, 0.66f);
+
+    // -------------------------------------------------------------------------
+    // 1. Settlement Ground: Lush Green Outer Meadow + Warm Cobbled Square & Roads
+    // -------------------------------------------------------------------------
     {
-        irr::scene::IMesh* fm = create_cylinder_mesh(SAFE_ZONE_RADIUS, SAFE_ZONE_RADIUS + 0.8f, 0.14f, 64, plaza_col, false);
-        if (m_detail_tex) fm->getMeshBuffer(0)->getMaterial().setTexture(0, m_detail_tex);
-        if (auto* fn = m_smgr->addMeshSceneNode(fm)) {
-            fn->setPosition(irr::core::vector3df(0.0f, sanctuary_ground - 0.04f, 0.0f)); // top at +0.03f
+        // Base grassy courtyard floor inside SAFE_ZONE_RADIUS
+        irr::scene::IMesh* lawn_m = create_cylinder_mesh(SAFE_ZONE_RADIUS, SAFE_ZONE_RADIUS + 0.8f, 0.14f, 64,
+                                                         color_f(0.32f, 0.50f, 0.22f), false);
+        if (m_detail_tex) lawn_m->getMeshBuffer(0)->getMaterial().setTexture(0, m_detail_tex);
+        if (auto* ln = m_smgr->addMeshSceneNode(lawn_m)) {
+            ln->setPosition(irr::core::vector3df(0.0f, sg - 0.04f, 0.0f)); // top at +0.03f
         }
-        fm->drop();
-    }
+        lawn_m->drop();
 
-    // Outer glowing cyan ward ring + carved stone curb ring
-    {
-        irr::scene::IMesh* curb_m = create_torus_mesh(SAFE_ZONE_RADIUS - 0.95f, SAFE_ZONE_RADIUS + 0.15f, 72, 6, trim_col, false);
-        if (auto* cn = m_smgr->addMeshSceneNode(curb_m)) {
-            cn->setPosition(irr::core::vector3df(0.0f, sanctuary_ground + 0.07f, 0.0f));
-            cn->setScale(irr::core::vector3df(1.0f, 0.22f, 1.0f));
-        }
-        curb_m->drop();
+        // Central cobbled plaza circle (r = 16.5m) + ring road (r = 18.0..23.5m)
+        b_cobble.add_cyl(world_fr, 0.0f, -0.02f, 0.0f, 16.5f, 16.5f, 0.065f, 36, color_f(0.96f, 0.92f, 0.84f), true, false, 1.0f, 1.0f);
+        b_cobble.add_annulus(world_fr, 17.5f, 23.8f, 0.052f, 48, color_f(0.92f, 0.88f, 0.80f));
+        b_stone.add_annulus(world_fr, 16.3f, 17.6f, 0.062f, 48, c_stone_hi);
+        b_stone.add_annulus(world_fr, 23.6f, 24.4f, 0.060f, 48, c_stone_hi);
 
-        irr::scene::IMesh* rm = create_torus_mesh(SAFE_ZONE_RADIUS - 0.28f, SAFE_ZONE_RADIUS, 72, 6, cyan_glow, true);
-        if (auto* rn = m_smgr->addMeshSceneNode(rm)) {
-            rn->setPosition(irr::core::vector3df(0.0f, sanctuary_ground + 0.105f, 0.0f));
-            rn->setScale(irr::core::vector3df(1.0f, 0.16f, 1.0f));
-        }
-        rm->drop();
-    }
-
-    // Central marble dais + glowing ring + inner courtyard ring road
-    {
-        irr::scene::IMesh* inner_ring = create_torus_mesh(11.4f, 14.6f, 48, 6, road_col, false);
-        if (auto* irn = m_smgr->addMeshSceneNode(inner_ring)) {
-            irn->setPosition(irr::core::vector3df(0.0f, sanctuary_ground + 0.045f, 0.0f));
-            irn->setScale(irr::core::vector3df(1.0f, 0.08f, 1.0f));
-        }
-        inner_ring->drop();
-
-        irr::scene::IMesh* dm = create_cylinder_mesh(4.8f, 5.4f, 0.10f, 32, trim_col, false);
-        if (auto* dn = m_smgr->addMeshSceneNode(dm)) {
-            dn->setPosition(irr::core::vector3df(0.0f, sanctuary_ground + 0.05f, 0.0f));
-        }
-        dm->drop();
-
-        irr::scene::IMesh* drm = create_torus_mesh(4.55f, 4.80f, 40, 6, cyan_glow, true);
+        // Central octagonal raised Necromancer dais + glowing ward ring
+        b_stone.add_cyl(world_fr, 0.0f, 0.0f, 0.0f, 6.2f, 5.5f, 0.14f, 16, c_stone_hi, true, false, 0.88f, 1.02f);
+        b_cobble.add_cyl(world_fr, 0.0f, 0.02f, 0.0f, 5.1f, 5.1f, 0.135f, 16, c_white, true, false, 1.0f, 1.0f);
+        irr::scene::IMesh* drm = create_torus_mesh(5.15f, 5.42f, 40, 6, c_cyan, true);
         m_dais_ring = m_smgr->addMeshSceneNode(drm);
         drm->drop();
         if (m_dais_ring) {
-            m_dais_ring->setPosition(irr::core::vector3df(0.0f, sanctuary_ground + 0.125f, 0.0f));
+            m_dais_ring->setPosition(irr::core::vector3df(0.0f, sg + 0.165f, 0.0f));
             m_dais_ring->setScale(irr::core::vector3df(1.0f, 0.22f, 1.0f));
         }
-    }
 
-    // 4 Cardinal paved avenues leading out to the 4 open gatehouses
-    {
-        irr::scene::IMesh* ave_m = create_box_mesh(irr::core::vector3df(38.6f, 0.06f, 6.2f), road_col, false);
-        irr::scene::IMesh* bord_m = create_box_mesh(irr::core::vector3df(38.8f, 0.075f, 0.48f), trim_col, false);
+        // Subtle outer sanctuary cyan rune ring just outside the curtain wall
+        irr::scene::IMesh* outer_rm = create_torus_mesh(SAFE_ZONE_RADIUS - 0.35f, SAFE_ZONE_RADIUS, 72, 6, c_cyan, true);
+        if (auto* rn = m_smgr->addMeshSceneNode(outer_rm)) {
+            rn->setPosition(irr::core::vector3df(0.0f, sg + 0.10f, 0.0f));
+            rn->setScale(irr::core::vector3df(1.0f, 0.18f, 1.0f));
+        }
+        outer_rm->drop();
+
+        // 4 Wide Cardinal Paved Roads (leading seamlessly through the 4 half-open gatehouses)
         for (int k = 0; k < 4; ++k) {
             const float ang = static_cast<float>(k) * PI_F * 0.5f;
-            auto* av = m_smgr->addEmptySceneNode();
-            av->setPosition(irr::core::vector3df(std::cos(ang) * 24.4f, sanctuary_ground + 0.028f, std::sin(ang) * 24.4f));
-            av->setRotation(irr::core::vector3df(0.0f, -ang * (180.0f / PI_F), 0.0f));
-            m_smgr->addMeshSceneNode(ave_m, av);
-            if (auto* b1 = m_smgr->addMeshSceneNode(bord_m, av)) b1->setPosition(irr::core::vector3df(0.0f, 0.01f, -3.25f));
-            if (auto* b2 = m_smgr->addMeshSceneNode(bord_m, av)) b2->setPosition(irr::core::vector3df(0.0f, 0.01f, 3.25f));
+            const SancFrame rfr = world_fr.child(std::cos(ang) * 51.0f, 0.0f, std::sin(ang) * 51.0f, ang);
+            b_cobble.add_box(rfr, 0.0f, 0.026f, 0.0f, 70.0f, 0.055f, 8.8f, color_f(0.95f, 0.90f, 0.82f), true, 1.0f, 1.0f);
+            b_stone.add_box(rfr, 0.0f, 0.036f, -4.65f, 70.0f, 0.08f, 0.55f, c_stone_hi, true, 0.90f, 1.02f);
+            b_stone.add_box(rfr, 0.0f, 0.036f,  4.65f, 70.0f, 0.08f, 0.55f, c_stone_hi, true, 0.90f, 1.02f);
         }
-        ave_m->drop();
-        bord_m->drop();
+
+        // Cobble aprons around Stable yard, Tavern porch, Forge yard & Angler nook (top at +0.044m, cleanly below NPC/mount rings)
+        b_cobble.add_box(world_fr, 13.8f, 0.022f, 55.5f, 17.5f, 0.044f, 16.5f, color_f(0.92f, 0.86f, 0.74f), true, 1.0f, 1.0f);
+        b_cobble.add_box(world_fr.child(-26.5f, 0.0f, 27.5f, 2.34f), 0.0f, 0.022f, 0.0f, 13.0f, 0.044f, 16.0f, color_f(0.94f, 0.88f, 0.78f), true, 1.0f, 1.0f);
+        b_cobble.add_box(world_fr.child(-24.0f, 0.0f, -24.5f, -2.35f), 0.0f, 0.022f, 0.0f, 12.5f, 0.044f, 13.5f, color_f(0.86f, 0.82f, 0.76f), true, 1.0f, 1.0f);
+        b_cobble.add_box(world_fr.child(24.5f, 0.0f, -23.5f, -0.78f), 0.0f, 0.022f, 0.0f, 11.5f, 0.044f, 12.0f, color_f(0.90f, 0.88f, 0.80f), true, 1.0f, 1.0f);
     }
 
-    // Shared architectural meshes for walls, gatehouses, towers, and streetlamps
-    irr::scene::IMesh* wall_seg_m = create_box_mesh(irr::core::vector3df(1.65f, 3.4f, 6.2f), wall_col, false);
-    irr::scene::IMesh* wall_cap_m = create_box_mesh(irr::core::vector3df(1.95f, 0.36f, 6.4f), trim_col, false);
-    irr::scene::IMesh* merlon_m = create_box_mesh(irr::core::vector3df(0.65f, 0.68f, 1.05f), stone_col, false);
+    // Small helper lambdas for reusable props (lantern, brazier, crate, barrel, bench)
+    auto add_lantern_post = [&](float x, float z, bool collide) {
+        const SancFrame fr = world_fr.child(x, 0.0f, z, 0.0f);
+        b_stone.add_cyl(fr, 0.0f, 0.0f, 0.0f, 0.34f, 0.24f, 0.52f, 6, c_stone_hi);
+        b_wood.add_cyl(fr, 0.0f, 0.48f, 0.0f, 0.12f, 0.09f, 3.65f, 6, c_wood_dk);
+        b_trim.add_box(fr, 0.32f, 3.92f, 0.0f, 0.76f, 0.09f, 0.09f, c_iron, false);
+        b_trim.add_box(fr, 0.62f, 3.74f, 0.0f, 0.34f, 0.09f, 0.34f, c_iron, false);
+        b_glow.add_box(fr, 0.62f, 3.48f, 0.0f, 0.24f, 0.42f, 0.24f, c_warm, false, 1.0f, 1.0f);
+        b_trim.add_box(fr, 0.62f, 3.24f, 0.0f, 0.30f, 0.08f, 0.30f, c_iron, false);
+        if (collide) push_col(x, z, 0.38f);
+    };
+    auto add_brazier = [&](const SancFrame& fr, float lx, float lz) {
+        b_stone.add_cyl(fr, lx, 0.0f, lz, 0.62f, 0.44f, 1.15f, 8, c_stone_hi);
+        b_trim.add_cyl(fr, lx, 1.12f, lz, 0.36f, 0.58f, 0.38f, 8, c_iron);
+        b_glow.add_cyl(fr, lx, 1.46f, lz, 0.40f, 0.08f, 0.68f, 6, c_ember, false, false, 1.0f, 1.0f);
+        const irr::core::vector3df wp = fr.to_world(lx, 0.0f, lz);
+        push_col(wp.X, wp.Z, 0.64f);
+    };
+    auto add_barrel = [&](const SancFrame& fr, float lx, float lz, float scale = 1.0f) {
+        b_wood.add_cyl(fr, lx, 0.0f, lz, 0.34f * scale, 0.34f * scale, 0.92f * scale, 8, c_white);
+        b_trim.add_cyl(fr, lx, 0.16f * scale, lz, 0.36f * scale, 0.36f * scale, 0.08f * scale, 8, c_iron, false);
+        b_trim.add_cyl(fr, lx, 0.68f * scale, lz, 0.36f * scale, 0.36f * scale, 0.08f * scale, 8, c_iron, false);
+        const irr::core::vector3df wp = fr.to_world(lx, 0.0f, lz);
+        push_col(wp.X, wp.Z, 0.38f * scale);
+    };
+    auto add_crate = [&](const SancFrame& fr, float lx, float lz, float sx, float sy, float sz, float rot = 0.0f) {
+        const SancFrame cf = fr.child(lx, 0.0f, lz, rot);
+        b_wood.add_box(cf, 0.0f, sy * 0.5f, 0.0f, sx, sy, sz, c_white);
+        b_trim.add_box(cf, 0.0f, sy * 0.5f, 0.0f, sx + 0.05f, 0.09f, sz + 0.05f, c_wood_dk, false);
+        push_local_obb(cf, 0.0f, 0.0f, sx * 0.5f, sz * 0.5f, 0.0f);
+    };
+    auto add_bench = [&](const SancFrame& fr, float lx, float lz, float rot = 0.0f) {
+        const SancFrame bf = fr.child(lx, 0.0f, lz, rot);
+        b_wood.add_box(bf, 0.0f, 0.48f, 0.0f, 0.58f, 0.10f, 2.35f, c_white);
+        b_stone.add_box(bf, 0.0f, 0.24f, -0.92f, 0.46f, 0.48f, 0.24f, c_stone_hi);
+        b_stone.add_box(bf, 0.0f, 0.24f,  0.92f, 0.46f, 0.48f, 0.24f, c_stone_hi);
+        push_local_obb(bf, 0.0f, 0.0f, 0.32f, 1.22f, 0.0f);
+    };
+    auto add_fence_seg = [&](const SancFrame& fr, float x0, float z0, float x1, float z1) {
+        const float dx = x1 - x0, dz = z1 - z0;
+        const float len = std::sqrt(dx * dx + dz * dz);
+        const float ang = std::atan2(dz, dx);
+        const SancFrame ff = fr.child((x0 + x1) * 0.5f, 0.0f, (z0 + z1) * 0.5f, ang);
+        b_wood.add_box(ff, 0.0f, 0.92f, 0.0f, len, 0.12f, 0.10f, c_wood_dk);
+        b_wood.add_box(ff, 0.0f, 0.48f, 0.0f, len, 0.12f, 0.10f, c_wood_dk);
+        b_wood.add_box(ff, -len * 0.5f, 0.58f, 0.0f, 0.18f, 1.16f, 0.18f, c_wood_dk);
+        b_wood.add_box(ff,  len * 0.5f, 0.58f, 0.0f, 0.18f, 1.16f, 0.18f, c_wood_dk);
+        push_local_obb(ff, 0.0f, 0.0f, len * 0.5f, 0.18f, 0.0f);
+    };
+    auto add_hanging_banner = [&](const SancFrame& fr, float lx, float ly, float lz, irr::video::SColor col) {
+        b_trim.add_box(fr, lx, ly + 1.55f, lz, 0.16f, 0.12f, 1.55f, c_gold, false);
+        b_cloth.add_box(fr, lx, ly + 0.35f, lz, 0.06f, 2.35f, 1.25f, col, false, 0.78f, 1.05f);
+        b_trim.add_box(fr, lx + 0.02f, ly - 0.85f, lz, 0.08f, 0.16f, 1.32f, c_gold, false);
+    };
+    auto add_window_glow = [&](const SancFrame& fr, float lx, float ly, float lz, float w_z, float h_y, bool face_x) {
+        if (face_x) {
+            b_trim.add_box(fr, lx, ly, lz, 0.18f, h_y + 0.24f, w_z + 0.24f, c_wood_dk, false);
+            b_glow.add_box(fr, lx + (lx >= 0.0f ? 0.06f : -0.06f), ly, lz, 0.12f, h_y, w_z, c_warm, false, 1.0f, 1.0f);
+            b_trim.add_box(fr, lx + (lx >= 0.0f ? 0.10f : -0.10f), ly, lz, 0.08f, 0.09f, w_z, c_iron, false);
+            b_trim.add_box(fr, lx + (lx >= 0.0f ? 0.10f : -0.10f), ly, lz, 0.08f, h_y, 0.09f, c_iron, false);
+        } else {
+            b_trim.add_box(fr, lx, ly, lz, w_z + 0.24f, h_y + 0.24f, 0.18f, c_wood_dk, false);
+            b_glow.add_box(fr, lx, ly, lz + (lz >= 0.0f ? 0.06f : -0.06f), w_z, h_y, 0.12f, c_warm, false, 1.0f, 1.0f);
+            b_trim.add_box(fr, lx, ly, lz + (lz >= 0.0f ? 0.10f : -0.10f), w_z, 0.09f, 0.08f, c_iron, false);
+            b_trim.add_box(fr, lx, ly, lz + (lz >= 0.0f ? 0.10f : -0.10f), 0.09f, h_y, 0.08f, c_iron, false);
+        }
+    };
 
-    irr::scene::IMesh* gtower_m = create_box_mesh(irr::core::vector3df(3.6f, 8.8f, 3.6f), stone_col, false);
-    irr::scene::IMesh* gtower_band_m = create_box_mesh(irr::core::vector3df(4.05f, 0.55f, 4.05f), trim_col, false);
-    irr::scene::IMesh* groof_m = create_cylinder_mesh(0.08f, 3.35f, 3.6f, 4, roof_blue, false);
-    irr::scene::IMesh* lintel_m = create_box_mesh(irr::core::vector3df(2.8f, 1.85f, 10.8f), stone_col, false);
-    irr::scene::IMesh* lintel_cap_m = create_box_mesh(irr::core::vector3df(3.15f, 0.38f, 11.4f), trim_col, false);
-    irr::scene::IMesh* finial_m = create_sphere_mesh(0.32f, 8, gold_col, true);
-    irr::scene::IMesh* brazier_bowl_m = create_cylinder_mesh(0.46f, 0.25f, 0.42f, 10, gold_col, false);
-    irr::scene::IMesh* brazier_flame_m = create_sphere_mesh(0.30f, 8, warm_glow, true);
+    // -------------------------------------------------------------------------
+    // 2. Fortified WoW-Style Perimeter Curtain Walls, Bastion Towers & Half-Open Gates
+    // -------------------------------------------------------------------------
+    const float wall_r = SAFE_ZONE_RADIUS - 4.5f; // 81.5m
+    const float gate_r = SAFE_ZONE_RADIUS - 4.8f; // 81.2m
 
-    // 4 Cardinal Arched Gatehouses (wide 7.4m open passage between towers — zero collider in road!)
-    const float gate_r = SAFE_ZONE_RADIUS - 2.6f;
+    // 4 Grand Cardinal Gatehouses with wide 10m passages & half-open heavy double gates!
     for (int k = 0; k < 4; ++k) {
         const float ang = static_cast<float>(k) * PI_F * 0.5f;
-        const float cs = std::cos(ang);
-        const float sn = std::sin(ang);
-        const float tx = -sn;
-        const float tz = cs;
-        auto* gate = m_smgr->addEmptySceneNode();
-        gate->setPosition(irr::core::vector3df(cs * gate_r, sanctuary_ground, sn * gate_r));
-        gate->setRotation(irr::core::vector3df(0.0f, -ang * (180.0f / PI_F), 0.0f));
+        const SancFrame gf = world_fr.child(std::cos(ang) * gate_r, 0.0f, std::sin(ang) * gate_r, ang);
 
         for (int s = -1; s <= 1; s += 2) {
-            const float off_z = static_cast<float>(s) * 5.6f;
-            if (auto* tw = m_smgr->addMeshSceneNode(gtower_m, gate)) tw->setPosition(irr::core::vector3df(0.0f, 4.4f, off_z));
-            if (auto* bd = m_smgr->addMeshSceneNode(gtower_band_m, gate)) bd->setPosition(irr::core::vector3df(0.0f, 8.7f, off_z));
-            if (auto* rf = m_smgr->addMeshSceneNode(groof_m, gate)) {
-                rf->setPosition(irr::core::vector3df(0.0f, 10.75f, off_z));
-                rf->setRotation(irr::core::vector3df(0.0f, 45.0f, 0.0f));
+            const float oz = static_cast<float>(s) * 7.2f;
+            // Flared stone batter plinth + main bastion tower shaft + upper timber hoarding
+            b_stone.add_box(gf, 0.0f, 1.15f, oz, 6.2f, 2.5f, 5.8f, c_stone_dk, true, 0.72f, 0.96f);
+            b_stone.add_box(gf, 0.0f, 5.4f, oz, 5.2f, 6.4f, 4.9f, c_stone_hi, true, 0.84f, 1.02f);
+            b_stone.add_box(gf, 0.0f, 8.85f, oz, 5.8f, 0.75f, 5.5f, c_trim, true, 0.84f, 1.04f);
+            b_plaster.add_box(gf, 0.0f, 10.65f, oz, 5.6f, 2.95f, 5.3f, c_white, false, 0.86f, 1.02f);
+            b_wood.add_box(gf, 0.0f, 12.25f, oz, 6.2f, 0.45f, 5.9f, c_wood_dk);
+            // Steep royal-blue pyramidal roof aligned to square tower walls + golden finial
+            b_rblue.add_cyl(gf, 0.0f, 12.45f, oz, 4.45f, 0.10f, 4.8f, 4, c_white, false, false, 0.78f, 1.06f, PI_F * 0.25f);
+            b_trim.add_cyl(gf, 0.0f, 17.0f, oz, 0.28f, 0.06f, 1.15f, 6, c_gold);
+            // Glowing tower watch windows
+            add_window_glow(gf, -2.85f, 10.7f, oz, 0.95f, 1.15f, true);
+            add_window_glow(gf,  2.85f, 10.7f, oz, 0.95f, 1.15f, true);
+            // Banners & braziers flanking the road (outside the 10m clear lane!)
+            add_hanging_banner(gf, -2.82f, 6.2f, oz - static_cast<float>(s) * 0.2f, c_banner_blue);
+            add_hanging_banner(gf,  2.82f, 6.2f, oz - static_cast<float>(s) * 0.2f, c_banner_blue);
+            add_brazier(gf, -4.4f, static_cast<float>(s) * 5.2f);
+            add_brazier(gf,  4.4f, static_cast<float>(s) * 5.2f);
+
+            // Exact bastion tower collider (leaves 9.6m wide clear roadway between piers!)
+            push_local_obb(gf, 0.0f, oz, 3.0f, 2.75f);
+
+            // Half-open massive iron-bound timber gate leaf! Hinged at inner pier, swung 64° inward (~5.3m clear opening)
+            const float hinge_x = -1.6f;
+            const float hinge_z = static_cast<float>(s) * 4.65f;
+            const float swing = (s > 0 ? -1.0f : 1.0f) * (64.0f * PI_F / 180.0f);
+            // Leaf extends along local +Z (from s=-1) or -Z (from s=+1) into the doorway when swing=0
+            const float dir_z = -static_cast<float>(s);
+            const SancFrame hf = gf.child(hinge_x, 0.0f, hinge_z, swing);
+            const float leaf_w = 4.6f;
+            const float leaf_h = 5.9f;
+            const float mid_z = dir_z * (leaf_w * 0.5f);
+            b_wood.add_box(hf, 0.0f, leaf_h * 0.5f, mid_z, 0.40f, leaf_h, leaf_w, c_wood_dk, true, 0.78f, 1.02f);
+            // Forged iron straps & hinge bars
+            for (float sy_h : {1.15f, 3.0f, 4.85f}) {
+                b_trim.add_box(hf, 0.0f, sy_h, mid_z, 0.48f, 0.22f, leaf_w - 0.15f, c_iron, false);
             }
-            if (auto* fn = m_smgr->addMeshSceneNode(finial_m, gate)) fn->setPosition(irr::core::vector3df(0.0f, 12.65f, off_z));
-            // Glowing brazier flanking the gate on the city and outer sides
-            for (int bx_s = -1; bx_s <= 1; bx_s += 2) {
-                const float bx = static_cast<float>(bx_s) * 2.4f;
-                const float bz = static_cast<float>(s) * 3.9f;
-                if (auto* bw = m_smgr->addMeshSceneNode(brazier_bowl_m, gate)) bw->setPosition(irr::core::vector3df(bx, 1.35f, bz));
-                if (auto* fl = m_smgr->addMeshSceneNode(brazier_flame_m, gate)) fl->setPosition(irr::core::vector3df(bx, 1.72f, bz));
-            }
-            push_col(cs * gate_r + tx * off_z, sn * gate_r + tz * off_z, 2.35f);
+            // Vertical outer edge brace
+            b_trim.add_box(hf, 0.0f, leaf_h * 0.5f, dir_z * (leaf_w - 0.15f), 0.50f, leaf_h + 0.08f, 0.28f, c_iron, false);
+            // Accurate thin collision box for each half-open gate leaf!
+            push_local_obb(hf, 0.0f, mid_z, 0.30f, leaf_w * 0.5f);
         }
-        // Overhead arch bridge & merlons (high above player camera/head!)
-        if (auto* lt = m_smgr->addMeshSceneNode(lintel_m, gate)) lt->setPosition(irr::core::vector3df(0.0f, 6.7f, 0.0f));
-        if (auto* lc = m_smgr->addMeshSceneNode(lintel_cap_m, gate)) lc->setPosition(irr::core::vector3df(0.0f, 7.75f, 0.0f));
-        for (int m = -3; m <= 3; m += 2) {
-            if (auto* mr = m_smgr->addMeshSceneNode(merlon_m, gate)) mr->setPosition(irr::core::vector3df(0.95f, 8.22f, static_cast<float>(m) * 1.15f));
-            if (auto* mr2 = m_smgr->addMeshSceneNode(merlon_m, gate)) mr2->setPosition(irr::core::vector3df(-0.95f, 8.22f, static_cast<float>(m) * 1.15f));
+
+        // High arched overhead bridge & crenellations (plenty of clearance for horses & low flight!)
+        b_stone.add_box(gf, 0.0f, 8.6f, 0.0f, 4.2f, 2.3f, 11.4f, c_stone_hi, true, 0.80f, 1.02f);
+        b_stone.add_box(gf, 0.0f, 9.95f, 0.0f, 4.7f, 0.55f, 11.8f, c_trim, true, 0.86f, 1.04f);
+        // Raised portcullis iron bar teeth tucked beneath the lintel
+        for (int pt = -3; pt <= 3; ++pt) {
+            b_trim.add_box(gf, 0.0f, 7.25f, static_cast<float>(pt) * 1.1f, 0.18f, 0.78f, 0.18f, c_iron, false);
+        }
+        // Overhead battlements
+        for (int m = -3; m <= 3; ++m) {
+            const float mz = static_cast<float>(m) * 1.48f;
+            b_stone.add_box(gf, -1.95f, 10.65f, mz, 0.65f, 0.92f, 0.92f, c_stone_hi);
+            b_stone.add_box(gf,  1.95f, 10.65f, mz, 0.65f, 0.92f, 0.92f, c_stone_hi);
         }
     }
 
-    // Perimeter curtain wall segments & 8 watchtowers between gates (4 open gate corridors!)
-    irr::scene::IMesh* wt_shaft_m = create_cylinder_mesh(2.05f, 2.35f, 7.4f, 10, stone_col, false);
-    irr::scene::IMesh* wt_crown_m = create_cylinder_mesh(2.55f, 2.20f, 1.1f, 10, timber_col, false);
-    irr::scene::IMesh* wt_roof_m = create_cylinder_mesh(0.08f, 3.0f, 3.2f, 10, roof_blue, false);
-    const float wall_r = SAFE_ZONE_RADIUS - 2.3f;
-    const int wall_count = 36;
-    for (int i = 0; i < wall_count; ++i) {
-        const float ang = (static_cast<float>(i) + 0.5f) / static_cast<float>(wall_count) * TAU_F;
-        // Skip openings around the 4 cardinal gates
-        if (WorldData::get_cardinal_road_factor(ang, 0.21f) > 0.15f) continue;
+    // Perimeter circular curtain wall segments (52 low-poly segments forming a crisp smooth ring)
+    const int wall_segs = 52;
+    const float seg_chord = TAU_F * wall_r / static_cast<float>(wall_segs) + 0.55f;
+    for (int i = 0; i < wall_segs; ++i) {
+        const float ang = (static_cast<float>(i) + 0.5f) / static_cast<float>(wall_segs) * TAU_F;
+        if (WorldData::get_cardinal_road_factor(ang, 0.125f) > 0.10f) continue; // Keep all 4 gates cleanly open!
         const float wx = std::cos(ang) * wall_r;
         const float wz = std::sin(ang) * wall_r;
-        auto* ws = m_smgr->addEmptySceneNode();
-        ws->setPosition(irr::core::vector3df(wx, sanctuary_ground, wz));
-        ws->setRotation(irr::core::vector3df(0.0f, -ang * (180.0f / PI_F), 0.0f));
-        if (auto* w1 = m_smgr->addMeshSceneNode(wall_seg_m, ws)) w1->setPosition(irr::core::vector3df(0.0f, 1.7f, 0.0f));
-        if (auto* wc = m_smgr->addMeshSceneNode(wall_cap_m, ws)) wc->setPosition(irr::core::vector3df(0.0f, 3.55f, 0.0f));
-        for (int m = -1; m <= 1; ++m) {
-            if (auto* mr = m_smgr->addMeshSceneNode(merlon_m, ws)) mr->setPosition(irr::core::vector3df(0.55f, 4.02f, static_cast<float>(m) * 2.0f));
+        const SancFrame wf = world_fr.child(wx, 0.0f, wz, ang);
+
+        // Flared stone plinth base + main masonry wall + overhanging timber walkway + crenellations
+        b_stone.add_box(wf, 0.0f, 0.75f, 0.0f, 3.35f, 1.75f, seg_chord, c_stone_dk, true, 0.72f, 0.95f);
+        b_stone.add_box(wf, 0.0f, 3.85f, 0.0f, 2.55f, 4.7f, seg_chord, c_stone_hi, true, 0.84f, 1.02f);
+        b_wood.add_box(wf, -0.35f, 6.28f, 0.0f, 3.55f, 0.42f, seg_chord + 0.12f, c_wood_dk);
+        b_stone.add_box(wf, 1.05f, 6.72f, 0.0f, 0.68f, 0.68f, seg_chord, c_stone_hi);
+        // Exterior & interior buttress pilaster + merlons
+        if (i % 2 == 0) {
+            b_stone.add_box(wf, -1.48f, 3.0f, 0.0f, 0.75f, 5.8f, 1.15f, c_stone_dk, true, 0.78f, 1.0f);
+            b_stone.add_box(wf,  1.42f, 3.0f, 0.0f, 0.75f, 5.8f, 1.15f, c_stone_dk, true, 0.78f, 1.0f);
         }
-        push_col(wx, wz, 2.3f);
+        b_stone.add_box(wf, 1.05f, 7.50f, -seg_chord * 0.28f, 0.72f, 0.96f, 1.25f, c_stone_hi);
+        b_stone.add_box(wf, 1.05f, 7.50f,  seg_chord * 0.28f, 0.72f, 0.96f, 1.25f, c_stone_hi);
+        // Exact curved-wall OBB collider matching wall thickness & chord!
+        push_obb(wx, wz, 1.55f, seg_chord * 0.50f, ang);
     }
-    for (int i = 0; i < 8; ++i) {
-        const float ang = (static_cast<float>(i) / 8.0f) * TAU_F + PI_F / 8.0f;
+
+    // 12 Grand Round Bastion Watchtowers around the circular curtain wall (clear of gates)
+    for (int i = 0; i < 16; ++i) {
+        const float ang = (static_cast<float>(i) + 0.5f) / 16.0f * TAU_F;
+        if (WorldData::get_cardinal_road_factor(ang, 0.16f) > 0.12f) continue;
         const float px = std::cos(ang) * wall_r;
         const float pz = std::sin(ang) * wall_r;
-        auto* wt = m_smgr->addEmptySceneNode();
-        wt->setPosition(irr::core::vector3df(px, sanctuary_ground, pz));
-        wt->setRotation(irr::core::vector3df(0.0f, -ang * (180.0f / PI_F), 0.0f));
-        if (auto* sh = m_smgr->addMeshSceneNode(wt_shaft_m, wt)) sh->setPosition(irr::core::vector3df(0.0f, 3.7f, 0.0f));
-        if (auto* cr = m_smgr->addMeshSceneNode(wt_crown_m, wt)) cr->setPosition(irr::core::vector3df(0.0f, 7.65f, 0.0f));
-        if (auto* rf = m_smgr->addMeshSceneNode(wt_roof_m, wt)) rf->setPosition(irr::core::vector3df(0.0f, 9.75f, 0.0f));
-        if (auto* fn = m_smgr->addMeshSceneNode(finial_m, wt)) fn->setPosition(irr::core::vector3df(0.0f, 11.45f, 0.0f));
-        if (auto* gl = m_smgr->addMeshSceneNode(brazier_flame_m, wt)) gl->setPosition(irr::core::vector3df(-2.05f, 6.2f, 0.0f));
-        push_col(px, pz, 2.55f);
+        const SancFrame tf = world_fr.child(px, 0.0f, pz, ang);
+
+        b_stone.add_cyl(tf, 0.0f, -0.1f, 0.0f, 4.15f, 3.45f, 2.3f, 10, c_stone_dk, false, false, 0.70f, 0.96f);
+        b_stone.add_cyl(tf, 0.0f, 2.1f, 0.0f, 3.35f, 3.10f, 7.8f, 10, c_stone_hi, false, false, 0.85f, 1.02f);
+        b_wood.add_cyl(tf, 0.0f, 9.75f, 0.0f, 3.45f, 3.78f, 0.65f, 10, c_wood_dk, true, true);
+        b_plaster.add_cyl(tf, 0.0f, 10.35f, 0.0f, 3.55f, 3.55f, 2.55f, 10, c_white, false, false, 0.88f, 1.02f);
+        b_rblue.add_cyl(tf, 0.0f, 12.8f, 0.0f, 4.55f, 0.12f, 4.9f, 10, c_white, false, false, 0.76f, 1.06f);
+        b_trim.add_cyl(tf, 0.0f, 17.5f, 0.0f, 0.24f, 0.05f, 1.15f, 6, c_gold);
+        // Warm watchtower glow beacon facing inward toward the village
+        b_glow.add_box(tf, -3.60f, 11.45f, 0.0f, 0.24f, 0.95f, 0.78f, c_warm, false, 1.0f, 1.0f);
+        push_col(px, pz, 3.85f);
     }
 
-    // 4 Charming WoW-style Timber-and-Stone Town Houses nestled in the 4 outer quadrants
-    irr::scene::IMesh* house_base_m = create_box_mesh(irr::core::vector3df(7.6f, 1.4f, 5.8f), stone_col, false);
-    irr::scene::IMesh* house_body_m = create_box_mesh(irr::core::vector3df(7.2f, 3.4f, 5.4f), plaster_col, false);
-    irr::scene::IMesh* house_beam_m = create_box_mesh(irr::core::vector3df(7.45f, 0.34f, 5.65f), timber_col, false);
-    irr::scene::IMesh* house_roof_blue_m = create_cylinder_mesh(0.08f, 5.75f, 3.4f, 4, roof_blue, false);
-    irr::scene::IMesh* house_roof_warm_m = create_cylinder_mesh(0.08f, 5.75f, 3.4f, 4, roof_warm, false);
-    irr::scene::IMesh* house_door_m = create_box_mesh(irr::core::vector3df(0.28f, 2.1f, 1.35f), timber_col, false);
-    irr::scene::IMesh* house_win_m = create_box_mesh(irr::core::vector3df(0.24f, 0.95f, 0.95f), warm_glow, true);
-    irr::scene::IMesh* chimney_m = create_box_mesh(irr::core::vector3df(1.05f, 3.2f, 1.05f), wall_col, false);
-    for (int i = 0; i < 4; ++i) {
-        const float ang = PI_F * 0.25f + static_cast<float>(i) * PI_F * 0.5f;
-        const float hr = 28.5f;
-        const float hx = std::cos(ang) * hr;
-        const float hz = std::sin(ang) * hr;
-        auto* hs = m_smgr->addEmptySceneNode();
-        hs->setPosition(irr::core::vector3df(hx, sanctuary_ground, hz));
-        hs->setRotation(irr::core::vector3df(0.0f, -ang * (180.0f / PI_F), 0.0f));
-        if (auto* hb = m_smgr->addMeshSceneNode(house_base_m, hs)) hb->setPosition(irr::core::vector3df(0.0f, 0.7f, 0.0f));
-        if (auto* hbd = m_smgr->addMeshSceneNode(house_body_m, hs)) hbd->setPosition(irr::core::vector3df(0.0f, 3.1f, 0.0f));
-        if (auto* hbm = m_smgr->addMeshSceneNode(house_beam_m, hs)) hbm->setPosition(irr::core::vector3df(0.0f, 1.5f, 0.0f));
-        if (auto* hbm2 = m_smgr->addMeshSceneNode(house_beam_m, hs)) hbm2->setPosition(irr::core::vector3df(0.0f, 4.7f, 0.0f));
-        irr::scene::IMesh* rf_m = (i % 2 == 0) ? house_roof_warm_m : house_roof_blue_m;
-        if (auto* rf = m_smgr->addMeshSceneNode(rf_m, hs)) {
-            rf->setPosition(irr::core::vector3df(0.0f, 6.45f, 0.0f));
-            rf->setRotation(irr::core::vector3df(0.0f, 45.0f, 0.0f));
-            rf->setScale(irr::core::vector3df(1.22f, 1.0f, 0.96f));
+    // -------------------------------------------------------------------------
+    // 3. Full Roofed Wooden Stable & Mount Showcase (NE side of North Avenue!)
+    //    3 Spacious Timber Stalls hosting Black Draft, Skeleton Horse & Winged Lion
+    // -------------------------------------------------------------------------
+    {
+        const SancFrame stf = world_fr.child(17.5f, 0.0f, 55.5f, 0.0f); // Front opens toward -X (North Road!)
+        // Ground timber floor sills & straw stall beds
+        b_wood.add_box(stf, 0.0f, 0.06f, 0.0f, 8.2f, 0.12f, 15.2f, color_f(0.84f, 0.76f, 0.64f));
+        for (int s = -1; s <= 1; ++s) {
+            b_trim.add_box(stf, 0.4f, 0.135f, static_cast<float>(s) * 4.8f, 6.2f, 0.04f, 4.1f, c_hay, false);
         }
-        if (auto* ch = m_smgr->addMeshSceneNode(chimney_m, hs)) ch->setPosition(irr::core::vector3df(2.1f, 6.8f, 1.4f));
-        // Front door & glowing amber windows facing central plaza (-X local)
-        if (auto* dr = m_smgr->addMeshSceneNode(house_door_m, hs)) dr->setPosition(irr::core::vector3df(-3.82f, 1.05f, 0.0f));
-        if (auto* w1 = m_smgr->addMeshSceneNode(house_win_m, hs)) w1->setPosition(irr::core::vector3df(-3.68f, 3.2f, -1.65f));
-        if (auto* w2 = m_smgr->addMeshSceneNode(house_win_m, hs)) w2->setPosition(irr::core::vector3df(-3.68f, 3.2f, 1.65f));
-        push_col(hx, hz, 4.6f);
+        // Back stone-base + half-timbered rear wall
+        b_stone.add_box(stf, 3.95f, 0.55f, 0.0f, 0.65f, 1.25f, 15.0f, c_stone_dk);
+        b_plaster.add_box(stf, 3.95f, 2.75f, 0.0f, 0.55f, 3.25f, 15.0f, c_white, false);
+        // Side end-walls (North +Z and South -Z)
+        for (int s = -1; s <= 1; s += 2) {
+            const float ez = static_cast<float>(s) * 7.35f;
+            b_stone.add_box(stf, 0.0f, 0.55f, ez, 8.2f, 1.25f, 0.58f, c_stone_dk);
+            b_plaster.add_box(stf, 0.0f, 2.65f, ez, 8.0f, 3.05f, 0.48f, c_white, false);
+            push_local_obb(stf, 0.0f, ez, 4.1f, 0.40f);
+        }
+        push_local_obb(stf, 3.95f, 0.0f, 0.42f, 7.55f);
+
+        // Low slatted wooden stall divider partitions (open front so all 3 mounts are fully visible!)
+        for (int d = 0; d < 2; ++d) {
+            const float dz = (d == 0) ? -2.4f : 2.4f;
+            b_wood.add_box(stf, 1.0f, 0.78f, dz, 5.6f, 1.48f, 0.22f, c_wood_dk);
+            b_wood.add_box(stf, -1.8f, 1.25f, dz, 0.34f, 2.50f, 0.34f, c_wood_dk);
+            push_local_obb(stf, 1.0f, dz, 2.85f, 0.24f);
+        }
+        // Heavy front timber support posts with stone footings & diagonal knee braces
+        const float front_zs[4] = {-7.25f, -2.4f, 2.4f, 7.25f};
+        for (float fz : front_zs) {
+            b_stone.add_box(stf, -3.85f, 0.32f, fz, 0.62f, 0.66f, 0.62f, c_stone_hi);
+            b_wood.add_box(stf, -3.85f, 2.40f, fz, 0.38f, 3.90f, 0.38f, c_wood_dk);
+            push_local_obb(stf, -3.85f, fz, 0.34f, 0.34f);
+        }
+        // Overhead front beam, hanging glowing lanterns & classic WoW shingled gable roof!
+        b_wood.add_box(stf, -3.85f, 4.25f, 0.0f, 0.45f, 0.48f, 15.2f, c_wood_dk);
+        b_wood.add_box(stf,  3.85f, 4.25f, 0.0f, 0.45f, 0.48f, 15.2f, c_wood_dk);
+        b_rblue.add_gable_roof(stf, 0.0f, 4.35f, 0.0f, 8.8f, 3.35f, 15.4f, c_white, &b_plaster, c_white);
+        // Hanging stable sign & warm front lanterns
+        add_hanging_banner(stf, -4.15f, 3.55f, 0.0f, c_banner_blue);
+        b_glow.add_box(stf, -4.12f, 3.55f, -4.8f, 0.28f, 0.42f, 0.28f, c_warm, false, 1.0f, 1.0f);
+        b_glow.add_box(stf, -4.12f, 3.55f,  4.8f, 0.28f, 0.42f, 0.28f, c_warm, false, 1.0f, 1.0f);
+        // Water trough, hay bales & barrels beside the stable yard
+        b_wood.add_box(stf, -5.2f, 0.42f, 4.8f, 1.25f, 0.78f, 2.65f, c_white);
+        b_glow.add_box(stf, -5.2f, 0.76f, 4.8f, 0.98f, 0.14f, 2.35f, c_water, false, 1.0f, 1.0f);
+        push_local_obb(stf, -5.2f, 4.8f, 0.68f, 1.38f);
+        b_trim.add_cyl(stf, -5.1f, 0.0f, -5.3f, 0.68f, 0.68f, 1.15f, 8, c_hay);
+        b_trim.add_cyl(stf, -5.1f, 1.12f, -5.3f, 0.56f, 0.56f, 0.85f, 8, c_hay);
+        push_local_obb(stf, -5.1f, -5.3f, 0.72f, 0.72f);
+        add_barrel(stf, -4.9f, -6.7f, 1.0f);
+        add_barrel(stf, -5.6f, -6.4f, 0.88f);
+        // Hitching rail near south-front yard edge
+        add_fence_seg(stf, -6.4f, -8.2f, -2.0f, -8.2f);
     }
 
-    // Courtyard wrought-iron streetlamps with warm amber orbs along the 4 avenues
-    irr::scene::IMesh* lamp_post_m = create_cylinder_mesh(0.09f, 0.14f, 3.9f, 8, timber_col, false);
-    irr::scene::IMesh* lamp_orb_m = create_sphere_mesh(0.24f, 8, warm_glow, true);
-    for (int k = 0; k < 4; ++k) {
-        const float ang = static_cast<float>(k) * PI_F * 0.5f;
-        const float cs = std::cos(ang);
-        const float sn = std::sin(ang);
-        const float tx = -sn;
-        const float tz = cs;
-        static const float kLampRs[3] = {15.5f, 26.5f, 36.5f};
-        for (float lr : kLampRs) {
-            for (int s = -1; s <= 1; s += 2) {
-                const float lx = cs * lr + tx * (static_cast<float>(s) * 4.4f);
-                const float lz = sn * lr + tz * (static_cast<float>(s) * 4.4f);
-                if (auto* lp = m_smgr->addMeshSceneNode(lamp_post_m)) lp->setPosition(irr::core::vector3df(lx, sanctuary_ground + 1.95f, lz));
-                if (auto* lo = m_smgr->addMeshSceneNode(lamp_orb_m)) lo->setPosition(irr::core::vector3df(lx, sanctuary_ground + 4.02f, lz));
+    // Helper: Reusable authentic WoW two-story half-timbered cottage/house with cantilevered upper floor!
+    auto add_wow_house = [&](float cx, float cz, float ang,
+                             float w_x, float l_z, float roof_h,
+                             bool blue_roof, bool has_porch, bool add_annex) {
+        const SancFrame hf = world_fr.child(cx, 0.0f, cz, ang);
+        SancBatch& roof_b = blue_roof ? b_rblue : b_rred;
+        // Solid stone foundation base
+        b_stone.add_box(hf, 0.0f, 0.95f, 0.0f, w_x + 0.55f, 2.0f, l_z + 0.55f, c_stone_dk, true, 0.72f, 0.98f);
+        // Lower floor stone-framed walls
+        b_plaster.add_box(hf, 0.0f, 2.75f, 0.0f, w_x, 2.4f, l_z, c_white, false, 0.84f, 1.0f);
+        // Timber belt molding between floors
+        b_wood.add_box(hf, 0.0f, 4.02f, 0.0f, w_x + 0.85f, 0.36f, l_z + 0.85f, c_wood_dk);
+        // Cantilevered overhanging upper half-timbered story (classic Goldshire silhouette!)
+        b_plaster.add_box(hf, 0.0f, 5.72f, 0.0f, w_x + 1.1f, 3.15f, l_z + 1.1f, c_white, false, 0.86f, 1.02f);
+        b_wood.add_box(hf, 0.0f, 7.35f, 0.0f, w_x + 1.35f, 0.34f, l_z + 1.35f, c_wood_dk);
+        // Steep gabled shingled roof
+        roof_b.add_gable_roof(hf, 0.0f, 7.40f, 0.0f, w_x + 1.25f, roof_h, l_z + 1.25f, c_white, &b_plaster, c_white);
+        // Tall flared stone chimney on back corner
+        b_stone.add_box(hf, w_x * 0.36f, 5.8f, l_z * 0.36f, 1.75f, 11.6f, 1.75f, c_stone_hi, true, 0.78f, 1.02f);
+        b_stone.add_box(hf, w_x * 0.36f, 11.75f, l_z * 0.36f, 2.15f, 0.45f, 2.15f, c_trim);
+
+        // Front door & glowing paned windows facing -X local (toward village center!)
+        const float front_x = -w_x * 0.5f - 0.16f;
+        b_wood.add_box(hf, front_x, 1.35f, 0.0f, 0.44f, 2.7f, 1.75f, c_wood_dk);
+        b_trim.add_box(hf, front_x - 0.08f, 2.82f, 0.0f, 0.58f, 0.32f, 2.15f, c_stone_hi);
+        add_window_glow(hf, -w_x * 0.5f - 0.56f, 5.75f, -l_z * 0.25f, 1.15f, 1.25f, true);
+        add_window_glow(hf, -w_x * 0.5f - 0.56f, 5.75f,  l_z * 0.25f, 1.15f, 1.25f, true);
+        add_window_glow(hf, front_x - 0.05f, 2.65f, -l_z * 0.32f, 1.05f, 1.05f, true);
+        add_window_glow(hf, front_x - 0.05f, 2.65f,  l_z * 0.32f, 1.05f, 1.05f, true);
+        add_window_glow(hf, 0.0f, 5.75f, -l_z * 0.5f - 0.56f, 1.1f, 1.15f, false);
+        add_window_glow(hf, 0.0f, 5.75f,  l_z * 0.5f + 0.56f, 1.1f, 1.15f, false);
+
+        // Main building exact OBB collider
+        push_local_obb(hf, 0.0f, 0.0f, w_x * 0.5f + 0.35f, l_z * 0.5f + 0.35f);
+
+        if (has_porch) {
+            const float px = -w_x * 0.5f - 2.1f;
+            b_wood.add_box(hf, px + 0.3f, 0.14f, 0.0f, 3.8f, 0.28f, l_z * 0.68f, c_wood_dk);
+            b_wood.add_box(hf, px - 1.2f, 1.95f, -l_z * 0.30f, 0.28f, 3.8f, 0.28f, c_wood_dk);
+            b_wood.add_box(hf, px - 1.2f, 1.95f,  l_z * 0.30f, 0.28f, 3.8f, 0.28f, c_wood_dk);
+            roof_b.add_box(hf, px + 0.35f, 3.85f, 0.0f, 4.0f, 0.32f, l_z * 0.72f, c_white);
+            b_glow.add_box(hf, px - 1.2f, 3.1f, 0.0f, 0.26f, 0.42f, 0.26f, c_warm, false, 1.0f, 1.0f);
+            push_local_obb(hf, px - 1.2f, -l_z * 0.30f, 0.25f, 0.25f);
+            push_local_obb(hf, px - 1.2f,  l_z * 0.30f, 0.25f, 0.25f);
+        }
+
+        if (add_annex) {
+            const float az = l_z * 0.5f + 3.4f;
+            b_stone.add_box(hf, 0.5f, 0.85f, az, w_x * 0.68f, 1.8f, 6.8f, c_stone_dk);
+            b_plaster.add_box(hf, 0.5f, 3.3f, az, w_x * 0.66f, 3.2f, 6.6f, c_white, false);
+            roof_b.add_gable_roof(hf.child(0.5f, 0.0f, az, PI_F * 0.5f), 0.0f, 4.85f, 0.0f, 7.0f, 3.1f, w_x * 0.72f, c_white, &b_plaster, c_white);
+            add_window_glow(hf, 0.5f - w_x * 0.33f - 0.06f, 3.2f, az, 1.15f, 1.15f, true);
+            push_local_obb(hf, 0.5f, az, w_x * 0.36f, 3.55f);
+        }
+
+        // Cozy barrel & crate props beside doorway
+        add_barrel(hf, -w_x * 0.5f - 0.95f, -l_z * 0.44f, 0.95f);
+        add_crate(hf, -w_x * 0.5f - 1.05f, l_z * 0.44f, 1.05f, 0.92f, 1.05f, 0.25f);
+    };
+
+    // -------------------------------------------------------------------------
+    // 4. Grand Inn / Tavern ("Львиный Приют" style) + Quest Board (NW Quadrant)
+    // -------------------------------------------------------------------------
+    {
+        const float tx = -34.0f, tz = 35.0f;
+        const float tang = std::atan2(-tz, -tx) + PI_F; // local -X faces center plaza (0,0)
+        add_wow_house(tx, tz, tang, 10.2f, 14.2f, 4.8f, false, true, true);
+        // Tavern hanging sign & glowing welcoming lanterns near Quest Giver
+        const SancFrame qf = world_fr.child(m_quest_npc_pos.X, 0.0f, m_quest_npc_pos.Z, tang);
+        add_hanging_banner(qf, -1.9f, 2.2f, 3.6f, c_banner_teal);
+        // Wooden Quest / Bounty Notice Board with pinned parchment notes!
+        const SancFrame bf = qf.child(0.6f, 0.0f, -3.4f, 0.22f);
+        b_wood.add_box(bf, 0.0f, 1.35f, -1.15f, 0.24f, 2.75f, 0.24f, c_wood_dk);
+        b_wood.add_box(bf, 0.0f, 1.35f,  1.15f, 0.24f, 2.75f, 0.24f, c_wood_dk);
+        b_wood.add_box(bf, 0.0f, 1.78f, 0.0f, 0.16f, 1.48f, 2.28f, c_white);
+        b_rred.add_box(bf, 0.0f, 2.76f, 0.0f, 0.95f, 0.24f, 2.85f, c_white);
+        b_trim.add_box(bf, -0.11f, 1.98f, -0.52f, 0.05f, 0.48f, 0.42f, c_parch, false);
+        b_trim.add_box(bf, -0.11f, 1.72f,  0.12f, 0.05f, 0.56f, 0.48f, c_parch, false);
+        b_trim.add_box(bf, -0.11f, 1.92f,  0.66f, 0.05f, 0.42f, 0.36f, c_parch, false);
+        push_local_obb(bf, 0.0f, 0.0f, 0.30f, 1.32f);
+        add_bench(qf, 1.8f, 2.8f, 0.0f);
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Blacksmith Forge & Quartermaster Trade Stall (SW Quadrant)
+    // -------------------------------------------------------------------------
+    {
+        const float fx = -32.0f, fz = -32.5f;
+        const float fang = std::atan2(-fz, -fx) + PI_F;
+        add_wow_house(fx, fz, fang, 8.6f, 10.6f, 4.1f, false, false, false);
+        const SancFrame ff = world_fr.child(fx, 0.0f, fz, fang);
+        // Open forge hearth shelter + glowing ember furnace + anvil on stump + quenching trough
+        const SancFrame sf = ff.child(-6.8f, 0.0f, -1.5f, 0.0f);
+        b_stone.add_box(sf, 1.4f, 1.25f, 0.0f, 2.4f, 2.5f, 3.2f, c_stone_dk);
+        b_stone.add_box(sf, 1.8f, 4.0f, 0.0f, 1.55f, 4.6f, 1.65f, c_stone_hi);
+        b_glow.add_box(sf, 0.16f, 1.25f, 0.0f, 0.35f, 0.92f, 1.35f, c_ember, false, 1.0f, 1.0f);
+        b_wood.add_box(sf, -1.6f, 1.9f, -2.4f, 0.28f, 3.8f, 0.28f, c_wood_dk);
+        b_wood.add_box(sf, -1.6f, 1.9f,  2.4f, 0.28f, 3.8f, 0.28f, c_wood_dk);
+        b_wood.add_box(sf, -0.1f, 3.82f, 0.0f, 3.9f, 0.26f, 5.6f, c_wood_dk);
+        // Anvil on oak stump
+        b_wood.add_cyl(sf, -1.0f, 0.0f, 0.2f, 0.42f, 0.38f, 0.72f, 8, c_wood_dk);
+        b_trim.add_box(sf, -1.0f, 0.94f, 0.2f, 0.48f, 0.42f, 0.98f, c_iron, false);
+        push_local_obb(sf, 1.4f, 0.0f, 1.3f, 1.7f);
+        push_local_obb(sf, -1.0f, 0.2f, 0.48f, 0.52f);
+        // Merchant crimson trade canopy & counter right behind Morgain
+        const SancFrame mf = world_fr.child(m_merchant_pos.X, 0.0f, m_merchant_pos.Z, fang);
+        b_wood.add_box(mf, -2.3f, 1.65f, -2.1f, 0.22f, 3.3f, 0.22f, c_wood_dk);
+        b_wood.add_box(mf, -2.3f, 1.65f,  2.1f, 0.22f, 3.3f, 0.22f, c_wood_dk);
+        b_wood.add_box(mf, -0.6f, 1.80f, -2.1f, 0.22f, 3.6f, 0.22f, c_wood_dk);
+        b_wood.add_box(mf, -0.6f, 1.80f,  2.1f, 0.22f, 3.6f, 0.22f, c_wood_dk);
+        b_cloth.add_box(mf, -1.45f, 3.45f, 0.0f, 2.85f, 0.22f, 4.9f, c_banner_red, false);
+        b_trim.add_box(mf, -1.45f, 3.32f, 0.0f, 2.95f, 0.12f, 5.0f, c_gold, false);
+        b_wood.add_box(mf, -1.45f, 0.52f, 0.0f, 0.95f, 1.04f, 3.6f, c_white);
+        push_local_obb(mf, -1.45f, 0.0f, 0.58f, 1.95f);
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Angler's Cottage, Blue Market Awning (SE) & Charming Additional Cottages
+    // -------------------------------------------------------------------------
+    {
+        // Angler's Cottage (SE Quadrant)
+        const float ax = 32.0f, az = -31.5f;
+        const float aang = std::atan2(-az, -ax) + PI_F;
+        add_wow_house(ax, az, aang, 8.6f, 10.6f, 4.2f, true, true, false);
+        // Blue awning behind Angler NPC
+        const SancFrame af = world_fr.child(m_angler_npc_pos.X, 0.0f, m_angler_npc_pos.Z, aang);
+        b_wood.add_box(af, -2.1f, 1.65f, -1.9f, 0.20f, 3.3f, 0.20f, c_wood_dk);
+        b_wood.add_box(af, -2.1f, 1.65f,  1.9f, 0.20f, 3.3f, 0.20f, c_wood_dk);
+        b_cloth.add_box(af, -1.35f, 3.32f, 0.0f, 2.4f, 0.20f, 4.3f, c_banner_blue, false);
+        b_trim.add_box(af, -1.35f, 3.20f, 0.0f, 2.5f, 0.12f, 4.4f, c_gold, false);
+        add_barrel(af, -1.7f, 2.3f, 0.95f);
+
+        // Town Cottage (NE Quadrant, nicely clear of the Stable!)
+        const float cx = 41.0f, cz = 31.0f;
+        add_wow_house(cx, cz, std::atan2(-cz, -cx) + PI_F, 9.0f, 11.4f, 4.4f, true, true, false);
+
+        // Outer Ring Cottages (tucked gracefully inside the fortified walls!)
+        add_wow_house(-53.0f, 15.5f, 0.18f + PI_F, 7.8f, 9.6f, 3.9f, true, false, false);
+        add_wow_house( 53.0f, -15.5f, -0.18f, 7.8f, 9.6f, 3.9f, false, false, false);
+        add_wow_house(-18.5f, -56.5f, PI_F * 0.42f + PI_F, 8.0f, 9.8f, 3.9f, true, false, false);
+
+        // North-West Supply Shed & Wooden Wagon across the North Road from the Stable!
+        const SancFrame shf = world_fr.child(-19.0f, 0.0f, 56.0f, 0.0f); // Faces +X toward North Avenue!
+        b_stone.add_box(shf, 0.0f, 0.65f, 0.0f, 7.6f, 1.4f, 9.6f, c_stone_dk);
+        b_plaster.add_box(shf, 0.0f, 2.8f, 0.0f, 7.2f, 3.1f, 9.2f, c_white, false);
+        b_rred.add_gable_roof(shf, 0.0f, 4.35f, 0.0f, 7.8f, 3.4f, 9.8f, c_white, &b_plaster, c_white);
+        b_wood.add_box(shf, 3.72f, 1.5f, 0.0f, 0.35f, 3.0f, 3.2f, c_wood_dk);
+        push_local_obb(shf, 0.0f, 0.0f, 4.0f, 5.0f);
+        // Wooden Supply Wagon parked neatly beside the shed (upright timber & iron wheels)
+        const SancFrame wg = shf.child(5.4f, 0.0f, -2.5f, -0.35f);
+        b_wood.add_box(wg, 0.0f, 1.02f, 0.0f, 2.1f, 0.86f, 3.9f, c_white);
+        for (float wx : {-1.16f, 1.16f}) {
+            for (float wz : {-1.2f, 1.2f}) {
+                b_wood.add_box(wg, wx, 0.58f, wz, 0.22f, 1.06f, 0.72f, c_wood_dk);
+                b_wood.add_box(wg, wx, 0.58f, wz, 0.22f, 0.72f, 1.06f, c_wood_dk);
+                b_trim.add_box(wg, wx + (wx > 0 ? 0.08f : -0.08f), 0.58f, wz, 0.14f, 0.28f, 0.28f, c_iron, false);
             }
         }
+        b_trim.add_box(wg, 0.0f, 1.65f, 0.6f, 1.5f, 0.65f, 1.4f, c_hay, false);
+        push_local_obb(wg, 0.0f, 0.0f, 1.25f, 2.05f);
+        add_crate(shf, 5.0f, 2.6f, 1.1f, 1.0f, 1.1f, 0.15f);
+        add_barrel(shf, 4.5f, 3.8f, 1.0f);
     }
 
-    // Cozy open-front NPC market/trainer pavilions behind existing NPC positions
-    auto add_npc_pavilion = [&](const irr::core::vector3df& npc_pos, irr::video::SColor cloth_col) {
-        const float ang = std::atan2(npc_pos.Z, npc_pos.X);
-        const float cs = std::cos(ang);
-        const float sn = std::sin(ang);
-        auto* pav = m_smgr->addEmptySceneNode();
-        pav->setPosition(irr::core::vector3df(npc_pos.X + cs * 2.15f, sanctuary_ground, npc_pos.Z + sn * 2.15f));
-        pav->setRotation(irr::core::vector3df(0.0f, -ang * (180.0f / PI_F), 0.0f));
-        irr::scene::IMesh* pp_m = create_cylinder_mesh(0.11f, 0.13f, 3.25f, 8, timber_col, false);
-        irr::scene::IMesh* roof_m = create_box_mesh(irr::core::vector3df(2.6f, 0.20f, 3.8f), cloth_col, false);
-        irr::scene::IMesh* trim_m = create_box_mesh(irr::core::vector3df(2.75f, 0.12f, 3.95f), gold_col, false);
-        for (int sx = -1; sx <= 1; sx += 2) {
-            for (int sz = -1; sz <= 1; sz += 2) {
-                if (auto* p = m_smgr->addMeshSceneNode(pp_m, pav)) {
-                    p->setPosition(irr::core::vector3df(static_cast<float>(sx) * 1.15f, 1.62f, static_cast<float>(sz) * 1.72f));
+    // -------------------------------------------------------------------------
+    // 7. Village Well (East Courtyard Green), Planters, Streetlamps & Fences
+    // -------------------------------------------------------------------------
+    {
+        // Charming stone-and-timber village well on the NE plaza green
+        const SancFrame wf = world_fr.child(26.5f, 0.0f, 15.0f, 0.35f);
+        b_stone.add_cyl(wf, 0.0f, 0.0f, 0.0f, 1.85f, 1.72f, 1.05f, 12, c_stone_hi);
+        b_glow.add_cyl(wf, 0.0f, 0.92f, 0.0f, 1.38f, 1.38f, 0.18f, 12, c_water, true, false, 1.0f, 1.0f);
+        b_wood.add_box(wf, 0.0f, 2.15f, -1.55f, 0.24f, 2.55f, 0.24f, c_wood_dk);
+        b_wood.add_box(wf, 0.0f, 2.15f,  1.55f, 0.24f, 2.55f, 0.24f, c_wood_dk);
+        b_rblue.add_gable_roof(wf, 0.0f, 3.35f, 0.0f, 2.95f, 1.45f, 3.55f, c_white);
+        push_col(26.5f, 15.0f, 1.98f);
+
+        // 4 Stone Planter Beds framing the central Necromancer dais (synced with populate_nature!)
+        for (int i = 0; i < 4; ++i) {
+            const float ang = PI_F * 0.25f + static_cast<float>(i) * PI_F * 0.5f;
+            const float bx = std::cos(ang) * 14.8f;
+            const float bz = std::sin(ang) * 14.8f;
+            const SancFrame pf = world_fr.child(bx, 0.0f, bz, ang);
+            b_stone.add_cyl(pf, 0.0f, 0.0f, 0.0f, 2.35f, 2.25f, 0.42f, 12, c_stone_hi);
+            b_trim.add_cyl(pf, 0.0f, 0.06f, 0.0f, 1.92f, 1.92f, 0.40f, 12, c_soil, true, false, 1.0f, 1.0f);
+            push_col(bx, bz, 2.35f);
+            // Courtyard bench facing the central dais
+            add_bench(world_fr.child(std::cos(ang) * 10.6f, 0.0f, std::sin(ang) * 10.6f, ang), 0.0f, 0.0f, 0.0f);
+        }
+
+        // Warm wrought-iron-and-timber streetlamps along all 4 avenues (clear of roadway!)
+        static const float kLampRs[4] = {26.0f, 41.0f, 56.0f, 70.0f};
+        for (int k = 0; k < 4; ++k) {
+            const float ang = static_cast<float>(k) * PI_F * 0.5f;
+            const float cs = std::cos(ang), sn = std::sin(ang);
+            const float tx = -sn, tz = cs;
+            for (float lr : kLampRs) {
+                for (int s = -1; s <= 1; s += 2) {
+                    add_lantern_post(cs * lr + tx * (static_cast<float>(s) * 5.6f),
+                                     sn * lr + tz * (static_cast<float>(s) * 5.6f),
+                                     true);
                 }
             }
         }
-        if (auto* rf = m_smgr->addMeshSceneNode(roof_m, pav)) {
-            rf->setPosition(irr::core::vector3df(0.0f, 3.30f, 0.0f));
-            rf->setRotation(irr::core::vector3df(0.0f, 0.0f, -8.0f));
-        }
-        if (auto* tr = m_smgr->addMeshSceneNode(trim_m, pav)) {
-            tr->setPosition(irr::core::vector3df(0.0f, 3.20f, 0.0f));
-            tr->setRotation(irr::core::vector3df(0.0f, 0.0f, -8.0f));
-        }
-        pp_m->drop();
-        roof_m->drop();
-        trim_m->drop();
-    };
-    add_npc_pavilion(m_merchant_pos, color_f(0.66f, 0.22f, 0.20f));
-    add_npc_pavilion(m_quest_npc_pos, color_f(0.14f, 0.46f, 0.48f));
-    add_npc_pavilion(m_angler_npc_pos, color_f(0.16f, 0.36f, 0.62f));
-
-    // Stone planter beds in the 4 quadrant plazas (foliage added in populate_nature)
-    {
-        irr::scene::IMesh* pl_curb_m = create_torus_mesh(1.85f, 2.25f, 16, 5, trim_col, false);
-        irr::scene::IMesh* pl_soil_m = create_cylinder_mesh(1.9f, 1.9f, 0.36f, 16, color_f(0.24f, 0.19f, 0.12f), false);
-        for (int i = 0; i < 4; ++i) {
-            const float ang = PI_F * 0.25f + static_cast<float>(i) * PI_F * 0.5f;
-            const float bx = std::cos(ang) * 18.8f;
-            const float bz = std::sin(ang) * 18.8f;
-            if (auto* pc = m_smgr->addMeshSceneNode(pl_curb_m)) {
-                pc->setPosition(irr::core::vector3df(bx, sanctuary_ground + 0.26f, bz));
-                pc->setScale(irr::core::vector3df(1.0f, 0.62f, 1.0f));
-            }
-            if (auto* ps = m_smgr->addMeshSceneNode(pl_soil_m)) ps->setPosition(irr::core::vector3df(bx, sanctuary_ground + 0.18f, bz));
-        }
-        pl_curb_m->drop();
-        pl_soil_m->drop();
+        // Subtle split-rail wooden meadow fences framing the cottages cleanly
+        add_fence_seg(world_fr, 28.0f, 40.0f, 38.0f, 45.0f);
+        add_fence_seg(world_fr, 38.0f, 45.0f, 48.0f, 42.0f);
+        add_fence_seg(world_fr, -48.0f, 36.0f, -54.0f, 27.0f);
+        add_fence_seg(world_fr, 44.0f, -34.0f, 52.0f, -28.0f);
     }
 
-    // Drop shared Sanctuary architectural meshes
-    wall_seg_m->drop();
-    wall_cap_m->drop();
-    merlon_m->drop();
-    gtower_m->drop();
-    gtower_band_m->drop();
-    groof_m->drop();
-    lintel_m->drop();
-    lintel_cap_m->drop();
-    finial_m->drop();
-    brazier_bowl_m->drop();
-    brazier_flame_m->drop();
-    wt_shaft_m->drop();
-    wt_crown_m->drop();
-    wt_roof_m->drop();
-    house_base_m->drop();
-    house_body_m->drop();
-    house_beam_m->drop();
-    house_roof_blue_m->drop();
-    house_roof_warm_m->drop();
-    house_door_m->drop();
-    house_win_m->drop();
-    chimney_m->drop();
-    lamp_post_m->drop();
-    lamp_orb_m->drop();
+    // Flush all batched Sanctuary geometry into ~9 lightweight static draw calls!
+    b_stone.flush(m_smgr);
+    b_plaster.flush(m_smgr);
+    b_rblue.flush(m_smgr);
+    b_rred.flush(m_smgr);
+    b_wood.flush(m_smgr);
+    b_cobble.flush(m_smgr);
+    b_trim.flush(m_smgr);
+    b_glow.flush(m_smgr);
+    b_cloth.flush(m_smgr);
 
     // Scenic rustic wooden fishing quays extending into the 2 Zone 1 lakes
     {
+        const irr::video::SColor timber_col = color_f(0.32f, 0.21f, 0.13f);
+        const irr::video::SColor warm_glow = color_f(0.99f, 0.80f, 0.34f, 0.96f);
         irr::scene::IMesh* deck_m = create_box_mesh(irr::core::vector3df(18.0f, 0.28f, 3.6f), timber_col, false);
         irr::scene::IMesh* post_m = create_cylinder_mesh(0.20f, 0.22f, 3.4f, 8, timber_col, false);
         irr::scene::IMesh* qlamp_m = create_sphere_mesh(0.24f, 8, warm_glow, true);
@@ -1279,7 +1992,8 @@ void GameWorld::create_sanctuary() {
     m_showcase_draft_pos.Y = effective_ground_y(m_showcase_draft_pos.X, m_showcase_draft_pos.Z);
     m_showcase_skel_pos.Y = effective_ground_y(m_showcase_skel_pos.X, m_showcase_skel_pos.Z);
     m_showcase_lion_pos.Y = effective_ground_y(m_showcase_lion_pos.X, m_showcase_lion_pos.Z);
-    const float stable_yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 27.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
+    const float stable_npc_yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 46.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
+    const float stable_yaw_deg = 90.0f; // Showcase mounts face -X (West) directly out of stalls onto the North avenue
     if (m_stable_npc_asset.valid) {
         m_stable_npc_node = m_smgr->addAnimatedMeshSceneNode(m_stable_npc_asset.mesh);
         if (m_stable_npc_node) {
@@ -1287,7 +2001,7 @@ void GameWorld::create_sanctuary() {
             const float sc = (2.00f / std::max(0.1f, m_stable_npc_asset.height)) * sadj.scale;
             const float gy = model_ground_offset(m_stable_npc_asset, sc, sadj) + sadj.ground_offset;
             m_stable_npc_node->setPosition(irr::core::vector3df(m_stable_npc_pos.X, m_stable_npc_pos.Y + gy, m_stable_npc_pos.Z));
-            m_stable_npc_node->setRotation(compose_model_rotation(stable_yaw_deg, m_stable_npc_asset, sadj));
+            m_stable_npc_node->setRotation(compose_model_rotation(stable_npc_yaw_deg, m_stable_npc_asset, sadj));
             m_stable_npc_node->setScale(irr::core::vector3df(sc, sc, sc));
             auto it_clip = m_stable_npc_asset.clips.find("idle");
             if (it_clip != m_stable_npc_asset.clips.end()) {
@@ -1622,21 +2336,21 @@ void GameWorld::populate_nature() {
         }
     };
 
-    // Decorative Sanctuary City garden planters (4 quadrants, clear of NPCs & avenues)
+    // Decorative Sanctuary City garden planters (4 diagonals framing central dais, clear of NPCs & avenues)
     for (int i = 0; i < 4; ++i) {
         const float ang = PI_F * 0.25f + static_cast<float>(i) * PI_F * 0.5f;
-        const float bx = std::cos(ang) * 18.8f;
-        const float bz = std::sin(ang) * 18.8f;
+        const float bx = std::cos(ang) * 14.8f;
+        const float bz = std::sin(ang) * 14.8f;
         add_item_xz("Flower_3_Group", 1, bx + 0.65f, bz + 0.45f, 0.95f, 0.0f, true);
         add_item_xz("Bush_Common_Flowers", 1, bx - 0.55f, bz - 0.40f, 0.85f, 0.0f, true);
         add_item_xz("Grass_Common_Short", 1, bx, bz + 0.7f, 0.90f, 0.0f, true);
     }
 
-    // Zone 1 (56..536m) — Sunlit Elwynn-style airy oak groves, open meadows, flowers & boulders
+    // Zone 1 (100..536m) — Sunlit Elwynn-style airy oak groves, open meadows, flowers & boulders
     for (int g = 0; g < 30; ++g) {
         const float a = static_cast<float>(g) * golden + 0.18f;
         const float t = (static_cast<float>(g) + 0.5f) / 30.0f;
-        const float r = std::sqrt(72.0f * 72.0f + t * (518.0f * 518.0f - 72.0f * 72.0f));
+        const float r = std::sqrt(114.0f * 114.0f + t * (518.0f * 518.0f - 114.0f * 114.0f));
         const char* fl = (g % 3 == 0) ? "Flower_3_Group" : ((g % 3 == 1) ? "Grass_Common_Tall" : "Grass_Common_Short");
         const char* bs = (g % 2 == 0) ? "Bush_Common_Flowers" : "Bush_Common";
         add_grove(1, "CommonTree_1", "CommonTree_2", bs, fl, "Rock_Medium_1", r, a, 2 + (g % 3), g * 13);
@@ -1645,7 +2359,7 @@ void GameWorld::populate_nature() {
         float a = static_cast<float>(i) * golden * 1.17f + 0.6f;
         if (WorldData::get_cardinal_road_factor(a, 0.08f) > 0.2f) a += 0.16f;
         const float t = (static_cast<float>(i) + 0.5f) / 64.0f;
-        const float r = std::sqrt(62.0f * 62.0f + t * (524.0f * 524.0f - 62.0f * 62.0f));
+        const float r = std::sqrt(102.0f * 102.0f + t * (524.0f * 524.0f - 102.0f * 102.0f));
         const char* id = (i % 3 == 0) ? "Flower_3_Group" : ((i % 3 == 1) ? "Grass_Common_Short" : "Grass_Common_Tall");
         add_item(id, 1, r, a, 0.85f + static_cast<float>(i % 3) * 0.18f, 0.0f);
     }
@@ -6494,7 +7208,7 @@ void GameWorld::create_portal_pair() {
     const irr::core::vector3df forward(std::sin(m_cam_yaw), 0.0f, std::cos(m_cam_yaw));
     m_portal_field_pos = m_portal_return_pos + forward * 2.2f;
     m_portal_field_pos.Y = WorldData::get_terrain_height(m_portal_field_pos.X, m_portal_field_pos.Z);
-    const float sanctuary_gate_z = SAFE_ZONE_RADIUS * 0.55f;
+    const float sanctuary_gate_z = 26.0f;
     m_portal_sanctuary_pos.set(0.0f, WorldData::get_terrain_height(0.0f, sanctuary_gate_z), sanctuary_gate_z);
     auto make_portal = [&](const irr::core::vector3df& pos, irr::video::SColor color) -> irr::scene::ISceneNode* {
         if (!m_smgr) return nullptr;
@@ -7271,7 +7985,7 @@ void GameWorld::set_model_adjustment(const std::string& model_id, const ModelAdj
 
     if (model_id == "stable_npc") {
         if (!m_stable_npc_asset.valid || !m_stable_npc_node) return;
-        const float yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 27.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
+        const float yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 46.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
         const float sc = (2.00f / std::max(0.1f, m_stable_npc_asset.height)) * adj.scale;
         const float gy = model_ground_offset(m_stable_npc_asset, sc, adj) + adj.ground_offset;
         m_stable_npc_node->setScale(irr::core::vector3df(sc));
@@ -7286,7 +8000,7 @@ void GameWorld::set_model_adjustment(const std::string& model_id, const ModelAdj
         const std::string mount_id = is_lion ? "lion" : (is_draft ? "draft" : "skeleton");
         const SkinnedModelAsset& ha = is_lion ? m_winged_lion_asset : (is_draft ? m_horse_draft_asset : m_horse_skeleton_asset);
         if (!ha.valid) return;
-        const float stable_yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 27.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
+        const float stable_yaw_deg = 90.0f;
         const float sc = (is_lion ? WINGED_LION_SCALE : (2.50f / 2.46f)) * adj.scale;
         if (auto* sn = is_lion ? m_showcase_lion_node : (is_draft ? m_showcase_draft_node : m_showcase_skel_node)) {
             const irr::core::vector3df& sp = is_lion ? m_showcase_lion_pos : (is_draft ? m_showcase_draft_pos : m_showcase_skel_pos);
@@ -7488,7 +8202,7 @@ bool GameWorld::replace_model_file(const std::string& model_id, const std::strin
         const ModelAdjustment sadj = get_model_adjustment("stable_npc");
         if (m_stable_npc_node) {
             m_stable_npc_node->setMesh(fresh.mesh);
-            const float yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 27.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
+            const float yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 46.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
             const float sc = (2.00f / std::max(0.1f, fresh.height)) * sadj.scale;
             const float gy = model_ground_offset(fresh, sc, sadj) + sadj.ground_offset;
             m_stable_npc_node->setScale(irr::core::vector3df(sc));
@@ -7517,7 +8231,7 @@ bool GameWorld::replace_model_file(const std::string& model_id, const std::strin
         dst = fresh;
         const ModelAdjustment hadj = get_model_adjustment(asset_id);
         const float sc = (is_lion ? WINGED_LION_SCALE : (2.50f / 2.46f)) * hadj.scale;
-        const float stable_yaw_deg = std::atan2(0.0f - m_stable_npc_pos.X, 27.0f - m_stable_npc_pos.Z) * (180.0f / PI_F) + 180.0f;
+        const float stable_yaw_deg = 90.0f;
         irr::scene::IAnimatedMeshSceneNode* sn = is_lion ? m_showcase_lion_node : (is_draft ? m_showcase_draft_node : m_showcase_skel_node);
         std::string& sclip = is_lion ? m_showcase_lion_clip : (is_draft ? m_showcase_draft_clip : m_showcase_skel_clip);
         const irr::core::vector3df& sp = is_lion ? m_showcase_lion_pos : (is_draft ? m_showcase_draft_pos : m_showcase_skel_pos);
@@ -8442,6 +9156,41 @@ void GameWorld::resolve_cylinder_collisions(float& x, float& z, float actor_radi
                     x += vx * push;
                     z += vz * push;
                 }
+            }
+        }
+    }
+
+    // Oriented box colliders for Sanctuary walls, buildings, stalls, and half-open gate leaves
+    const float safe_r_chk = SAFE_ZONE_RADIUS + 8.0f;
+    if (x * x + z * z <= safe_r_chk * safe_r_chk) {
+        for (const OrientedBoxCollider& obb : m_box_colliders) {
+            const float dx = x - obb.cx;
+            const float dz = z - obb.cz;
+            // Transform into OBB local frame: +X = (cos_a, sin_a), +Z = (-sin_a, cos_a)
+            const float lx = dx * obb.cos_a + dz * obb.sin_a;
+            const float lz = -dx * obb.sin_a + dz * obb.cos_a;
+            const float qx = clampf(lx, -obb.half_x, obb.half_x);
+            const float qz = clampf(lz, -obb.half_z, obb.half_z);
+            const float ox = lx - qx;
+            const float oz = lz - qz;
+            const float d_sq = ox * ox + oz * oz;
+            if (d_sq > actor_radius * actor_radius) continue;
+            if (d_sq > 0.000001f) {
+                const float d = std::sqrt(d_sq);
+                const float push = (actor_radius - d) / d;
+                const float plx = ox * push;
+                const float plz = oz * push;
+                x += plx * obb.cos_a - plz * obb.sin_a;
+                z += plx * obb.sin_a + plz * obb.cos_a;
+            } else {
+                // Center is inside box: push out along shortest axis
+                const float pen_x = (obb.half_x + actor_radius) - std::fabs(lx);
+                const float pen_z = (obb.half_z + actor_radius) - std::fabs(lz);
+                float plx = 0.0f, plz = 0.0f;
+                if (pen_x < pen_z) plx = (lx >= 0.0f ? pen_x : -pen_x);
+                else plz = (lz >= 0.0f ? pen_z : -pen_z);
+                x += plx * obb.cos_a - plz * obb.sin_a;
+                z += plx * obb.sin_a + plz * obb.cos_a;
             }
         }
     }
