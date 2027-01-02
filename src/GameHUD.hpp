@@ -140,6 +140,11 @@ private:
     std::unordered_map<std::string, bool> m_hidden;
     bool m_edit_inventory = false;
     bool m_editor_bar_bottom = false;
+    bool m_shift_down = false;
+    int m_nudge_step = 1;
+    void nudge_selected(int dx, int dy);
+    void export_ui_setup();
+    void import_ui_setup();
     std::string m_selected_block;
     void press_layout_editor(int x, int y);
     void drag_layout_editor(int x, int y);

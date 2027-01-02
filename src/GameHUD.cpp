@@ -2143,6 +2143,13 @@ void GameHUD::render() {
     render_world_nameplates(sw, sh);
     render_player_and_target_frames(sw, sh); // starts the player, target and army blocks
     begin_block("minimap"); render_minimap(sw, sh);
+    end_block();
+    // A fixed frame: rotating and temporary content must not move or stretch the minimap.
+    m_block_bounds["minimap"] = irr::core::recti(sw - 238, 10, sw - 12, 259);
+    if (m_autosave_timer > 0.0f) {
+        draw_text(m_font_11, "Автосохранение", make_rect((sw - 150) / 2, 8, 150, 20),
+                  color_f(0.66f, 0.70f, 0.76f, 0.72f), true, true);
+    }
     begin_block("quests");  render_quest_tracker(sw, sh);
     begin_block("buffs");   render_buff_bar(sw);
     begin_block("chat");    render_chat_log(sw, sh);
@@ -2300,8 +2307,8 @@ void GameHUD::render_layout_editor(int sw, int sh) {
         }
     }
 
-    const int w = 760, x = (sw - w) / 2, y = m_editor_bar_bottom ? sh - 86 : 4;
-    const irr::core::recti bar(x, y, x + w, y + 82);
+    const int w = 760, x = (sw - w) / 2, y = m_editor_bar_bottom ? sh - 116 : 4;
+    const irr::core::recti bar(x, y, x + w, y + 112);
     draw_panel(bar, color_f(0.05f, 0.07f, 0.12f, 0.98f), color_f(0.76f, 0.60f, 0.24f), 2);
     m_blocking_rects.push_back(bar);
     const std::string hint = m_selected_block.empty()
@@ -2348,7 +2355,18 @@ void GameHUD::render_layout_editor(int sw, int sh) {
         m_bg_opacity = m_button_opacity = 1.0f;
         save_layout_settings();
     }, m_font_11);
-    make_button(make_rect(x + 580, y + 26, 164, 51), "Готово", color_f(0.24f, 0.80f, 0.50f), [this]() {
+    draw_text(m_font_11, "Точный сдвиг:", make_rect(x + 16, y + 82, 100, 24), color_f(0.92f, 0.94f, 0.98f), false, true);
+    static const struct { const char* label; int dx, dy; } arrows[] = {
+        {"Влево", -1, 0}, {"Вверх", 0, -1}, {"Вниз", 0, 1}, {"Вправо", 1, 0}};
+    for (int i = 0; i < 4; ++i) {
+        const int ax = arrows[i].dx, ay = arrows[i].dy;
+        make_button(make_rect(x + 118 + i * 74, y + 82, 70, 24), arrows[i].label, blue, [this, ax, ay]() {
+            nudge_selected(ax * m_nudge_step, ay * m_nudge_step);
+        }, m_font_11, !has);
+    }
+    make_button(make_rect(x + 420, y + 82, 150, 24), "Шаг: " + std::to_string(m_nudge_step) + " пикс.", blue,
+                [this]() { m_nudge_step = m_nudge_step == 1 ? 10 : 1; }, m_font_11);
+    make_button(make_rect(x + 580, y + 26, 164, 80), "Готово", color_f(0.24f, 0.80f, 0.50f), [this]() {
         m_layout_edit = false;
         save_layout_settings();
     }, m_font_14);
@@ -2414,6 +2432,67 @@ void GameHUD::drag_layout_editor(int x, int y) {
         }
     }
     m_layout[m_edit_block] = l;
+}
+
+void GameHUD::nudge_selected(int dx, int dy) {
+    if (m_selected_block.empty() || !m_block_bounds.count(m_selected_block)) return;
+    const std::string parent = parent_block(m_selected_block);
+    const Xform up = parent.empty() ? Xform{} : own_transform(parent);
+    BlockLayout& l = m_layout[m_selected_block];
+    l.dx += static_cast<float>(dx) / up.sx;
+    l.dy += static_cast<float>(dy) / up.sy;
+    save_layout_settings();
+}
+
+// Everything the player has set up lives in one folder that can be zipped and shared.
+void GameHUD::export_ui_setup() {
+    namespace fs = std::filesystem;
+    save_layout_settings();
+    save_theme_settings();
+    std::error_code ec;
+    fs::remove_all("ui_export", ec);
+    fs::create_directories("ui_export", ec);
+    bool ok = !ec;
+    for (const char* name : {"ui_layout.ini", "theme_settings.ini"}) {
+        fs::copy_file(name, fs::path("ui_export") / name, fs::copy_options::overwrite_existing, ec);
+        if (ec) ok = false;
+    }
+    if (fs::exists("user_theme", ec)) {
+        fs::copy("user_theme", "ui_export/user_theme", fs::copy_options::recursive, ec);
+        if (ec) ok = false;
+    }
+    m_toast_text = ok ? "Расстановка сохранена в папку ui_export рядом с игрой" : "Не удалось сохранить расстановку";
+    m_toast_timer = 3.2f;
+}
+
+void GameHUD::import_ui_setup() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (!fs::exists("ui_export/ui_layout.ini", ec)) {
+        m_toast_text = "Положите папку ui_export рядом с игрой";
+        m_toast_timer = 3.2f;
+        return;
+    }
+    bool ok = true;
+    if (fs::exists("ui_export/user_theme", ec)) {
+        fs::copy("ui_export/user_theme", "user_theme", fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
+        if (ec) ok = false;
+    }
+    for (const char* name : {"ui_layout.ini", "theme_settings.ini"}) {
+        fs::copy_file(fs::path("ui_export") / name, name, fs::copy_options::overwrite_existing, ec);
+        if (ec) ok = false;
+    }
+    std::vector<std::string> ids;
+    for (const auto& e : m_theme_files) ids.push_back(e.first);
+    m_layout.clear();
+    m_hidden.clear();
+    m_theme_files.clear();
+    m_bg_opacity = m_button_opacity = 1.0f;
+    load_theme_settings(); // also reads the layout
+    for (const auto& e : m_theme_files) ids.push_back(e.first);
+    for (const auto& id : ids) invalidate_theme_texture(id);
+    m_toast_text = ok ? "Расстановка загружена из ui_export" : "Расстановка загружена не полностью";
+    m_toast_timer = 3.2f;
 }
 
 void GameHUD::load_layout_settings() {
@@ -3025,11 +3104,6 @@ void GameHUD::render_minimap(int sw, int) {
     draw_text(m_font_11, truncate_utf8_px(m_font_11, zinfo.name, plaque_text_r.getWidth()),
               plaque_text_r, color_f(0.99f, 0.88f, 0.46f), true, true, true, &plaque_text_r);
     m_blocking_rects.push_back(plaque);
-    if (m_autosave_timer > 0.0f) {
-        draw_text(m_font_11, "Автосохранение",
-                  make_rect((sw - 150) / 2, 8, 150, 20),
-                  color_f(0.66f, 0.70f, 0.76f, 0.72f), true, true);
-    }
 
     // Enlarged circular radar (+21%) centered in minimap column with decorative dark bezel
     const int radar_sz = 160;
@@ -6506,6 +6580,10 @@ void GameHUD::render_modal_settings(int sw, int sh) {
                     [this]() { m_modal = HudModal::None; m_edit_inventory = false; m_selected_block.clear(); m_layout_edit = true; }, m_font_11);
         make_button(make_rect(list_x + 110, list_y + visible_rows * row_h + 38, 110, 26), "Ред. инвентаря", color_f(0.96f, 0.72f, 0.22f),
                     [this]() { m_modal = HudModal::Inventory; m_edit_inventory = true; m_selected_block.clear(); m_layout_edit = true; }, m_font_11);
+        make_button(make_rect(list_x, list_y + visible_rows * row_h + 70, 106, 26), "Экспорт вида", color_f(0.24f, 0.80f, 0.50f),
+                    [this]() { export_ui_setup(); }, m_font_11);
+        make_button(make_rect(list_x + 110, list_y + visible_rows * row_h + 70, 110, 26), "Импорт вида", color_f(0.22f, 0.74f, 0.97f),
+                    [this]() { import_ui_setup(); }, m_font_11);
         const ThemeEntry& selected = entries[static_cast<size_t>(m_theme_selected_index)];
         const int control_x = list_x + list_w + 14, control_w = body.LowerRightCorner.X - control_x - 10, by = body.UpperLeftCorner.Y;
         draw_text(m_font_14, selected.label, make_rect(control_x, by + 6, control_w, 24), color_f(0.96f, 0.86f, 0.48f));
@@ -6932,7 +7010,9 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
         if (kc < irr::KEY_KEY_CODES_COUNT) {
             m_key_down[kc] = down;
         }
-        if (down && !was_down) {
+        m_shift_down = event.KeyInput.Shift;
+        // In the layout editor a held arrow keeps moving the element.
+        if (down && (!was_down || m_layout_edit)) {
             return handle_key_press(kc);
         }
         return false;
@@ -7397,6 +7477,11 @@ bool GameHUD::handle_key_press(irr::EKEY_CODE kc) {
             m_layout_edit = false;
             save_layout_settings();
         }
+        const int step = m_shift_down ? 10 : 1;
+        if (kc == irr::KEY_LEFT) nudge_selected(-step, 0);
+        else if (kc == irr::KEY_RIGHT) nudge_selected(step, 0);
+        else if (kc == irr::KEY_UP) nudge_selected(0, -step);
+        else if (kc == irr::KEY_DOWN) nudge_selected(0, step);
         return true;
     }
     if (!m_rebinding_action.empty()) {
