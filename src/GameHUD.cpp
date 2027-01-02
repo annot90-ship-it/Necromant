@@ -2149,19 +2149,23 @@ void GameHUD::render() {
 
     render_world_nameplates(sw, sh);
     render_player_and_target_frames(sw, sh); // starts the player, target and army blocks
-    begin_block("minimap"); render_minimap(sw, sh);
+    render_minimap(sw, sh); // zone, minimap, mapbuttons and perf blocks
     end_block();
     // A fixed frame: rotating and temporary content must not move or stretch the minimap.
-    m_block_bounds["minimap"] = irr::core::recti(sw - 238, 10, sw - 12, 259);
+    m_block_bounds["minimap"] = irr::core::recti(sw - 211, 34, sw - 39, 209);
     if (m_autosave_timer > 0.0f) {
         draw_text(m_font_11, "Автосохранение", make_rect((sw - 150) / 2, 8, 150, 20),
                   color_f(0.66f, 0.70f, 0.76f, 0.72f), true, true);
     }
     begin_block("quests");  render_quest_tracker(sw, sh);
     begin_block("buffs");   render_buff_bar(sw);
+    end_block();
+    // Four places for effects: the frame does not depend on how many are active.
+    m_block_bounds["buffs"] = irr::core::recti(sw - 402, 10, sw - 248, 60);
     begin_block("chat");    render_chat_log(sw, sh);
     begin_block("hotbar");  render_action_bar(sw, sh);
-    begin_block("menu");    render_micro_menu(sw, sh);
+    begin_block("commands"); render_minion_command_panel(sw, sh);
+    render_micro_menu(sw, sh); // gold and menu blocks
     end_block();
     if (m_layout_edit && !m_edit_inventory) {
         render_layout_editor(sw, sh);
@@ -2289,7 +2293,9 @@ void GameHUD::render_layout_editor(int sw, int sh) {
     m_blocking_rects.clear();
     static const std::pair<const char*, const char*> names[] = {
         {"player", "Игрок"}, {"target", "Цель"}, {"army", "Армия"}, {"minimap", "Мини-карта"},
-        {"quests", "Задания"}, {"buffs", "Эффекты"}, {"chat", "Чат"}, {"hotbar", "Умения"}, {"menu", "Меню"}};
+        {"quests", "Задания"}, {"buffs", "Эффекты"}, {"chat", "Чат"}, {"hotbar", "Умения"}, {"menu", "Меню"},
+        {"zone", "Название зоны"}, {"mapbuttons", "Кнопки карты"}, {"perf", "Счётчик FPS"},
+        {"commands", "Миньоны"}, {"gold", "Золото"}};
     const auto label_of = [](const std::string& id) {
         for (const auto& n : names) if (id == n.first) return std::string(n.second);
         if (id == "inv.window") return std::string("Всё окно");
@@ -3102,7 +3108,12 @@ void GameHUD::render_player_and_target_frames(int, int sh) {
 
 void GameHUD::render_buff_bar(int sw) {
     if (!m_world) return;
-    const std::vector<ActiveBuffDisplay> buffs = m_world->get_active_buffs();
+    std::vector<ActiveBuffDisplay> buffs = m_world->get_active_buffs();
+    if (buffs.empty() && m_layout_edit && !m_edit_inventory) {
+        // Samples, so the effect timers can be placed without drinking anything.
+        buffs = {{"scroll_power", "Тёмная мощь", "", 45.0f, 60.0f, color_f(0.75f, 0.42f, 0.98f)},
+                 {"bone_shield", "Костяной щит", "", 6.0f, 6.5f, color_f(0.32f, 0.84f, 0.98f)}};
+    }
     if (buffs.empty()) return;
 
     const int panel_w = 226;
@@ -3119,7 +3130,8 @@ void GameHUD::render_buff_bar(int sw) {
         draw_panel(icon_r, color_f(0.05f, 0.07f, 0.12f, 0.94f), b.accent, 2);
         m_blocking_rects.push_back(icon_r);
 
-        irr::video::ITexture* tex = (b.id == "bone_shield" || b.id == "blood_frenzy")
+        irr::video::ITexture* tex = m_theme_files.count("buff_" + b.id) ? get_skin_texture("buff_" + b.id) : nullptr;
+        if (!tex) tex = (b.id == "bone_shield" || b.id == "blood_frenzy")
             ? get_ability_icon(b.id, b.accent)
             : get_item_icon(b.id, b.accent);
         draw_icon(tex, make_rect(bx + 3, by + 3, slot_sz - 6, slot_sz - 6));
@@ -3158,6 +3170,7 @@ void GameHUD::render_minimap(int sw, int) {
     const ZoneRadiusInfo zinfo = WorldData::get_zone_info_by_radius(r);
 
     // Unified gothic bezel plaque for Zone title with crisp clipping
+    begin_block("zone");
     const irr::core::recti plaque(x0, 10, sw - 12, 34);
     draw_panel(plaque, color_f(0.055f, 0.075f, 0.125f, 0.95f), color_f(0.82f, 0.65f, 0.28f), 2);
     draw_panel(make_rect(plaque.UpperLeftCorner.X + 2, plaque.UpperLeftCorner.Y + 2, plaque.getWidth() - 4, 2),
@@ -3168,6 +3181,7 @@ void GameHUD::render_minimap(int sw, int) {
               plaque_text_r, color_f(0.99f, 0.88f, 0.46f), true, true, true, &plaque_text_r);
     m_blocking_rects.push_back(plaque);
 
+    begin_block("minimap");
     // Enlarged circular radar (+21%) centered in minimap column with decorative dark bezel
     const int radar_sz = 160;
     const int radar_x = x0 + (panel_w - radar_sz) / 2;
@@ -3223,6 +3237,7 @@ void GameHUD::render_minimap(int sw, int) {
 
     // Zoom + Map + Settings row scaled for 226px width
     const int zy = radar_y + radar_sz + 14;
+    begin_block("mapbuttons");
     make_button(make_rect(x0 + 4, zy, 28, 22), "+", color_f(0.84f, 0.66f, 0.26f), [this]() {
         m_minimap_zoom = clampf(m_minimap_zoom + 0.5f, 0.8f, 4.5f);
     });
@@ -3238,6 +3253,7 @@ void GameHUD::render_minimap(int sw, int) {
     m_blocking_rects.push_back(make_rect(x0, zy, panel_w, 24));
 
     // Compact telemetry readout
+    begin_block("perf");
     const irr::core::recti perf_box(x0, zy + 26, sw - 12, zy + 45);
     draw_panel(perf_box, color_f(0.045f, 0.065f, 0.105f, 0.86f), color_f(0.40f, 0.48f, 0.60f, 0.75f), 1);
     char pbuf[96];
@@ -3347,6 +3363,8 @@ void GameHUD::render_quest_tracker(int sw, int sh) {
         }
         if (!progress.empty()) entries.push_back({static_cast<int>(qi), def->title, progress});
     }
+    if (entries.empty() && m_layout_edit && !m_edit_inventory)
+        entries.push_back({0, "Пример задания", "Скелеты — 0/5"});
     if (entries.empty()) return;
     const int panel_w = 246, x = std::max(8, sw - panel_w - 12), y = 266, row_h = 36;
     const int max_visible = std::max(1, (sh - y - 12) / row_h);
@@ -3930,8 +3948,6 @@ void GameHUD::render_action_bar(int sw, int sh) {
     if (!draw_hud_skin("hud_hotbar", bar_panel)) draw_panel(bar_panel, color_f(0.055f, 0.068f, 0.105f, 0.96f), color_f(0.68f, 0.56f, 0.30f), 2);
     m_blocking_rects.push_back(bar_panel);
 
-    render_minion_command_panel(sw, sh);
-
     const auto& defs = action_defs();
 
     for (int i = 0; i < ACTION_BAR_SLOTS; ++i) {
@@ -4042,6 +4058,7 @@ void GameHUD::render_action_bar(int sw, int sh) {
 void GameHUD::render_micro_menu(int sw, int sh) {
     char gbuf[48];
     snprintf(gbuf, sizeof(gbuf), "%d зол.", m_world->get_gold());
+    begin_block("gold");
     const irr::core::recti gpill(sw - 122, sh - 73, sw - 14, sh - 54);
     if (!draw_hud_skin("hud_gold", gpill)) draw_panel(gpill, color_f(0.05f, 0.06f, 0.09f, 0.92f), color_f(0.76f, 0.60f, 0.24f), 1);
     draw_text(m_font_11, gbuf, gpill, color_f(0.99f, 0.86f, 0.34f), true, true);
@@ -4050,6 +4067,7 @@ void GameHUD::render_micro_menu(int sw, int sh) {
     const int bar_w = bw * 9 + gap * 8 + 8;
     const int x0 = sw - 12 - bar_w;
     const int y0 = sh - 52;
+    begin_block("menu");
     const irr::core::recti mp(x0, y0, sw - 12, sh - 10);
     if (!draw_hud_skin("hud_menu", mp)) draw_panel(mp, color_f(0.055f, 0.065f, 0.095f, 0.95f), color_f(0.56f, 0.46f, 0.28f), 2);
     m_blocking_rects.push_back(mp);
@@ -6573,6 +6591,8 @@ void GameHUD::render_modal_settings(int sw, int sh) {
             {"hud_army_title", "Фон: заголовок армии"}, {"hud_commands", "Фон: команды армии"},
             {"hud_hotbar", "Фон: панель умений"}, {"hud_chat", "Фон: чат"},
             {"hud_menu", "Фон: панель меню"}, {"hud_gold", "Фон: золото"},
+            {"buff_scroll_power", "Эффект — Тёмная мощь"}, {"buff_scroll_armor", "Эффект — Костяная броня"},
+            {"buff_bone_shield", "Эффект — Костяной щит"}, {"buff_blood_frenzy", "Эффект — Неистовство"},
             {"world_map", "Основная карта мира"}, {"bezel", "Рамка мини-карты"},
             {"slot", "Ячейки"},
             {"banner", "Ленты заголовков"}, {"corner", "Угловые элементы"},
@@ -7337,7 +7357,7 @@ bool GameHUD::handle_mouse_press(int x, int y, bool is_rmb) {
             const int sh = static_cast<int>(ssz.Height);
             for (int i = 0; i < 5; ++i) {
                 const irr::core::recti cell = get_minion_command_rect(i, sw, sh);
-                if (pt_in_rect(block_point("hotbar", x, y).X, block_point("hotbar", x, y).Y, cell)) {
+                if (pt_in_rect(block_point("commands", x, y).X, block_point("commands", x, y).Y, cell)) {
                     m_drag_minion_command_slot = i;
                     m_minion_command_drag_start_x = x;
                     m_minion_command_drag_start_y = y;
@@ -7460,7 +7480,7 @@ bool GameHUD::handle_mouse_release(int x, int y, bool is_rmb) {
             const int sh = static_cast<int>(ssz.Height);
             for (int i = 0; i < 5; ++i) {
                 const irr::core::recti cell = get_minion_command_rect(i, sw, sh);
-                if (pt_in_rect(block_point("hotbar", x, y).X, block_point("hotbar", x, y).Y, cell)) {
+                if (pt_in_rect(block_point("commands", x, y).X, block_point("commands", x, y).Y, cell)) {
                     hit_slot = i;
                     break;
                 }
