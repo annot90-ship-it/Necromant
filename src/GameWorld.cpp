@@ -297,6 +297,15 @@ GameWorld::~GameWorld() {
     m_fishing_line_buf = nullptr;
 }
 
+// Тембр голоса по виду монстра.
+static EnemyVoice enemy_voice_of(const std::string& id) {
+    if (id == "bunny" || id == "birb") return EnemyVoice::Small;
+    if (id == "frog" || id == "fish") return EnemyVoice::Wet;
+    if (id == "yeti" || id == "dino" || id == "mushroom_king") return EnemyVoice::Beast;
+    if (id == "demon" || id == "blue_demon" || id == "orc_skull" || id == "alien") return EnemyVoice::Demon;
+    return EnemyVoice::Grunt;
+}
+
 int64_t GameWorld::cell_key(float x, float z, float cell_size) {
     const int32_t cx = static_cast<int32_t>(std::floor(x / cell_size));
     const int32_t cz = static_cast<int32_t>(std::floor(z / cell_size));
@@ -2757,7 +2766,7 @@ void GameWorld::update(float delta, const KeyBindings& keys, const bool* key_dow
                             if (!(e.is_boss && m_audio->play_custom_sound(boss_key)) &&
                                 !m_audio->play_custom_sound(base_key) &&
                                 !m_audio->play_custom_sound(e.is_ranged ? "mob.all.ranged" : "mob.all.melee")) {
-                                m_audio->play_enemy_hit();
+                                m_audio->play_enemy_attack(enemy_voice_of(e.variant_id), e.is_boss || e.is_miniboss);
                             }
                         }
                         const float eff_dmg = e.damage * std::max(0.30f, 1.0f - e.curse_weaken);
@@ -5744,11 +5753,11 @@ void GameWorld::damage_enemy(int enemy_idx, float amount, int source_kind, bool 
                 m_selected_target_kind = TargetKind::None;
             }
         }
-        if (m_audio) m_audio->play_enemy_death(e.is_boss || e.is_miniboss);
+        if (m_audio) m_audio->play_enemy_death(enemy_voice_of(e.variant_id), e.is_boss || e.is_miniboss);
         play_enemy_clip(e, "death", 1.0f, true);
         on_enemy_killed(e);
     } else {
-        if (m_audio) m_audio->play_enemy_hit();
+        if (m_audio) m_audio->play_enemy_hit(enemy_voice_of(e.variant_id), e.is_boss || e.is_miniboss);
         play_enemy_clip(e, "hit", 1.15f, true);
     }
 }

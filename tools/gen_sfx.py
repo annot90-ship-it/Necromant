@@ -533,6 +533,219 @@ def mount_call():
     return out
 
 
+def whoosh(dur, lo, hi):
+    t = np.arange(int(dur * SR)) / SR
+    return filt(rng.normal(0, 1, len(t)), lo, hi) * np.sin(np.pi * t / t[-1]) ** 2
+
+
+def rattle(dur, n, f=900):
+    """Стук костей: россыпь коротких деревянных щелчков."""
+    out = buf(dur + 0.05)
+    for _ in range(n):
+        g = rng.uniform(f * 0.7, f * 1.9)
+        t = np.arange(int(0.035 * SR)) / SR
+        x = (np.sin(2 * np.pi * g * t) + filt(rng.normal(0, 1, len(t)), g * 0.8, g * 2.2)) * np.exp(-t * 150)
+        put(out, rng.uniform(0, dur), x, rng.uniform(0.3, 1.0))
+    return out
+
+
+def vocal(dur, f0, f1, formants, rough=0.08, breath=0.25):
+    """Голос существа: неровные импульсы связок через резонансы глотки."""
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    f = np.linspace(f0, f1, n) * (1 + rough * filt(rng.normal(0, 1, n), None, 40) * 5)
+    saw = 2 * ((np.cumsum(f) / SR) % 1) - 1
+    x = saw + breath * rng.normal(0, 1, n)
+    y = sum(filt(x, fc * 0.8, fc * 1.2) * g for fc, g in formants)
+    y = np.tanh(2.5 * y / np.abs(y).max())
+    return y * np.minimum(1, t / (dur * 0.15)) * np.clip((dur - t) / (dur * 0.4), 0, 1)
+
+
+def voice_small():
+    return vocal(0.22, 520, 380, ((900, 1), (2400, 0.5)), 0.05, 0.15)
+
+
+def voice_wet():
+    out = buf(0.35)
+    put(out, 0, vocal(0.28, 150, 95, ((500, 1), (1300, 0.4)), 0.2, 0.3))
+    for _ in range(8):
+        put(out, rng.uniform(0, 0.22), bubble(rng.uniform(250, 900), 0.05), 0.25)
+    return out
+
+
+def voice_grunt():
+    return vocal(0.34, 135, 85, ((550, 1), (1000, 0.6), (2300, 0.2)), 0.12, 0.3)
+
+
+def voice_beast():
+    return vocal(0.65, 95, 62, ((350, 1), (750, 0.7), (1700, 0.2)), 0.22, 0.5)
+
+
+def voice_demon():
+    out = buf(0.7)
+    put(out, 0, vocal(0.6, 105, 70, ((450, 1), (850, 0.6), (2600, 0.25)), 0.18, 0.4))
+    put(out, 0, vocal(0.6, 71, 49, ((300, 1), (650, 0.5)), 0.2, 0.3), 0.7)
+    return out
+
+
+def body_fall():
+    out = buf(0.55)
+    put(out, 0, boom(85, 0.22, 0.8), 1.0)
+    put(out, 0.13, boom(70, 0.16, 0.6), 0.45)
+    put(out, 0.02, noise(0.35, 300, 1800, 0.03, 5), 0.2)
+    return out
+
+
+def boss_death():
+    out = buf(3.0)
+    put(out, 0, vocal(1.9, 110, 38, ((320, 1), (700, 0.7), (1600, 0.2)), 0.2, 0.5), 0.8)
+    put(out, 1.3, boom(48, 0.9, 0.9), 1.0)
+    put(out, 1.35, noise(1.4, 100, 900, 0.02, 5), 0.4)
+    put(out, 1.5, voices((146.8, 220.0, 293.7), 1.4, 0.4), 0.2)
+    return out
+
+
+def staff_hit():
+    out = buf(0.35)
+    put(out, 0, whoosh(0.1, 500, 2500), 0.5)
+    put(out, 0.07, boom(140, 0.16, 0.7), 1.0)
+    put(out, 0.07, rattle(0.01, 2, 500), 0.4)
+    return out
+
+
+def bolt_shot():
+    out = buf(0.35)
+    t = np.arange(int(0.16 * SR)) / SR
+    put(out, 0, np.sin(2 * np.pi * 180 * t * (1 - 0.6 * t)) * np.exp(-t * 35), 0.8)
+    put(out, 0, noise(0.04, 1200, 4000, 0.001, 6), 0.5)
+    put(out, 0.03, whoosh(0.2, 1500, 5000), 0.35)
+    return out
+
+
+def minion_hit():
+    out = buf(0.3)
+    put(out, 0, rattle(0.03, 4), 0.7)
+    put(out, 0, boom(190, 0.09, 0.9), 0.7)
+    put(out, 0, coin(1500, 0.18), 0.12)
+    return out
+
+
+def minion_magic():
+    out = buf(0.5)
+    put(out, 0, whoosh(0.35, 900, 4500), 0.6)
+    for i, f in enumerate((1318.5, 1760.0)):
+        put(out, 0.03 + i * 0.05, chime(f, 0.35), 0.15)
+    return out
+
+
+def enemy_hit():
+    out = buf(0.22)
+    put(out, 0, boom(115, 0.13, 1.0), 1.0)
+    put(out, 0, noise(0.07, 700, 2600, 0.002, 6), 0.4)
+    return out
+
+
+def swing():
+    return whoosh(0.22, 250, 1800)
+
+
+def crit():
+    out = buf(0.8)
+    put(out, 0, boom(70, 0.3, 0.4), 0.9)
+    put(out, 0, noise(0.12, 2000, 7000, 0.001, 6), 0.4)
+    put(out, 0.01, coin(880, 0.6), 0.25)
+    put(out, 0.01, chime(1760.0, 0.7), 0.12)
+    return out
+
+
+def skull_cast():
+    out = buf(0.7)
+    put(out, 0, whoosh(0.4, 300, 2600), 0.8)
+    put(out, 0.02, voices((293.7, 440.0), 0.55, 0.08), 0.2)
+    put(out, 0.05, chime(1174.7, 0.5), 0.12)
+    return out
+
+
+def skull_impact():
+    out = buf(0.7)
+    put(out, 0, boom(100, 0.25, 0.8), 1.0)
+    put(out, 0, rattle(0.08, 9, 700), 0.4)
+    for _ in range(18):
+        put(out, rng.beta(1.2, 4) * 0.4, coin(rng.uniform(1800, 4200), 0.15), rng.uniform(0.03, 0.12))
+    return out
+
+
+def bone_blast():
+    out = buf(1.2)
+    put(out, 0, boom(55, 0.6, 0.8), 1.0)
+    put(out, 0, noise(0.7, 200, 2500, 0.004, 5), 0.6)
+    put(out, 0.02, rattle(0.5, 45, 800), 0.5)
+    return out
+
+
+def curse():
+    out = buf(1.4)
+    put(out, 0, voices((138.6, 196.0, 207.7), 1.35, 0.2), 0.5)
+    put(out, 0, whoosh(1.1, 150, 900), 0.6)
+    for _ in range(10):
+        put(out, rng.uniform(0.1, 0.9), whoosh(0.16, 2500, 5500), 0.08)
+    return out
+
+
+def corpse_boom():
+    out = buf(1.4)
+    put(out, 0, boom(48, 0.7, 1.0), 1.0)
+    put(out, 0, noise(0.9, 120, 1600, 0.004, 5), 0.8)
+    for _ in range(30):
+        put(out, rng.beta(1.3, 3) * 0.6, bubble(rng.uniform(120, 600), rng.uniform(0.04, 0.1)), rng.uniform(0.08, 0.3))
+    put(out, 0.08, rattle(0.4, 16), 0.3)
+    return out
+
+
+def death_grip():
+    out = buf(1.0)
+    for i in range(12):
+        put(out, i * 0.028, coin(rng.uniform(700, 1300), 0.14), 0.25)
+    put(out, 0.05, whoosh(0.6, 150, 1200), 0.9)
+    put(out, 0.5, boom(75, 0.35, 0.7), 0.9)
+    return out
+
+
+def blood_frenzy():
+    out = buf(1.5)
+    for at in (0.0, 0.24, 0.6, 0.84):
+        put(out, at, boom(62, 0.22, 0.3), 1.0)
+    put(out, 0, voices((110.0, 164.8, 220.0), 1.45, 0.35), 0.45)
+    return out
+
+
+def dark_heal():
+    out = buf(1.4)
+    put(out, 0, voices((220.0, 277.2, 329.6, 440.0), 1.3, 0.3), 0.3)
+    for i, f in enumerate((659.3, 880.0, 1108.7, 1318.5)):
+        put(out, 0.1 + i * 0.12, chime(f, 0.8), 0.18)
+    put(out, 0, whoosh(0.8, 1200, 5000), 0.15)
+    return out
+
+
+def bone_shield():
+    out = buf(0.9)
+    put(out, 0, whoosh(0.35, 300, 1600), 0.5)
+    put(out, 0.05, rattle(0.28, 22, 650), 0.5)
+    put(out, 0.34, boom(130, 0.22, 0.5), 0.9)
+    put(out, 0.34, coin(520, 0.5), 0.2)
+    return out
+
+
+def summon():
+    out = buf(1.2)
+    put(out, 0, whoosh(0.8, 120, 900), 0.8)
+    put(out, 0.25, rattle(0.55, 28, 700), 0.45)
+    put(out, 0.1, voices((146.8, 174.6), 0.9, 0.3), 0.2)
+    put(out, 0.8, boom(80, 0.3, 0.6), 0.7)
+    return out
+
+
 for name, fn, peak in (('fish_cast', cast, 0.5), ('fish_plop', plop, 0.6), ('fish_bite', bite, 0.85), ('fish_pull', pull, 0.8),
                        ('fish_catch', catch, 0.45), ('fish_lost', lost, 0.6), ('raft_loop', raft, 0.6),
                        ('step_grass', step_grass, 0.35), ('step_stone', step_stone, 0.35), ('swim', swim, 0.4),
@@ -545,7 +758,8 @@ for name, fn, peak in (('fish_cast', cast, 0.5), ('fish_plop', plop, 0.6), ('fis
                        ('drink', drink, 0.6), ('scroll', scroll, 0.5), ('discard', discard, 0.5), ('anvil', anvil, 0.55),
                        ('level_up', level_up, 0.7), ('talent', talent, 0.45), ('quest_accept', quest_accept, 0.5),
                        ('quest_ready', quest_ready, 0.45), ('quest_done', quest_done, 0.6), ('hurt', hurt, 0.5),
-                       ('death', death, 0.75), ('amb_heartbeat', heartbeat, 0.6), ('mount_call', mount_call, 0.55)):
+                       ('death', death, 0.75), ('amb_heartbeat', heartbeat, 0.6), ('mount_call', mount_call, 0.55),
+                       ('staff_hit', staff_hit, 0.5), ('bolt_shot', bolt_shot, 0.35), ('minion_hit', minion_hit, 0.25), ('minion_magic', minion_magic, 0.25), ('enemy_hit', enemy_hit, 0.35), ('swing', swing, 0.2), ('crit', crit, 0.5), ('skull_cast', skull_cast, 0.45), ('skull_impact', skull_impact, 0.55), ('bone_blast', bone_blast, 0.7), ('curse', curse, 0.5), ('corpse_boom', corpse_boom, 0.7), ('death_grip', death_grip, 0.55), ('blood_frenzy', blood_frenzy, 0.65), ('dark_heal', dark_heal, 0.5), ('bone_shield', bone_shield, 0.55), ('summon', summon, 0.5), ('voice_small', voice_small, 0.3), ('voice_wet', voice_wet, 0.35), ('voice_grunt', voice_grunt, 0.4), ('voice_beast', voice_beast, 0.5), ('voice_demon', voice_demon, 0.5), ('body_fall', body_fall, 0.4), ('boss_death', boss_death, 0.8)):
     x = fn()
     x *= peak / np.abs(x).max()
     with wave.open(f'{sys.argv[1]}/{name}.wav', 'wb') as w:

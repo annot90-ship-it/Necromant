@@ -103,7 +103,8 @@ void AudioSystem::init() {
         "step_grass", "step_stone", "swim", "hoof", "gallop", "paw", "wing", "bone_wings", "jump", "land", "lion_roar",
         "amb_wind", "amb_shore", "amb_birds", "amb_drone", "amb_sanctuary", "amb_portal", "amb_heartbeat", "portal_out",
         "ui_click", "ui_open", "ui_close", "coins", "loot", "equip", "unequip", "drink", "scroll", "discard", "anvil",
-        "level_up", "talent", "quest_accept", "quest_ready", "quest_done", "hurt", "death", "mount_call"};
+        "level_up", "talent", "quest_accept", "quest_ready", "quest_done", "hurt", "death", "mount_call",
+        "staff_hit", "bolt_shot", "minion_hit", "minion_magic", "enemy_hit", "swing", "crit", "skull_cast", "skull_impact", "bone_blast", "curse", "corpse_boom", "death_grip", "blood_frenzy", "dark_heal", "bone_shield", "summon", "voice_small", "voice_wet", "voice_grunt", "voice_beast", "voice_demon", "body_fall", "boss_death"};
     for (int i = 0; i < SampleCount; ++i) {
         std::ifstream wav("assets/audio/sfx/" + std::string(sample_names[i]) + ".wav", std::ios::binary);
         char header[44] = {};
@@ -364,388 +365,79 @@ void AudioSystem::play_cast() {
 
 void AudioSystem::play_skull_cast() {
     if (play_custom_sound("necromancer.skull_cast")) return;
-    SfxVoice air;
-    air.f0 = 420.0f;
-    air.f1 = 960.0f;
-    air.dur = 0.17f;
-    air.amp = 0.16f;
-    air.wave = SfxWave::Sine;
-    air.harm2 = 0.25f;
-    air.noise_mix = 0.42f;
-    air.lp_alpha = 0.46f;
-    air.pitch_curve = 1.6f;
-    air.pan = -0.15f;
-    push_voice(air);
-
-    SfxVoice frost;
-    frost.f0 = 880.0f;
-    frost.f1 = 620.0f;
-    frost.dur = 0.15f;
-    frost.delay = 0.03f;
-    frost.amp = 0.12f;
-    frost.wave = SfxWave::Triangle;
-    frost.harm2 = 0.30f;
-    frost.env_decay = 1.8f;
-    frost.pan = 0.18f;
-    push_voice(frost);
+    play_sample(SkullCast, 1.0f, vary());
 }
 
 void AudioSystem::play_skull_impact(bool is_crit) {
     if (play_custom_sound("necromancer.skull_impact")) return;
-    SfxVoice thud;
-    thud.f0 = is_crit ? 190.0f : 165.0f;
-    thud.f1 = 48.0f;
-    thud.dur = is_crit ? 0.20f : 0.16f;
-    thud.amp = is_crit ? 0.28f : 0.22f;
-    thud.wave = SfxWave::Sine;
-    thud.pitch_curve = 0.32f;
-    thud.env_decay = 1.7f;
-    thud.noise_mix = 0.38f;
-    thud.lp_alpha = 0.28f;
-    push_voice(thud);
-
-    SfxVoice shatter;
-    shatter.f0 = is_crit ? 1120.0f : 780.0f;
-    shatter.f1 = 360.0f;
-    shatter.dur = is_crit ? 0.22f : 0.14f;
-    shatter.amp = is_crit ? 0.18f : 0.13f;
-    shatter.wave = SfxWave::Triangle;
-    shatter.harm2 = 0.40f;
-    shatter.noise_mix = 0.45f;
-    shatter.lp_alpha = 0.62f;
-    shatter.env_decay = 2.0f;
-    shatter.pan = 0.12f;
-    push_voice(shatter);
-
-    if (is_crit) {
-        SfxVoice ring;
-        ring.f0 = 1320.0f;
-        ring.f1 = 1760.0f;
-        ring.dur = 0.20f;
-        ring.delay = 0.025f;
-        ring.amp = 0.14f;
-        ring.wave = SfxWave::Sine;
-        ring.env_decay = 2.1f;
-        ring.pan = -0.18f;
-        push_voice(ring);
-    }
+    play_sample(SkullImpact, 1.0f, vary());
+    if (is_crit) play_sample(Crit);
 }
 
 void AudioSystem::play_bone_blast() {
     if (play_custom_sound("necromancer.bone_blast")) return;
-    SfxVoice boom;
-    boom.f0 = 165.0f;
-    boom.f1 = 38.0f;
-    boom.dur = 0.36f;
-    boom.amp = 0.34f;
-    boom.wave = SfxWave::Sine;
-    boom.harm2 = 0.25f;
-    boom.pitch_curve = 0.28f;
-    boom.env_decay = 1.35f;
-    boom.noise_mix = 0.55f;
-    boom.lp_alpha = 0.22f;
-    push_voice(boom);
-
-    SfxVoice crack;
-    crack.f0 = 640.0f;
-    crack.f1 = 190.0f;
-    crack.dur = 0.24f;
-    crack.delay = 0.02f;
-    crack.amp = 0.20f;
-    crack.wave = SfxWave::SoftSquare;
-    crack.noise_mix = 0.50f;
-    crack.lp_alpha = 0.48f;
-    crack.env_decay = 1.9f;
-    crack.pan = -0.20f;
-    push_voice(crack);
-
-    SfxVoice bone_rattle;
-    bone_rattle.f0 = 960.0f;
-    bone_rattle.f1 = 440.0f;
-    bone_rattle.dur = 0.16f;
-    bone_rattle.delay = 0.06f;
-    bone_rattle.amp = 0.13f;
-    bone_rattle.wave = SfxWave::Triangle;
-    bone_rattle.harm2 = 0.35f;
-    bone_rattle.pan = 0.22f;
-    push_voice(bone_rattle);
+    play_sample(BoneBlast, 1.0f, vary());
 }
 
 void AudioSystem::play_curse_cast() {
-    SfxVoice drone_a;
-    drone_a.f0 = 233.0f;
-    drone_a.f1 = 155.0f;
-    drone_a.dur = 0.38f;
-    drone_a.amp = 0.18f;
-    drone_a.wave = SfxWave::Saw;
-    drone_a.lp_alpha = 0.20f;
-    drone_a.noise_mix = 0.30f;
-    drone_a.env_decay = 1.3f;
-    drone_a.pan = -0.25f;
-    push_voice(drone_a);
-
-    SfxVoice drone_b;
-    drone_b.f0 = 330.0f; // eerie tritone above ~233
-    drone_b.f1 = 220.0f;
-    drone_b.dur = 0.36f;
-    drone_b.delay = 0.04f;
-    drone_b.amp = 0.15f;
-    drone_b.wave = SfxWave::Triangle;
-    drone_b.harm2 = 0.30f;
-    drone_b.lp_alpha = 0.28f;
-    drone_b.pan = 0.25f;
-    push_voice(drone_b);
+    play_sample(Curse, 1.0f, vary());
 }
 
 void AudioSystem::play_corpse_explosion() {
-    SfxVoice blast;
-    blast.f0 = 140.0f;
-    blast.f1 = 34.0f;
-    blast.dur = 0.44f;
-    blast.amp = 0.36f;
-    blast.wave = SfxWave::SoftSquare;
-    blast.pitch_curve = 0.25f;
-    blast.env_decay = 1.25f;
-    blast.noise_mix = 0.65f;
-    blast.lp_alpha = 0.19f;
-    push_voice(blast);
-
-    SfxVoice crunch;
-    crunch.f0 = 480.0f;
-    crunch.f1 = 110.0f;
-    crunch.dur = 0.28f;
-    crunch.delay = 0.03f;
-    crunch.amp = 0.21f;
-    crunch.wave = SfxWave::Saw;
-    crunch.noise_mix = 0.55f;
-    crunch.lp_alpha = 0.42f;
-    crunch.env_decay = 1.8f;
-    push_voice(crunch);
+    play_sample(CorpseBoom, 1.0f, vary());
 }
 
 void AudioSystem::play_death_grip() {
-    SfxVoice chain;
-    chain.f0 = 920.0f;
-    chain.f1 = 420.0f;
-    chain.dur = 0.14f;
-    chain.amp = 0.16f;
-    chain.wave = SfxWave::SoftSquare;
-    chain.harm2 = 0.45f;
-    chain.noise_mix = 0.35f;
-    chain.lp_alpha = 0.65f;
-    chain.pan = -0.2f;
-    push_voice(chain);
-
-    SfxVoice yank;
-    yank.f0 = 280.0f;
-    yank.f1 = 95.0f;
-    yank.dur = 0.26f;
-    yank.delay = 0.05f;
-    yank.amp = 0.24f;
-    yank.wave = SfxWave::Saw;
-    yank.lp_alpha = 0.26f;
-    yank.pitch_curve = 0.4f;
-    yank.noise_mix = 0.40f;
-    yank.pan = 0.2f;
-    push_voice(yank);
+    play_sample(DeathGrip, 1.0f, vary());
 }
 
 void AudioSystem::play_blood_frenzy() {
-    SfxVoice horn1;
-    horn1.f0 = 146.8f;
-    horn1.f1 = 220.0f;
-    horn1.dur = 0.42f;
-    horn1.amp = 0.22f;
-    horn1.wave = SfxWave::Saw;
-    horn1.harm2 = 0.35f;
-    horn1.lp_alpha = 0.26f;
-    horn1.pitch_curve = 0.6f;
-    horn1.pan = -0.2f;
-    push_voice(horn1);
-
-    SfxVoice horn2;
-    horn2.f0 = 220.0f;
-    horn2.f1 = 293.6f;
-    horn2.dur = 0.36f;
-    horn2.delay = 0.06f;
-    horn2.amp = 0.18f;
-    horn2.wave = SfxWave::Saw;
-    horn2.lp_alpha = 0.30f;
-    horn2.pan = 0.2f;
-    push_voice(horn2);
+    play_sample(BloodFrenzy, 1.0f, vary());
 }
 
 void AudioSystem::play_dark_heal() {
-    static constexpr float notes[3] = {392.0f, 493.88f, 587.33f};
-    for (int i = 0; i < 3; ++i) {
-        SfxVoice v;
-        v.f0 = notes[i];
-        v.f1 = notes[i] * 1.04f;
-        v.dur = 0.24f;
-        v.delay = static_cast<float>(i) * 0.055f;
-        v.amp = 0.15f;
-        v.wave = SfxWave::Sine;
-        v.harm2 = 0.20f;
-        v.env_decay = 1.6f;
-        v.pan = (i == 0) ? -0.22f : ((i == 2) ? 0.22f : 0.0f);
-        push_voice(v);
-    }
+    play_sample(DarkHeal, 1.0f, vary());
 }
 
 void AudioSystem::play_bone_shield() {
-    SfxVoice plate;
-    plate.f0 = 240.0f;
-    plate.f1 = 380.0f;
-    plate.dur = 0.22f;
-    plate.amp = 0.20f;
-    plate.wave = SfxWave::Triangle;
-    plate.harm2 = 0.45f;
-    plate.noise_mix = 0.25f;
-    plate.lp_alpha = 0.45f;
-    push_voice(plate);
-
-    SfxVoice lock;
-    lock.f0 = 620.0f;
-    lock.f1 = 440.0f;
-    lock.dur = 0.18f;
-    lock.delay = 0.05f;
-    lock.amp = 0.15f;
-    lock.wave = SfxWave::Sine;
-    lock.harm2 = 0.30f;
-    push_voice(lock);
+    play_sample(BoneShield, 1.0f, vary());
 }
 
 void AudioSystem::play_staff_hit(bool is_crit) {
-    const float jitter = static_cast<float>((m_hit_variation++ % 5) - 2) * 0.06f;
-    SfxVoice swing;
-    swing.f0 = (195.0f + jitter * 120.0f);
-    swing.f1 = 62.0f;
-    swing.dur = is_crit ? 0.18f : 0.14f;
-    swing.amp = is_crit ? 0.28f : 0.22f;
-    swing.wave = SfxWave::Triangle;
-    swing.pitch_curve = 0.30f;
-    swing.env_decay = 1.8f;
-    swing.noise_mix = 0.48f;
-    swing.lp_alpha = is_crit ? 0.42f : 0.32f;
-    swing.pan = (m_hit_variation % 2 == 0) ? -0.14f : 0.14f;
-    push_voice(swing);
-
-    if (is_crit) {
-        SfxVoice crit_ping;
-        crit_ping.f0 = 880.0f;
-        crit_ping.f1 = 1240.0f;
-        crit_ping.dur = 0.16f;
-        crit_ping.amp = 0.15f;
-        crit_ping.wave = SfxWave::Sine;
-        crit_ping.env_decay = 2.1f;
-        push_voice(crit_ping);
-    }
+    play_sample(StaffHit, 1.0f, vary());
+    if (is_crit) play_sample(Crit, 0.8f);
 }
 
 void AudioSystem::play_bolt_shot() {
-    const float jitter = static_cast<float>((m_hit_variation++ % 4) - 1) * 0.05f;
-    SfxVoice twang;
-    twang.f0 = 540.0f * (1.0f + jitter);
-    twang.f1 = 210.0f;
-    twang.dur = 0.10f;
-    twang.amp = 0.14f;
-    twang.wave = SfxWave::Triangle;
-    twang.pitch_curve = 0.45f;
-    twang.noise_mix = 0.30f;
-    twang.lp_alpha = 0.52f;
-    twang.env_decay = 2.2f;
-    push_voice(twang);
+    play_sample(BoltShot, 1.0f, vary());
 }
 
 void AudioSystem::play_minion_hit(bool ranged) {
-    const float jitter = static_cast<float>((m_hit_variation++ % 5) - 2) * 0.07f;
-    SfxVoice v;
-    if (ranged) {
-        v.f0 = 420.0f * (1.0f + jitter);
-        v.f1 = 150.0f;
-        v.dur = 0.09f;
-        v.amp = 0.12f;
-        v.wave = SfxWave::Triangle;
-        v.noise_mix = 0.35f;
-        v.lp_alpha = 0.48f;
-    } else {
-        v.f0 = 175.0f * (1.0f + jitter);
-        v.f1 = 64.0f;
-        v.dur = 0.11f;
-        v.amp = 0.15f;
-        v.wave = SfxWave::Sine;
-        v.pitch_curve = 0.35f;
-        v.noise_mix = 0.45f;
-        v.lp_alpha = 0.30f;
-    }
-    v.env_decay = 2.0f;
-    v.pan = (m_hit_variation % 2 == 0) ? -0.18f : 0.18f;
-    push_voice(v);
+    play_sample(ranged ? MinionMagic : MinionHit, 1.0f, vary());
 }
 
-void AudioSystem::play_enemy_hit() {
-    const float jitter = static_cast<float>((m_hit_variation++ % 3) - 1) * 0.08f;
-    SfxVoice v;
-    v.f0 = 135.0f * (1.0f + jitter);
-    v.f1 = 55.0f;
-    v.dur = 0.10f;
-    v.amp = 0.13f;
-    v.wave = SfxWave::SoftSquare;
-    v.pitch_curve = 0.38f;
-    v.noise_mix = 0.30f;
-    v.lp_alpha = 0.24f;
-    v.env_decay = 2.2f;
-    push_voice(v);
+void AudioSystem::play_enemy_attack(EnemyVoice voice, bool boss) {
+    play_sample(Swing, boss ? 1.4f : 1.0f, boss ? 0.75f : vary());
+    // Обычные мобы подают голос не каждый раз.
+    if (boss || random01() < 0.45f) {
+        play_sample(static_cast<Sample>(VoiceSmall + static_cast<int>(voice)), boss ? 1.25f : 0.8f, boss ? 0.72f : vary());
+    }
 }
 
-void AudioSystem::play_enemy_death(bool is_boss) {
-    SfxVoice fall;
-    fall.f0 = is_boss ? 190.0f : 260.0f;
-    fall.f1 = is_boss ? 42.0f : 65.0f;
-    fall.dur = is_boss ? 0.46f : 0.24f;
-    fall.amp = is_boss ? 0.28f : 0.18f;
-    fall.wave = SfxWave::Saw;
-    fall.lp_alpha = 0.24f;
-    fall.noise_mix = 0.45f;
-    fall.pitch_curve = 0.55f;
-    fall.env_decay = 1.5f;
-    push_voice(fall);
-
-    if (is_boss) {
-        SfxVoice chime;
-        chime.f0 = 440.0f;
-        chime.f1 = 660.0f;
-        chime.dur = 0.32f;
-        chime.delay = 0.12f;
-        chime.amp = 0.18f;
-        chime.wave = SfxWave::Triangle;
-        chime.harm2 = 0.3f;
-        push_voice(chime);
+void AudioSystem::play_enemy_hit(EnemyVoice voice, bool boss) {
+    play_sample(EnemyHit, 1.0f, vary());
+    if (random01() < 0.25f) {   // вскрик боли — выше и тише
+        play_sample(static_cast<Sample>(VoiceSmall + static_cast<int>(voice)), 0.6f, (boss ? 0.9f : 1.25f) * vary());
     }
+}
+
+void AudioSystem::play_enemy_death(EnemyVoice voice, bool boss) {
+    play_sample(static_cast<Sample>(VoiceSmall + static_cast<int>(voice)), boss ? 1.2f : 0.9f, boss ? 0.6f : 0.8f * vary());
+    play_sample(boss ? BossDeath : BodyFall);
 }
 
 void AudioSystem::play_summon() {
-    SfxVoice portal;
-    portal.f0 = 110.0f;
-    portal.f1 = 235.0f;
-    portal.dur = 0.26f;
-    portal.amp = 0.20f;
-    portal.wave = SfxWave::Saw;
-    portal.lp_alpha = 0.24f;
-    portal.noise_mix = 0.30f;
-    portal.pitch_curve = 1.25f;
-    push_voice(portal);
-
-    SfxVoice bone;
-    bone.f0 = 540.0f;
-    bone.f1 = 380.0f;
-    bone.dur = 0.14f;
-    bone.delay = 0.08f;
-    bone.amp = 0.14f;
-    bone.wave = SfxWave::Triangle;
-    bone.harm2 = 0.35f;
-    bone.pan = 0.15f;
-    push_voice(bone);
+    play_sample(Summon, 1.0f, vary());
 }
 
 void AudioSystem::play_loot() { play_sample(Loot); }
@@ -755,8 +447,18 @@ void AudioSystem::play_level_up() { play_sample(LevelUp); }
 void AudioSystem::play_sample(Sample id, float gain, float rate) {
     std::lock_guard<std::mutex> lock(m_sfx_mutex);
     if (m_samples[id].empty()) return;
-    if (m_sample_voices.size() >= 12) m_sample_voices.erase(m_sample_voices.begin());
+    int same = 0;
+    for (const SampleVoice& v : m_sample_voices) {
+        if (v.id != id) continue;
+        if (v.pos < 1100.0f || ++same >= 3) return;   // тот же звук только что начался или их уже три
+    }
+    if (m_sample_voices.size() >= 24) m_sample_voices.erase(m_sample_voices.begin());
     m_sample_voices.push_back({id, 0.0f, gain, rate});
+}
+
+float AudioSystem::random01() {
+    m_noise_rng_main = m_noise_rng_main * 1103515245u + 12345u;
+    return static_cast<float>((m_noise_rng_main >> 16) & 255u) / 255.0f;
 }
 
 void AudioSystem::play_movement(MoveSfx sfx, float gain) {

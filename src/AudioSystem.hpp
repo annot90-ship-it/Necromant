@@ -26,6 +26,9 @@ enum class Ambient { Wind, Shore, Birds, Drone, Sanctuary, Portal, Heartbeat, Co
 enum class UiSfx { Click, Open, Close, Coins, Loot, Equip, Unequip, Drink, Scroll, Discard, Anvil,
                    LevelUp, Talent, QuestAccept, QuestReady, QuestDone, Hurt, Death, MountCall };
 
+// Голоса врагов; порядок совпадает с Sample начиная с VoiceSmall.
+enum class EnemyVoice { Small, Wet, Grunt, Beast, Demon };
+
 class AudioSystem {
 public:
     AudioSystem();
@@ -66,8 +69,9 @@ public:
     void play_staff_hit(bool is_crit);
     void play_bolt_shot();
     void play_minion_hit(bool ranged);
-    void play_enemy_hit();
-    void play_enemy_death(bool is_boss);
+    void play_enemy_attack(EnemyVoice voice, bool boss);
+    void play_enemy_hit(EnemyVoice voice, bool boss);
+    void play_enemy_death(EnemyVoice voice, bool boss);
     void play_summon();
     void play_loot();
     void play_level_up();
@@ -130,8 +134,11 @@ private:
                   StepGrass, StepStone, Swim, Hoof, Gallop, Paw, Wing, BoneWings, Jump, Land, LionRoar,
                   AmbWind, AmbShore, AmbBirds, AmbDrone, AmbSanctuary, AmbPortal, AmbHeartbeat, PortalOut,
                   Click, Open, Close, Coins, Loot, Equip, Unequip, Drink, Scroll, Discard, Anvil,
-                  LevelUp, Talent, QuestAccept, QuestReady, QuestDone, Hurt, Death, MountCall, SampleCount };
+                  LevelUp, Talent, QuestAccept, QuestReady, QuestDone, Hurt, Death, MountCall,
+                  StaffHit, BoltShot, MinionHit, MinionMagic, EnemyHit, Swing, Crit, SkullCast, SkullImpact, BoneBlast, Curse, CorpseBoom, DeathGrip, BloodFrenzy, DarkHeal, BoneShield, Summon, VoiceSmall, VoiceWet, VoiceGrunt, VoiceBeast, VoiceDemon, BodyFall, BossDeath, SampleCount };
     void play_sample(Sample id, float gain = 1.0f, float rate = 1.0f);
+    float random01();
+    float vary() { return 0.92f + 0.16f * random01(); }   // разброс высоты
     std::vector<int16_t> m_samples[SampleCount];
     struct SampleVoice { Sample id; float pos; float gain; float rate; };
     std::vector<SampleVoice> m_sample_voices;
