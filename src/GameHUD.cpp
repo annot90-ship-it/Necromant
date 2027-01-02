@@ -6555,7 +6555,7 @@ void GameHUD::render_modal_settings(int sw, int sh) {
         m_theme_selected_index = clamp_i(m_theme_selected_index, 0, m_theme_entry_count - 1);
         const int list_x = body.UpperLeftCorner.X + 10;
         const int list_y = body.UpperLeftCorner.Y + 10;
-        const int list_w = 218, row_h = 34, visible_rows = 10;
+        const int list_w = 218, row_h = 34, visible_rows = 9;
         m_theme_scroll_row = clamp_i(m_theme_scroll_row, 0, std::max(0, m_theme_entry_count - visible_rows));
         if (m_theme_selected_index < m_theme_scroll_row) m_theme_scroll_row = m_theme_selected_index;
         if (m_theme_selected_index >= m_theme_scroll_row + visible_rows) m_theme_scroll_row = m_theme_selected_index - visible_rows + 1;
@@ -7057,7 +7057,7 @@ bool GameHUD::OnEvent(const irr::SEvent& event) {
                 }
             } else if (m_modal == HudModal::Settings && m_settings_tab == 7 && pt_in_rect(m_mouse_x, m_mouse_y, m_theme_list_rect)) {
                 m_theme_scroll_row = clamp_i(m_theme_scroll_row + (m.Wheel < 0.0f ? 1 : -1),
-                                             0, std::max(0, m_theme_entry_count - 10));
+                                             0, std::max(0, m_theme_entry_count - 9));
             } else if (m_modal == HudModal::Settings && m_settings_tab == 3 && m_model_settings_subtab == 1 &&
                        pt_in_rect(m_mouse_x, m_mouse_y, m_model_animation_dropdown_rect)) {
                 m_model_animation_dropdown_scroll_row = clamp_i(m_model_animation_dropdown_scroll_row + (m.Wheel < 0.0f ? 1 : -1),
