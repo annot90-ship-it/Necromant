@@ -3313,6 +3313,7 @@ void GameWorld::update_player(float delta, const KeyBindings& keys, const bool* 
     }
 
     update_movement_audio(delta, horiz_spd);
+    update_ambient_audio(delta);
     if (m_audio) m_audio->set_raft_moving(m_on_raft && horiz_spd > 0.7f);
     if (m_on_raft && horiz_spd > 0.7f) {
         m_raft_wake_timer -= delta;
@@ -8798,6 +8799,45 @@ void GameWorld::update_movement_audio(float delta, float horiz_spd) {
             }
         }
     }
+}
+
+void GameWorld::update_ambient_audio(float delta) {
+    if (!m_audio) return;
+    // Телепорт: гул во время чтения, вспышка по завершении.
+    m_audio->set_ambient(Ambient::Portal, m_portal_cast_remaining > 0.0f ? 1.0f : 0.0f);
+    if (m_portal_cast_remaining <= 0.0f && m_prev_portal_remaining > 0.0f && m_prev_portal_remaining < 0.15f) {
+        m_audio->play_portal_arrival();
+    }
+    m_prev_portal_remaining = m_portal_cast_remaining;
+
+    m_ambient_timer -= delta;
+    if (m_ambient_timer > 0.0f) return;
+    m_ambient_timer = 0.4f;
+    const float x = m_player_pos.X, z = m_player_pos.Z;
+    const ZoneRadiusInfo zone = WorldData::get_zone_info_by_radius(std::sqrt(x * x + z * z));
+
+    // Близость воды: проверяем точки вокруг некроманта, ближние громче.
+    float shore = 0.0f;
+    const float radii[4] = {0.0f, 10.0f, 22.0f, 36.0f};
+    for (int ring = 0; ring < 4 && shore <= 0.0f; ++ring) {
+        for (int k = 0; k < 8; ++k) {
+            const float px = x + std::cos(k * TAU_F / 8.0f) * radii[ring];
+            const float pz = z + std::sin(k * TAU_F / 8.0f) * radii[ring];
+            const float water = WorldData::get_water_level_at(px, pz);
+            if (water > -900.0f && water > WorldData::ground_height_at(px, pz) + 0.15f) {
+                shore = 1.0f - ring * 0.22f;
+                break;
+            }
+        }
+    }
+    const float height = m_player_pos.Y - std::max(m_ground_y, m_water_y);
+    const float altitude = clampf(height / 30.0f, 0.0f, 1.0f);
+    const bool danger = !zone.in_safe && zone.level >= 4;
+    m_audio->set_ambient(Ambient::Wind, zone.in_safe ? 0.25f + 0.6f * altitude : 0.55f + 0.45f * altitude);
+    m_audio->set_ambient(Ambient::Shore, shore * (1.0f - altitude));
+    m_audio->set_ambient(Ambient::Birds, danger ? 0.0f : (1.0f - altitude) * (zone.in_safe ? 0.7f : 1.0f));
+    m_audio->set_ambient(Ambient::Drone, danger ? 0.45f + 0.15f * static_cast<float>(std::min(zone.level, 7) - 4) : 0.0f);
+    m_audio->set_ambient(Ambient::Sanctuary, zone.in_safe ? 1.0f - altitude : 0.0f);
 }
 
 bool GameWorld::is_cavalry_air_mode() const {

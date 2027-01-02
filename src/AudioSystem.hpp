@@ -19,6 +19,9 @@ enum class SfxWave {
 // Звуки передвижения; порядок совпадает с Sample начиная со StepGrass.
 enum class MoveSfx { StepGrass, StepStone, Swim, Hoof, Gallop, Paw, Wing, BoneWings, Jump, Land, LionRoar };
 
+// Непрерывные слои окружения; порядок совпадает с Sample начиная с AmbWind.
+enum class Ambient { Wind, Shore, Birds, Drone, Sanctuary, Portal, Count };
+
 class AudioSystem {
 public:
     AudioSystem();
@@ -73,6 +76,8 @@ public:
     void play_raft_move();
     void play_fishing_lost();
     void play_movement(MoveSfx sfx, float gain = 1.0f);
+    void set_ambient(Ambient layer, float level) { m_amb_target[static_cast<int>(layer)].store(level); }
+    void play_portal_arrival() { play_sample(PortalOut); }
     // Непрерывный плеск плота, пока он плывёт.
     void set_raft_moving(bool moving) { m_raft_moving.store(moving); }
 
@@ -117,7 +122,8 @@ private:
 
     // Готовые эффекты из assets/audio/sfx (моно, создаёт tools/gen_sfx.py).
     enum Sample { FishCast, FishPlop, FishBite, FishPull, FishCatch, FishLost, RaftLoop,
-                  StepGrass, StepStone, Swim, Hoof, Gallop, Paw, Wing, BoneWings, Jump, Land, LionRoar, SampleCount };
+                  StepGrass, StepStone, Swim, Hoof, Gallop, Paw, Wing, BoneWings, Jump, Land, LionRoar,
+                  AmbWind, AmbShore, AmbBirds, AmbDrone, AmbSanctuary, AmbPortal, PortalOut, SampleCount };
     void play_sample(Sample id, float gain = 1.0f, float rate = 1.0f);
     std::vector<int16_t> m_samples[SampleCount];
     struct SampleVoice { Sample id; float pos; float gain; float rate; };
@@ -126,6 +132,10 @@ private:
     uint32_t m_noise_rng_main = 0x2468ACEu;
     float m_raft_fade = 0.0f;
     size_t m_raft_pos = 0;
+
+    std::atomic<float> m_amb_target[static_cast<int>(Ambient::Count)]{};
+    float m_amb_level[static_cast<int>(Ambient::Count)] = {};
+    size_t m_amb_pos[static_cast<int>(Ambient::Count)] = {};
 
     std::mutex m_sfx_mutex;
     std::vector<SfxVoice> m_active_sfx;

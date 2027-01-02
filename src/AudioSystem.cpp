@@ -100,7 +100,8 @@ void AudioSystem::init() {
         }
     }
     const char* sample_names[SampleCount] = {"fish_cast", "fish_plop", "fish_bite", "fish_pull", "fish_catch", "fish_lost", "raft_loop",
-        "step_grass", "step_stone", "swim", "hoof", "gallop", "paw", "wing", "bone_wings", "jump", "land", "lion_roar"};
+        "step_grass", "step_stone", "swim", "hoof", "gallop", "paw", "wing", "bone_wings", "jump", "land", "lion_roar",
+        "amb_wind", "amb_shore", "amb_birds", "amb_drone", "amb_sanctuary", "amb_portal", "portal_out"};
     for (int i = 0; i < SampleCount; ++i) {
         std::ifstream wav("assets/audio/sfx/" + std::string(sample_names[i]) + ".wav", std::ios::binary);
         char header[44] = {};
@@ -909,6 +910,17 @@ void AudioSystem::synthesize_frames(int16_t* stereo_pcm, int num_frames) {
             out_l += val;
             out_r += val;
             m_raft_pos = (m_raft_pos + 1) % m_samples[RaftLoop].size();
+        }
+        for (int a = 0; a < static_cast<int>(Ambient::Count); ++a) {
+            const std::vector<int16_t>& pcm = m_samples[AmbWind + a];
+            const float goal = m_amb_target[a].load();
+            const float step = f_step / (a == static_cast<int>(Ambient::Portal) ? 0.4f : 2.5f);  // плавные переходы
+            m_amb_level[a] += clampf(goal - m_amb_level[a], -step, step);
+            if (m_amb_level[a] <= 0.0f || pcm.empty()) continue;
+            const float val = static_cast<float>(pcm[m_amb_pos[a]]) * s_vol * m_amb_level[a] / 32768.0f;
+            out_l += val;
+            out_r += val;
+            m_amb_pos[a] = (m_amb_pos[a] + 1) % pcm.size();
         }
         if (m_music_started.load() && !m_user_music.load() && m_music_pcm.size() >= 2) {
             m_music_fade = std::min(1.0f, m_music_fade + f_step / 4.0f);  // плавное начало 4 с

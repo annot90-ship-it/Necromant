@@ -254,11 +254,95 @@ def roar():
     return y * np.interp(t, [0, 0.18, 0.75, 1.2, 1.8], [0, 1, 0.9, 0.45, 0])
 
 
+def loop_noise(sec, lo, hi):
+    """Шум без стыка: фильтр прогоняется с предысторией из конца петли."""
+    n = int(sec * SR)
+    x = rng.normal(0, 1, n)
+    y = filt(np.concatenate([x[-SR:], x]), lo, hi)[SR:]
+    return y / np.std(y)
+
+
+def swell(sec, cycles, depth, phase=0.0):
+    t = np.arange(int(sec * SR)) / SR
+    return 1 - depth + depth * np.sin(2 * np.pi * cycles * t / sec + phase)
+
+
+def wind():
+    sec = 14.0
+    return (loop_noise(sec, 90, 450) * swell(sec, 2, 0.35) * swell(sec, 5, 0.2, 1.0)
+            + loop_noise(sec, 500, 1100) * 0.25 * np.clip(swell(sec, 3, 0.9, 2.0), 0, None) ** 2)
+
+
+def shore():
+    sec = 12.0
+    out = loop_noise(sec, 200, 900) * 0.25
+    for i in range(5):                      # накаты волны
+        at = i * sec / 5 + rng.uniform(-0.3, 0.3)
+        put(out, at, noise(2.2, 250, 2800, 0.9, 4), rng.uniform(2.0, 3.2), True)
+        for _ in range(22):
+            put(out, at + rng.uniform(0.6, 1.8), bubble(rng.uniform(500, 2000), rng.uniform(0.02, 0.06)), rng.uniform(0.1, 0.45), True)
+    return out
+
+
+def birds():
+    sec = 18.0
+    out = loop_noise(sec, 2000, 5000) * 0.004
+    for at in (0.8, 3.1, 4.0, 7.4, 10.2, 11.0, 14.5, 16.3):
+        base, level = rng.uniform(2300, 4200), rng.uniform(0.2, 0.7)
+        step = rng.uniform(0.1, 0.17)
+        slope = rng.choice([-0.25, 0.3, 0.45])
+        for k in range(rng.integers(2, 6)):
+            t = np.arange(int(0.085 * SR)) / SR
+            f = base * (1 + slope * t / t[-1] + 0.04 * np.sin(2 * np.pi * 34 * t))
+            note = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.sin(np.pi * t / t[-1]) ** 2
+            put(out, at + k * step, note, level, True)
+            put(out, at + k * step + 0.09, note, level * 0.18, True)   # эхо
+    return out
+
+
+def drone():
+    sec = 12.0
+    t = np.arange(int(sec * SR)) / SR
+    out = sum(a * np.sin(2 * np.pi * round(f * sec) / sec * t) for f, a in ((55, 1.0), (82.4, 0.6), (116.5, 0.35), (58.3, 0.5)))
+    out *= swell(sec, 2, 0.3)
+    out += loop_noise(sec, 300, 700) * 0.18 * np.clip(swell(sec, 3, 0.9), 0, None) ** 3   # дальние стоны
+    return out
+
+
+def sanctuary():
+    sec = 16.0
+    t = np.arange(int(sec * SR)) / SR
+    out = sum(a * np.sin(2 * np.pi * round(f * sec) / sec * t) * swell(sec, c, 0.45, p)
+              for f, a, c, p in ((293.7, 0.25, 2, 0), (440.0, 0.16, 3, 2), (587.3, 0.08, 4, 4)))
+    for at, f in ((1.5, 1174.7), (6.4, 880.0), (11.8, 1318.5)):
+        put(out, at, chime(f, 3.0), 0.22, True)
+    return out + loop_noise(sec, 150, 600) * 0.03
+
+
+def portal():
+    sec = 3.0
+    t = np.arange(int(sec * SR)) / SR
+    out = sum(np.sin(2 * np.pi * round(f * sec) / sec * t) * a for f, a in ((110, 0.8), (165, 0.5), (220.7, 0.4), (331, 0.2)))
+    out *= swell(sec, 12, 0.3)
+    out += loop_noise(sec, 700, 3000) * 0.3 * swell(sec, 6, 0.5)
+    return out
+
+
+def portal_out():
+    out = buf(1.6)
+    put(out, 0, noise(0.9, 200, 4000, 0.25, 4), 0.8)
+    for i, f in enumerate((587.3, 880.0, 1174.7, 1760.0)):
+        put(out, 0.18 + i * 0.07, chime(f, 1.1), 0.3)
+    return out
+
+
 for name, fn, peak in (('fish_cast', cast, 0.5), ('fish_plop', plop, 0.6), ('fish_bite', bite, 0.85), ('fish_pull', pull, 0.8),
                        ('fish_catch', catch, 0.45), ('fish_lost', lost, 0.6), ('raft_loop', raft, 0.6),
                        ('step_grass', step_grass, 0.35), ('step_stone', step_stone, 0.35), ('swim', swim, 0.4),
                        ('hoof', hoof, 0.4), ('gallop', gallop, 0.5), ('paw', paw, 0.4), ('wing', wing, 0.55),
-                       ('bone_wings', bones, 0.3), ('jump', jump, 0.35), ('land', land, 0.5), ('lion_roar', roar, 0.75)):
+                       ('bone_wings', bones, 0.3), ('jump', jump, 0.35), ('land', land, 0.5), ('lion_roar', roar, 0.55),
+                       ('amb_wind', wind, 0.22), ('amb_shore', shore, 0.35), ('amb_birds', birds, 0.18), ('amb_drone', drone, 0.3),
+                       ('amb_sanctuary', sanctuary, 0.2), ('amb_portal', portal, 0.4), ('portal_out', portal_out, 0.55)):
     x = fn()
     x *= peak / np.abs(x).max()
     with wave.open(f'{sys.argv[1]}/{name}.wav', 'wb') as w:

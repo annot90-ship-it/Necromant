@@ -578,6 +578,9 @@ private:
     bool is_cavalry_air_mode() const;
     void update_cavalry_wings(MinionUnit& u, float delta);
     void update_movement_audio(float delta, float horiz_spd);
+    void update_ambient_audio(float delta);
+    float m_ambient_timer = 0.0f;
+    float m_prev_portal_remaining = 0.0f;
     float m_step_distance = 0.0f;
     float m_move_audio_timer = 0.0f;
     float m_bone_audio_timer = 0.0f;
